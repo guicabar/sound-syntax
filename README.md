@@ -63,4 +63,4 @@ The train and birds are real recordings. The other sources in "Inside the pods" 
 
 ## Authors
 
-Guilherme Calixte Barbiero and Talbert Herndon, IAAC.
+Guilherme Calixte Barbiero and [talbertherndon](https://github.com/talbertherndon), IAAC.
