@@ -33,7 +33,7 @@ const root=document.createElement('div');root.id='cover';root.hidden=true;
 root.innerHTML=`<canvas id="cover-gl" aria-hidden="true"></canvas>
 <div class="cv-ruler t"></div><div class="cv-ruler b"></div><i class="cv-x tl"></i><i class="cv-x tr"></i><i class="cv-x bl"></i><i class="cv-x br"></i>
 <div class="cv-s cv-tl">MAA01 · IAAC Barcelona<br>Introductory Studio G1</div><div class="cv-s cv-tr">Term 1 · 2026<br>Metabolic Intelligences</div>
-<div class="cv-main"><h1>Sound Sponge</h1>
+<div class="cv-main"><h1>Sound Syntax</h1>
 <p>A proposal for the Master in Advanced Architecture (MAA) at IAAC, Introductory Studio G1, Metabolic Intelligences. Housing pods that take their shape from sound and are wrapped in recycled textile.</p>
 <div class="cv-btns"><button class="cv-btn" id="cv-proto"><b>Prototype</b><span>How we test sound through the box</span></button><button class="cv-btn" id="cv-prop"><b>Proposal</b><span>How it becomes housing</span></button></div></div>
 <div class="cv-s cv-bl cv-read" id="cv-read"></div>

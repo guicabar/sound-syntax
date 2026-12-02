@@ -1,5 +1,5 @@
 "use strict";
-/* Sound Sponge Lab: interface sounds. Everything is synthesised with Web Audio, so there are no audio files to load.
+/* Sound Syntax: interface sounds. Everything is synthesised with Web Audio, so there are no audio files to load.
    window.SFX.<name>() plays a sound. A sound button in the header turns them all on or off.
    Buttons and sliders anywhere in the lab get a soft tick automatically; the pages add their own sounds on top. */
 (()=>{
