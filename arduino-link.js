@@ -1,0 +1,76 @@
+"use strict";
+/* Live link to the Arduino test rig over Web Serial (Chrome / Edge, on localhost or https).
+   Reads what pod_pair_test.ino prints in the Serial Monitor:
+     "  TEST 3  - ..."                       a test starts
+     "Round 2 of 5"                          a round starts
+     "   500 Hz  |  cube (A2)   23.4 /  3.1  |  right (A0) ..."   one tone: level / background per mic
+     "DONE"                                  the test is finished
+   and can send "RUN" to start a test (same as pressing the button on D4).
+   Only one program can use the board at a time: close the Arduino IDE's Serial Monitor first. */
+(()=>{
+const MICS=[['cube','Cube (A2)'],['right','Right (A0)'],['left','Left (A6)']];
+const MIN_SNR=6;   /* same rule as the sketch: less than this above the background is too quiet to trust */
+const listeners=new Set();
+const S={supported:'serial' in navigator,connected:false,status:'Not connected',test:0,round:0,rounds:0,running:false,
+  last:null,     /* latest tone: {freq, round, mics:{cube:{level,noise}, ...}} */
+  rows:[],       /* every tone of every test this session: {test, freq, round, mic, level, noise} */
+  summary:null}; /* last finished test: {test, freqs:[...], snr:{freq:{mic:dB}}} */
+let port=null,reader=null,closed=null,buf='';
+
+const emit=()=>listeners.forEach(f=>{try{f(S)}catch(e){console.error(e)}});
+const setStatus=s=>{S.status=s;emit()};
+
+function summarise(test){
+  const rows=S.rows.filter(r=>r.test===test),freqs=[...new Set(rows.map(r=>r.freq))],snr={};
+  freqs.forEach(f=>{snr[f]={};MICS.forEach(([m])=>{const rs=rows.filter(r=>r.freq===f&&r.mic===m);
+    if(rs.length)snr[f][m]=rs.reduce((a,r)=>a+r.level-r.noise,0)/rs.length})});
+  return{test,freqs,snr}}
+
+function line(raw){
+  const l=raw.replace(/\r/g,'');let m;
+  if(/^READY/.test(l.trim())){S.running=false;setStatus('Connected · ready: press Start test or the button on the board');return}
+  if((m=l.match(/^\s*TEST\s+(\d+)/))){S.test=+m[1];S.round=0;S.running=true;S.last=null;setStatus('Test '+S.test+' running…');return}
+  if((m=l.match(/^Round\s+(\d+)\s+of\s+(\d+)/))){S.round=+m[1];S.rounds=+m[2];setStatus('Test '+S.test+' · round '+S.round+' of '+S.rounds);return}
+  if((m=l.match(/^\s*(\d+)\s*Hz\s*\|(.*)$/))){
+    const freq=+m[1],mics={};
+    m[2].split('|').forEach(seg=>{const k=seg.match(/(cube|right|left)\s*\(A\d\)\s*(-?[\d.]+)\s*\/\s*(-?[\d.]+)/);
+      if(k){mics[k[1]]={level:+k[2],noise:+k[3]};S.rows.push({test:S.test,freq,round:S.round,mic:k[1],level:+k[2],noise:+k[3]})}});
+    S.last={freq,round:S.round,mics};emit();return}
+  if(l.trim()==='DONE'){S.running=false;S.summary=summarise(S.test);setStatus('Test '+S.test+' finished · press Start test for another');return}
+}
+
+async function readLoop(){
+  const dec=new TextDecoderStream();closed=port.readable.pipeTo(dec.writable).catch(()=>{});
+  reader=dec.readable.getReader();
+  try{for(;;){const{value,done}=await reader.read();if(done)break;
+    buf+=value;let i;while((i=buf.indexOf('\n'))>=0){line(buf.slice(0,i));buf=buf.slice(i+1)}}}
+  catch(e){console.warn('Arduino read stopped:',e)}
+  finally{reader.releaseLock()}}
+
+async function connect(){
+  if(!S.supported){setStatus('This browser cannot talk to USB: open the page in Chrome or Edge');return}
+  try{port=await navigator.serial.requestPort();await port.open({baudRate:115200})}
+  catch(e){port=null;setStatus(e.name==='NotFoundError'?'No board chosen':'Could not open the board: close the Arduino IDE Serial Monitor and try again');return}
+  S.connected=true;buf='';setStatus('Connected · the board restarts, wait for ready…');
+  port.addEventListener('disconnect',()=>{S.connected=false;S.running=false;port=null;setStatus('Board unplugged')});
+  readLoop();
+}
+
+async function disconnect(){
+  try{if(reader)await reader.cancel();await closed;if(port)await port.close()}catch(e){console.warn(e)}
+  port=null;reader=null;S.connected=false;S.running=false;setStatus('Not connected')}
+
+async function start(){
+  if(!port||!port.writable){setStatus('Connect the Arduino first');return}
+  const w=port.writable.getWriter();try{await w.write(new TextEncoder().encode('RUN\n'))}finally{w.releaseLock()}}
+
+function saveCsv(){
+  if(!S.rows.length)return;
+  const csv='test,freq_hz,round,mic,level_db,noise_db,above_background_db\n'+
+    S.rows.map(r=>[r.test,r.freq,r.round,r.mic,r.level,r.noise,(r.level-r.noise).toFixed(2)].join(',')).join('\n')+'\n';
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+  a.download='arduino-test-'+new Date().toISOString().slice(0,16).replace(/[:T]/g,'-')+'.csv';a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+
+window.ARDUINO={state:S,MICS,MIN_SNR,connect,disconnect,start,saveCsv,on(f){listeners.add(f);return()=>listeners.delete(f)}};
+})();
