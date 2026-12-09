@@ -511,62 +511,7 @@ const hudLevel=(db,sub)=>{const L=LAYERS[layerOf(db)];return`<div class="big">${
 function pathChart(S){const X=s=>34+s*236,Y=a=>14+(.5-a)/1.5*92;const pts=[3,2,1,0].map(i=>`${X(LAYERS[i].sph)},${Y(LAYERS[i].alpha)}`).join(' ');
   return`<svg viewBox="0 0 290 134" width="100%" role="img" aria-label="Position on the angularity and sphericity path"><path d="M34 8V112H280" stroke="#4A463F" fill="none"/><polyline points="${pts}" fill="none" stroke="#A59E92" stroke-dasharray="4 4"/>${LAYERS.map(l=>`<circle cx="${X(l.sph)}" cy="${Y(l.alpha)}" r="4.5" fill="${l.col}"/>`).join('')}<circle cx="${X(S.sph)}" cy="${Y(S.alpha)}" r="8" fill="none" stroke="#fff" stroke-width="2.5"/><text x="4" y="18">+0.5</text><text x="16" y="48">0</text><text x="14" y="108">−1</text><text x="34" y="126">sphericity →</text><text x="170" y="22">↑ angularity α</text></svg>`}
 
-/* ===================== PAGE 2: one pod ===================== */
-const podPage=(()=>{
-  const view=makeView([6.8,5,8.3],[0,0,0]),pod=new SkinPod(),src=makeSource();view.root.add(pod.mesh,src);src.scale.setScalar(.8);const aura=halo(0xffffff,4.6,.16);view.root.add(aura);
-  const floor=new THREE.PolarGridHelper(4.6,12,6,96,0x26262c,0x1a1a1f);floor.position.y=-1.75;view.scene.add(floor);
-  const beam=new THREE.Line(new THREE.BufferGeometry(),new THREE.LineDashedMaterial({color:0xffffff,transparent:true,opacity:.35,dashSize:.12,gapSize:.1}));view.root.add(beam);
-  const st={level:105,dist:12,fade:10,shield:25,skin:true,depth:1,seed:1,angle:-1.9,eco:true,ecoDist:8,ecoAngle:.55,reach:26,limit:80,round:.7};
-  const nest=ecoNest(),ecoMark=new THREE.Group();nest.group.scale.setScalar(1.15);ecoMark.add(nest.group);view.root.add(ecoMark);
-  const ecoRings=[0,1,2].map(()=>{const r=new THREE.Mesh(new THREE.RingGeometry(.98,1,64),new THREE.MeshBasicMaterial({color:new THREE.Color(ECO_COL),transparent:true,side:THREE.DoubleSide,depthWrite:false}));ecoMark.add(r);return r});
-  const ecoBeam=new THREE.Line(new THREE.BufferGeometry(),new THREE.LineDashedMaterial({color:new THREE.Color(ECO_COL),transparent:true,opacity:.55,dashSize:.12,gapSize:.1}));view.root.add(ecoBeam);
-  const ecoW=()=>st.eco?natureNear(st.ecoDist,st.reach):0;
-  let dirty=true,res=null;
-  const db=()=>st.level-st.fade*st.dist/10;
-  const vis=d=>2+d*.045;
-  function place(){const R=vis(st.dist),x=Math.cos(st.angle)*R,y=Math.sin(st.angle)*R;src.position.set(x,y,0);src.userData.strength=clamp((st.level-40)/80,.15,1);
-    beam.geometry.setFromPoints([new THREE.Vector3(0,0,0),new THREE.Vector3(x,y,0)]);beam.computeLineDistances();
-    const Q=3.5+st.ecoDist*.07,ex=Math.cos(st.ecoAngle)*Q,ey=Math.sin(st.ecoAngle)*Q;ecoMark.position.set(ex,ey,0);ecoMark.visible=ecoBeam.visible=st.eco;
-    ecoBeam.geometry.setFromPoints([new THREE.Vector3(0,0,0),new THREE.Vector3(ex,ey,0)]);ecoBeam.computeLineDistances();dirty=true}
-  const dragNoise=makeDrag(view,src,(p)=>{if(!p)return;st.angle=Math.atan2(p.y,p.x);st.dist=Math.round(clamp((Math.hypot(p.x,p.y)-2)/.045,1,60));setSlider('p-dist',st.dist,' m');place()});
-  const dragEco=makeDrag(view,ecoMark,(p)=>{if(!p)return;st.ecoAngle=Math.atan2(p.y,p.x);st.ecoDist=Math.round(clamp((Math.hypot(p.x,p.y)-3.5)/.07,0,40));setSlider('pe-dist',st.ecoDist,' m');place()});
-  let holding=null;
-  const drag={down(e){holding=dragNoise.down(e)?dragNoise:st.eco&&dragEco.down(e)?dragEco:null;return!!holding},move(e){if(holding)holding.move(e)},up(){if(holding)holding.up();holding=null}};
-  function readout(){const d=db();aura.material.color.set(LAYERS[layerOf(d)].col);aura.visible=LOOK==='glass';hudL.innerHTML=hudLevel(d,'at the pod');
-    hudR.innerHTML=`<div style="color:var(--mute)">sphericity <b style="color:var(--fg)">${res.S.sph.toFixed(2)}</b></div><div style="color:var(--mute)">angularity α <b style="color:var(--fg)">${(res.S.alpha>0?'+':'')+res.S.alpha.toFixed(2)}</b></div>`;
-    $('p-chart').innerHTML=pathChart(res.S);
-    $('p-bar').innerHTML=res.share.map((s,i)=>`<i style="width:${s*100}%;background:${SKINS[i].col}"></i>`).join('');
-    $('p-legend').innerHTML=SKINS.map((s,i)=>`<span>${dot_(s.col)}${s.name} ${Math.round(res.share[i]*100)}%</span>`).join('');
-    $('p-range').textContent=`The skin hears between ${Math.round(res.lo)} and ${Math.round(res.hi)} dB of noise.`;
-    $('pe-info').innerHTML=!st.eco?'No ecosystem pod nearby.':ecoW()<.03?'The ecosystem pod is out of reach.':`<b style="color:${ECO_COL}">${Math.round(res.opened*100)}% of the skin opens</b> towards nature.${res.held>.05?` Noise keeps ${Math.round(res.held*100)}% of the nature-facing side closed.`:''}`}
-  const PRESETS=[['Beside the track',{level:115,dist:6,shield:25}],['Plaza edge',{level:100,dist:20,shield:25}],['Home side',{level:90,dist:36,shield:25}],['Quiet courtyard',{level:78,dist:46,shield:15}]];
-  function apply(o){Object.assign(st,o);setSlider('p-level',st.level,' dB');setSlider('p-dist',st.dist,' m');setSlider('p-shield',st.shield,' dB');place()}
-  return{view,drag,
-    show(){panel.innerHTML=`<h2>One pod listens</h2><p>The level at its centre sets the <b>shape</b>. The level reaching each point of the skin sets the <b>surface</b>.</p>
-      <h3>Moments</h3><div class="row">${PRESETS.map((p,i)=>`<button data-pre="${i}">${p[0]}</button>`).join('')}</div>
-      <h3>Sound</h3>${slider('p-level','Loudness at the source',50,125,1,st.level,' dB')}${slider('p-dist','Distance to the pod',1,60,1,st.dist,' m')}${slider('p-fade','Fading per 10 m',3,18,1,st.fade,' dB')}${slider('p-shield','Quieter on the far side',0,50,1,st.shield,' dB')}
-      <h3>Ecosystem pod · nature sound</h3><div class="row"><button id="pe-on" aria-pressed="${st.eco}">Ecosystem pod nearby</button></div><p id="pe-info"></p>
-      ${slider('pe-dist','Distance to ecosystem pod',0,40,1,st.ecoDist,' m')}${slider('pe-reach','Nature reach',5,50,1,st.reach,' m')}${slider('pe-limit','Openings close when noise on that side reaches',55,100,1,st.limit,' dB')}${slider('pe-round','Rounder near nature',0,1,.05,st.round,'')}
-      <h3>Shape path</h3><div id="p-chart"></div>
-      <h3>Surface</h3><div class="bar" id="p-bar"></div><div class="legend" id="p-legend"></div><p id="p-range" style="margin-top:6px"></p>
-      <div class="row"><button id="p-skin" aria-pressed="${st.skin}">Show surface</button><button id="p-seed">Another body</button></div><div class="row">${lookButtons()}</div>${slider('p-depth','Relief depth',0,2,.1,st.depth,'×')}
-      <table>${SKINS.map(s=>`<tr><td>${dot_(s.col)}<b>${s.name}</b>, ${s.rule}<br><span style="color:var(--mute)">${s.mat}</span></td></tr>`).join('')}</table>
-      <div class="note">Design logic, not an acoustic simulation. Fading, far-side loss and every ecosystem pod rule are assumptions you can change. An opening lets in any sound, noise included. The ecosystem pod is not drawn to scale here. Materials are untested proposals.</div>`;
-      bind('pe-dist',' m',v=>{st.ecoDist=v;place()});bind('pe-reach',' m',v=>{st.reach=v;place()});bind('pe-limit',' dB',v=>{st.limit=v;place()});bind('pe-round','',v=>{st.round=v;place()});
-      $('pe-on').onclick=e=>{st.eco=!st.eco;e.target.setAttribute('aria-pressed',st.eco);place()};
-      bind('p-level',' dB',v=>{st.level=v;place()});bind('p-dist',' m',v=>{st.dist=v;place()});bind('p-fade',' dB',v=>{st.fade=v;place()});bind('p-shield',' dB',v=>{st.shield=v;place()});bind('p-depth','×',v=>{st.depth=v;dirty=true});
-      panel.querySelectorAll('[data-pre]').forEach(b=>b.onclick=()=>apply(PRESETS[+b.dataset.pre][1]));
-      $('p-skin').onclick=e=>{st.skin=!st.skin;e.target.setAttribute('aria-pressed',st.skin);dirty=true};
-      $('p-seed').onclick=()=>{st.seed=(st.seed+1)%4;dirty=true};
-      bindLook(()=>{dirty=true});
-      hudB.innerHTML='<span>White marker = noise · green nest = ecosystem pod · drag both around the pod</span>';place()},
-    trackers(){return res?[{pos:[0,0,0],r:1.25,title:LAYERS[layerOf(db())].name.toUpperCase()+' · '+Math.round(db())+' dB',sub:res.S.sph<.05?'angular, far from a sphere':'sphericity '+res.S.sph.toFixed(2)},{pos:[src.position.x,src.position.y,src.position.z],r:.28,title:'NOISE',sub:st.level+' dB · '+st.dist+' m away',small:true}].concat(st.eco?[{pos:[ecoMark.position.x,ecoMark.position.y,.4],r:1.2,title:'ECOSYSTEM POD',sub:'nature · '+st.ecoDist+' m away',small:true}]:[]):[]},
-    tick(t){pulse(src,t);src.userData.rings.forEach(r=>r.rotation.set(0,0,0));pod.mesh.material=pod.mats[LOOK];
-      const T=reduceMotion?0:t*.001;nest.update(T);ecoRings.forEach((r,i)=>{const k=(T*.3+i/3)%1;r.scale.setScalar(1.3+k*2.2);r.material.opacity=(1-k)*.5});
-      if(dirty){dirty=false;const a=[Math.cos(st.angle),Math.sin(st.angle),0];res=pod.update({db:db(),src:a,shield:st.shield,skin:st.skin,depth:st.depth,seed:st.seed,eco:st.eco?{dir:[Math.cos(st.ecoAngle),Math.sin(st.ecoAngle),0],w:ecoW(),limit:st.limit,round:st.round}:null});readout()}}}
-})();
 
-/* ===================== PAGE 3: aggregation ===================== */
 /* NURBS curve from control points: clamped uniform knots, degree 3 (lower with fewer points), all weights 1. De Boor's algorithm. */
 function nurbs(ctrl,samples=160){
   const n=ctrl.length;if(n===1)return[ctrl[0].slice()];
@@ -576,209 +521,7 @@ function nurbs(ctrl,samples=160){
     for(let r=1;r<=d;r++)for(let j=d;j>=r;j--){const lo=knots[k-d+j],a=(u-lo)/((knots[k+j-r+1]-lo)||1);for(let c=0;c<3;c++)P[j][c]=(1-a)*P[j-1][c]+a*P[j][c]}
     out.push(P[d])}
   return out}
-const gridPage=(()=>{
-  const view=makeView([13.8,12.2,16.2],[0,.4,.8]),bodies=new THREE.Group(),extras=new THREE.Group(),glows=new THREE.Group(),src=makeSource();view.root.add(bodies,glows,extras,src);src.userData.size=3.4;
-  const sourceGroup=new THREE.Group();view.root.add(sourceGroup);const MAXPTS=12;
-  let path=[]; /* the sound source sampled as points */
-  const st={nx:7,ny:7,nz:4,fill:100,porous:true,seed:3,level:110,fade:16,sponge:2.5,pts:[[0,-5.5,.2]],sel:0,adding:false,fused:true,marks:true};
-  const CELL=4; /* metres between grid points */
-  let dirty=true,dragging=false,clusters=[],stats=null,selected=null,selUse=null,last=0;
-  const hash=(i,j,k)=>rng(((i*73856093)^(j*19349663)^(k*83492791)^(st.seed*2654435761))|0)();
-  const world=(i,j,k)=>[i-(st.nx-1)/2,j-(st.ny-1)/2,k+.65];
-  function nearestSrc(p){
-    if(path.length===1)return path[0];let best=path[0],bd=1e18;
-    for(let i=0;i<path.length-1;i++){const a=path[i],b=path[i+1],x=b[0]-a[0],y=b[1]-a[1],z=b[2]-a[2],t=clamp(((p[0]-a[0])*x+(p[1]-a[1])*y+(p[2]-a[2])*z)/((x*x+y*y+z*z)||1)),q=[a[0]+x*t,a[1]+y*t,a[2]+z*t],d=(p[0]-q[0])**2+(p[1]-q[1])**2+(p[2]-q[2])**2;if(d<bd){bd=d;best=q}}
-    return best}
-  const baseDb=p=>{const s=nearestSrc(p);return st.level-st.fade*Math.hypot(p[0]-s[0],p[1]-s[1],p[2]-s[2])*CELL/10};
-  function compute(){
-    path=nurbs(st.pts);
-    const nodes=new Map(),key=(i,j,k)=>i+j*32+k*1024,DENS=[.24,.32,.42,.62];
-    for(let k=0;k<st.nz;k++)for(let j=0;j<st.ny;j++)for(let i=0;i<st.nx;i++){const p=world(i,j,k),pr=(st.porous?DENS[layerOf(baseDb(p))]:.55)*st.fill/100;if(hash(i,j,k)<pr)nodes.set(key(i,j,k),{i,j,k,p})}
-    for(const n of nodes.values()){ /* sponge: every pod on the way to the source takes some dB */
-      const s=nearestSrc(n.p),v=[s[0]-n.p[0],s[1]-n.p[1],s[2]-n.p[2]],len=Math.hypot(...v),seen=new Set();
-      for(let t=.4;t<len;t+=.3){const q=[n.p[0]+v[0]*t/len,n.p[1]+v[1]*t/len,n.p[2]+v[2]*t/len],i=Math.round(q[0]+(st.nx-1)/2),j=Math.round(q[1]+(st.ny-1)/2),k=Math.round(q[2]-.65);
-        if(i>=0&&j>=0&&k>=0&&i<st.nx&&j<st.ny&&k<st.nz){const m=key(i,j,k);if(m!==key(n.i,n.j,n.k)&&nodes.has(m))seen.add(m)}}
-      n.db=Math.max(25,baseDb(n.p)-st.sponge*seen.size);n.L=layerOf(n.db)}
-    const parent=new Map([...nodes.keys()].map(k=>[k,k]));const find=k=>{while(parent.get(k)!==k){parent.set(k,parent.get(parent.get(k)));k=parent.get(k)}return k};
-    const links=[],touch=[];
-    for(const[k,n]of nodes)for(const d of[[1,0,0],[0,1,0],[0,0,1]]){const i=n.i+d[0],j=n.j+d[1],h=n.k+d[2];if(i>=st.nx||j>=st.ny||h>=st.nz)continue;const m=nodes.get(key(i,j,h));if(!m)continue;
-      if(m.L===n.L){links.push([k,key(i,j,h)]);parent.set(find(k),find(key(i,j,h)))}else if(Math.abs(m.L-n.L)===1)touch.push([k,key(i,j,h)])}
-    const groups=new Map();for(const k of nodes.keys()){const r=find(k);if(!groups.has(r))groups.set(r,{keys:[],links:[]});groups.get(r).keys.push(k)}
-    for(const l of links)groups.get(find(l[0])).links.push(l);
-    clusters=[...groups.values()].map(g=>{const set=new Set(g.keys);let squares=0;
-      for(const k of g.keys)for(const[a,b]of[[1,32],[1,1024],[32,1024]])if(set.has(k+a)&&set.has(k+b)&&set.has(k+a+b))squares++;
-      const n=g.keys.length,L=nodes.get(g.keys[0]).L,ring=n>=4&&g.links.length-n+1-squares>0,c=n<2?-1:ring?3:n===2?0:n<=4?1:2;
-      const mean=g.keys.reduce((s,k)=>s+nodes.get(k).db,0)/n;
-      return{...g,n,L,c,db:mean,use:c<0?'Single pod':CELLS[L][c][0]}});
-    const size=new Map();for(const k of nodes.keys())size.set(find(k),(size.get(find(k))||0)+1);
-    const marks=new Map();for(const[a,b]of touch){if(size.get(find(a))<2||size.get(find(b))<2)continue; /* only sleeves can be sewn: a single pod has none */
-      const A=nodes.get(a),B=nodes.get(b),id=[find(a),find(b)].sort().join('-');if(!marks.has(id))marks.set(id,{type:Math.min(A.L,B.L),pts:[]});marks.get(id).pts.push([(A.p[0]+B.p[0])/2,(A.p[1]+B.p[1])/2,(A.p[2]+B.p[2])/2,B.p[0]-A.p[0],B.p[1]-A.p[1],B.p[2]-A.p[2]])}
-    stats={nodes,marks:[...marks.values()],total:st.nx*st.ny*st.nz}}
-  function build(){
-    compute();disposeGroup(bodies);disposeGroup(extras);disposeGroup(glows);
-    const count=stats.nodes.size;let h=count>130?.13:count>70?.11:.092;if(dragging)h=.17;
-    clusters.forEach((cl,ci)=>{
-      const pods=cl.keys.map(k=>{const n=stats.nodes.get(k);return{p:n.p,L:n.L,shape:podShape(n.db,(n.i*7+n.j*3+n.k)%4),col:new THREE.Color(LAYERS[n.L].col)}});
-      const at=new Map(cl.keys.map((k,i)=>[k,i])),w=wrapCluster(pods,cl.links.map(l=>[at.get(l[0]),at.get(l[1])]),h,bodyMat(),{sleeve:st.fused});
-      for(const m of w.bodies){const own=new THREE.Mesh(m.geometry,cloneMat(m.material));own.position.copy(m.position);own.userData.ci=ci;bodies.add(own)}
-      if(w.sleeve){w.sleeve.userData.ci=ci;bodies.add(w.sleeve)}
-      if(LOOK==='glass')for(const p of pods){const a=halo(p.col,1.35,count>150?.04:.07);a.position.set(...p.p);a.userData.ci=ci;glows.add(a)}});
-    const dots=[];for(let k=0;k<st.nz;k++)for(let j=0;j<st.ny;j++)for(let i=0;i<st.nx;i++)dots.push(...world(i,j,k));
-    const dg=new THREE.BufferGeometry();dg.setAttribute('position',new THREE.Float32BufferAttribute(dots,3));extras.add(new THREE.Points(dg,new THREE.PointsMaterial({color:0x8c8c96,size:.055,transparent:true,opacity:.7})));
-    const g=new THREE.GridHelper(24,24,0x232329,0x141418);g.rotation.x=Math.PI/2;g.position.z=-.02;extras.add(g);
-    if(st.marks&&st.fused)extras.add(stitches(stats.marks));
-    drawSource();
-    if(selected!==null&&selected>=clusters.length)selected=null;paint();readout()}
-  function paint(){const any=selected!==null||selUse!==null;bodies.children.forEach(m=>{setFade(m,isOn(m.userData.ci,any)?1:.08)});glows.children.forEach(a=>a.visible=isOn(a.userData.ci,any))}
-  const isOn=(ci,any)=>!any||(selected!==null?ci===selected:clusters[ci].use===selUse);
-  function readout(){
-    const per=[0,0,0,0];for(const n of stats.nodes.values())per[n.L]++;const N=stats.nodes.size||1;
-    const fusedN=clusters.filter(c=>c.n>1).length,rings=clusters.filter(c=>c.c===3).length;
-    hudL.innerHTML=`<div class="big">${stats.nodes.size}<small>pods in ${stats.total} grid points</small></div><div style="color:var(--mute)">${fusedN} sleeved spaces · ${rings} ${rings===1?'ring':'rings'} · ${stats.marks.length} stitched thresholds</div>`;
-    const dbs=[...stats.nodes.values()].map(n=>n.db);
-    hudR.innerHTML=dbs.length?`<div class="layername">${Math.round(Math.max(...dbs))} → ${Math.round(Math.min(...dbs))} dB</div><div style="color:var(--mute)">loudest to quietest pod</div>`:'';
-    if(!$('g-bar'))return;
-    $('g-bar').innerHTML=[3,2,1,0].map(i=>`<i style="width:${per[i]/N*100}%;background:${LAYERS[i].col}"></i>`).join('');
-    $('g-legend').innerHTML=[3,2,1,0].map(i=>`<span>${dot_(LAYERS[i].col)}${LAYERS[i].name} ${per[i]}</span>`).join('');
-    const tally=new Map();for(const c of clusters){if(c.c<0)continue;const t=tally.get(c.use)||{n:0,L:c.L};t.n++;tally.set(c.use,t)}
-    const singles=clusters.filter(c=>c.c<0).length;
-    $('g-tally').innerHTML=`<table>${[...tally].sort((a,b)=>b[1].L-a[1].L||b[1].n-a[1].n).map(([u,t])=>`<tr class="use${selUse===u?' on':''}" tabindex="0" data-use="${u}"><td>${dot_(LAYERS[t.L].col)}${u}</td><td class="n">${t.n}</td></tr>`).join('')||'<tr><td>No sleeved groups yet. Raise “How full”.</td></tr>'}</table><p style="margin-top:6px">${singles} single pods act as acoustic elements.</p>`;
-    $('g-tally').querySelectorAll('[data-use]').forEach(r=>{r.onclick=()=>{selUse=selUse===r.dataset.use?null:r.dataset.use;selected=null;paint();readout()};r.onkeydown=e=>{if(e.key==='Enter')r.onclick()}});
-    const el=$('g-detail'),c=selected!==null?clusters[selected]:selUse?clusters.find(c=>c.use===selUse):null;
-    if(!c){el.innerHTML='<p>Click a body in the 3D view, or a use in the list.</p>';return}
-    const cell=c.c<0?null:CELLS[c.L][c.c];
-    el.innerHTML=`<div class="card"><h4 style="color:${LAYERS[c.L].col}">${c.use}</h4><p>${LAYERS[c.L].name} · ${selected!==null?(c.n+(c.n>1?' pods':' pod')+(c.c===3?' in a ring':'')+' · '+Math.round(c.db)+' dB'):COLS[c.c]}</p><p style="color:var(--fg)">${cell?cell[1]:'One pod alone, with no sleeve. It works only as an acoustic element.'}</p>${cell?(cell[2]?`<p class="eco"><b>Interspecies:</b> ${cell[2]}</p>`:'<p>No wildlife: humans-only buffer.</p>'):''}</div>`}
-  function drawSource(){
-    disposeGroup(sourceGroup);
-    if(st.pts.length>1){
-      const curve=new THREE.CurvePath(),V=path.map(q=>new THREE.Vector3(...q));for(let i=0;i<V.length-1;i++)curve.add(new THREE.LineCurve3(V[i],V[i+1]));
-      for(const[rad,op]of[[.045,1],[.15,.12]])sourceGroup.add(new THREE.Mesh(new THREE.TubeGeometry(curve,V.length*2,rad,8,false),new THREE.MeshBasicMaterial({color:0xffffff,transparent:op<1,opacity:op,depthWrite:op>=1,blending:op<1?THREE.AdditiveBlending:THREE.NormalBlending})));
-      const poly=new THREE.Line(new THREE.BufferGeometry().setFromPoints(st.pts.map(q=>new THREE.Vector3(...q))),new THREE.LineDashedMaterial({color:0x9a99a2,dashSize:.22,gapSize:.16}));poly.computeLineDistances();sourceGroup.add(poly)}
-    st.pts.forEach((q,i)=>{
-      if(i!==st.sel){const m=new THREE.Mesh(new THREE.SphereGeometry(.13,18,12),new THREE.MeshBasicMaterial({color:0xd9d8d2}));m.position.set(...q);sourceGroup.add(m)}
-      if(q[2]>.45){const drop=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(q[0],q[1],0),new THREE.Vector3(...q)]),new THREE.LineBasicMaterial({color:0x6a6972}));sourceGroup.add(drop)}});
-    src.position.set(...st.pts[st.sel]);src.userData.strength=clamp((st.level-50)/75,.15,1)}
-  const ray=new THREE.Raycaster();let downAt=null,held=null;
-  function cast(e){const r=canvas.getBoundingClientRect(),m=new THREE.Vector2((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);view.scene.updateMatrixWorld(true);view.camera.updateMatrixWorld();ray.setFromCamera(m,view.camera);return{m,r}}
-  /* where the mouse ray meets the horizontal plane at height z (model coordinates) */
-  function onPlane(z){const level=view.root.localToWorld(new THREE.Vector3(0,0,z)).y,hit=new THREE.Vector3();return ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),-level),hit)?view.root.worldToLocal(hit):null}
-  function sourceUI(){
-    if(!$('g-srcinfo'))return;const n=st.pts.length;
-    $('g-srcinfo').textContent=(n===1?'1 point: a point source. Add points to draw a line.':n+' control points: NURBS curve, degree '+Math.min(3,n-1)+'.')+' Point '+(st.sel+1)+' is selected.'+(st.adding?' Click the ground to add the next point.':'');
-    $('g-addmode').setAttribute('aria-pressed',st.adding);$('g-remove').disabled=n<2;$('g-onepoint').disabled=n<2;$('g-addone').disabled=$('g-addmode').disabled=n>=MAXPTS;
-    setSlider('g-height',Math.round((st.pts[st.sel][2]-.2)*CELL),' m');hudB.querySelector('[data-hint]').textContent=st.adding?'Click the ground to add a point. Drag empty space to orbit.':'Drag any white point to reshape the sound.'}
-  function addPoint(q){
-    if(st.pts.length>=MAXPTS)return;
-    if(!q){const a=st.pts[st.pts.length-1],b=st.pts.length>1?st.pts[st.pts.length-2]:[a[0]-4,a[1],a[2]]; /* carry on in the same direction */
-      const dx=a[0]-b[0],dy=a[1]-b[1],l=Math.hypot(dx,dy)||1;q=[a[0]+dx/l*4,a[1]+dy/l*4,a[2]];if(Math.abs(q[0])>12||Math.abs(q[1])>12)q=[clamp(a[0]-dx/l*2,-12,12),clamp(a[1]+3,-12,12),a[2]]}
-    st.pts.push([clamp(q[0],-12,12),clamp(q[1],-12,12),q[2]]);st.sel=st.pts.length-1;if(st.pts.length>=MAXPTS)st.adding=false;changed();sourceUI()}
-  const drag={
-    down(e){downAt=[e.clientX,e.clientY];const{r}=cast(e);let best=-1,bd=30;
-      st.pts.forEach((q,i)=>{const v=view.root.localToWorld(new THREE.Vector3(...q)).project(view.camera),d=Math.hypot((v.x+1)/2*r.width+r.left-e.clientX,(1-v.y)/2*r.height+r.top-e.clientY);if(d<bd){bd=d;best=i}});
-      if(best<0)return false;held=best;st.sel=best;view.controls.enabled=false;drawSource();sourceUI();return true},
-    move(e){if(held===null)return;if(!dragging&&Math.hypot(e.clientX-downAt[0],e.clientY-downAt[1])<4)return;cast(e);const q=onPlane(st.pts[held][2]);if(!q)return;
-      st.pts[held]=[clamp(q.x,-12,12),clamp(q.y,-12,12),st.pts[held][2]];dragging=true;selected=null;dirty=true},
-    up(e){if(held!==null){held=null;view.controls.enabled=true;if(dragging){dragging=false;dirty=true}return}
-      if(!downAt||!e||Math.hypot(e.clientX-downAt[0],e.clientY-downAt[1])>5)return;cast(e);
-      if(st.adding){const q=onPlane(.2);if(q&&Math.abs(q.x)<=14&&Math.abs(q.y)<=14)addPoint([q.x,q.y,.2]);return}
-      const hit=ray.intersectObjects(bodies.children)[0];selected=hit?hit.object.userData.ci:null;selUse=null;paint();readout()}};
-  const PRESETS=[['Our block',{nx:7,ny:7,nz:4,fill:100,level:110,fade:16,sponge:2.5,porous:true,seed:3,pts:[[0,-5.5,.2]]}],
-    ['Straight line',{pts:[[-7,-5.5,.2],[7,-5.5,.2]]}],['Curved line',{pts:[[-7,-3.5,.2],[-3.5,-7,.2],[0,-3.5,.2],[3.5,-7,.2],[7,-3.5,.2]]}],
-    ['Source inside',{pts:[[0,0,.2]],level:108}],['Loud',{level:122}],['Quiet night',{level:90}],['One small cluster',{nx:4,ny:4,nz:2,fill:100,level:100,pts:[[0,-3.5,.2]]}]];
-  function sliders(){setSlider('g-nx',st.nx,'');setSlider('g-ny',st.ny,'');setSlider('g-nz',st.nz,'');setSlider('g-fill',st.fill,'%');setSlider('g-level',st.level,' dB');setSlider('g-fade',st.fade,' dB');setSlider('g-sponge',st.sponge,' dB')}
-  const changed=()=>{selected=null;dirty=true};
-  return{view,drag,
-    show(){panel.innerHTML=`<h2>Pods come together</h2><p>Pods <b>never fuse</b>. Neighbours in the <b>same layer</b> share one textile sleeve. Neighbouring layers’ sleeves are <b>stitched</b>. Layers further apart are never stitched.</p>
-      <h3>Moments</h3><div class="row">${PRESETS.map((p,i)=>`<button data-pre="${i}">${p[0]}</button>`).join('')}</div>
-      <h3>Sound</h3>${slider('g-level','Loudness at the source',70,125,1,st.level,' dB')}${slider('g-fade','Fading per 10 m',6,24,1,st.fade,' dB')}${slider('g-sponge','Sponge: loss per pod in the way',0,6,.5,st.sponge,' dB')}
-      <h3>Sound source</h3><div class="row"><button id="g-addmode" aria-pressed="${st.adding}">Click to add points</button><button id="g-addone">+ Point</button><button id="g-remove">Remove selected</button><button id="g-onepoint">Keep one point</button></div>
-      <p id="g-srcinfo" role="status"></p>${slider('g-height','Height of selected point',0,24,1,0,' m')}
-      <h3>Grid, 4 m spacing</h3>${slider('g-nx','Width',2,9,1,st.nx,'')}${slider('g-ny','Depth',2,9,1,st.ny,'')}${slider('g-nz','Height',1,6,1,st.nz,'')}${slider('g-fill','How full',30,160,5,st.fill,'%')}
-      <div class="row"><button id="g-por" aria-pressed="${st.porous}">Denser near the sound</button><button id="g-shuffle">Shuffle</button><button id="g-fused" aria-pressed="${st.fused}">Sleeves</button><button id="g-marks" aria-pressed="${st.marks}">Stitches</button></div><div class="row">${clothButtons()}</div><div class="row">${lookButtons()}</div>
-      <h3>Layers</h3><div class="bar" id="g-bar"></div><div class="legend" id="g-legend"></div>
-      <h3>Selected</h3><div id="g-detail"></div>
-      <h3>Spaces created</h3><div id="g-tally"></div>
-      <div class="note">Design logic, not an acoustic simulation. Fading is exaggerated on purpose so all four layers fit on one block. The sponge loss is also an assumption. Uses and species come from our Aggregation Matrix v03 and are design proposals. The sleeve’s fit is a design rule, not a fabric simulation.</div>`;
-      for(const[id,k,u]of[['g-nx','nx',''],['g-ny','ny',''],['g-nz','nz',''],['g-fill','fill','%'],['g-level','level',' dB'],['g-fade','fade',' dB'],['g-sponge','sponge',' dB']])bind(id,u,v=>{st[k]=v;changed()});
-      bind('g-height',' m',v=>{st.pts[st.sel]=[st.pts[st.sel][0],st.pts[st.sel][1],.2+v/CELL];changed()});
-      $('g-addmode').onclick=()=>{st.adding=!st.adding;sourceUI()};
-      $('g-addone').onclick=()=>addPoint();
-      $('g-remove').onclick=()=>{if(st.pts.length<2)return;st.pts.splice(st.sel,1);st.sel=Math.max(0,st.sel-1);changed();sourceUI()};
-      $('g-onepoint').onclick=()=>{st.pts=[st.pts[st.sel]];st.sel=0;st.adding=false;changed();sourceUI()};
-      const press=(id,v)=>$(id).setAttribute('aria-pressed',v);
-      $('g-por').onclick=()=>{st.porous=!st.porous;press('g-por',st.porous);changed()};
-      $('g-fused').onclick=()=>{st.fused=!st.fused;press('g-fused',st.fused);changed()};
-      $('g-marks').onclick=()=>{st.marks=!st.marks;press('g-marks',st.marks);dirty=true};
-      $('g-shuffle').onclick=()=>{st.seed++;changed()};
-      bindLook(()=>{dirty=true});bindCloth(()=>{st.fused=true;$('g-fused').setAttribute('aria-pressed',true);dirty=true});
-      panel.querySelectorAll('[data-pre]').forEach(b=>b.onclick=()=>{const o=PRESETS[+b.dataset.pre][1];Object.assign(st,o);if(o.pts){st.pts=o.pts.map(q=>q.slice());st.sel=0;st.adding=false}selUse=null;sliders();press('g-por',st.porous);changed();sourceUI()});
-      hudB.innerHTML=LAYERS.slice().reverse().map(l=>`<span>${dot_(l.col)}${l.name}, ${l.range}</span>`).join('')+'<span data-hint></span>';sourceUI();
-      dirty=true},
-    hide(){st.adding=false},
-    trackers(){if(!stats||dragging)return[];const pick=selected!==null?[clusters[selected]]:selUse?clusters.filter(c=>c.use===selUse):clusters.filter(c=>c.c>=0).sort((a,b)=>b.n-a.n).filter((c,i,all)=>all.findIndex(x=>x.L===c.L)===i);
-      const nums=st.pts.length>1?st.pts.map((q,i)=>({pos:q,num:i+1})):[];
-      return nums.concat(pick.filter(Boolean).slice(0,4).map(c=>{const pts=c.keys.map(k=>stats.nodes.get(k)).filter(Boolean);if(!pts.length)return null;
-        const top=pts.reduce((a,n)=>n.p[2]>a.p[2]?n:a);return{pos:top.p,r:.42,column:true,title:c.use.toUpperCase(),sub:LAYERS[c.L].name+' · '+c.n+(c.n>1?' pods':' pod')+' · '+Math.round(c.db)+' dB'}}).filter(Boolean))},
-    api:{st,addPoint,path:()=>path},
-    tick(t){pulse(src,t);if(dirty&&t-last>(dragging?90:30)){dirty=false;last=t;build()}}}
-})();
 
-/* ===================== PAGE 1: the story ===================== */
-const storyPage=(()=>{
-  const view=makeView([5,3.8,6.6],[0,0,0]),holder=new THREE.Group();view.root.add(holder);
-  let step=0,t0=performance.now(),pod=null,src=null,sound=[],cluster=null,layer=1,config=1,lastBuild=0,lastKey='',auto=true;
-  const TITLES=['Sound arrives','Sound shapes the body','Sound writes the skin','Textile holds the pods'];
-  function clear(){disposeGroup(holder);pod=null;src=null;sound=[];cluster=null;lastKey=''}
-  function setup(){LOOK='glass';clear();t0=performance.now();lastBuild=0;auto=true;
-    view.camera.position.set(...(step===0?[1.2,5.6,9.2]:step===3?[3.6,4.6,5.4]:[4.4,3,5.8]));view.controls.target.set(0,0,0);view.controls.update();
-    if(step===0){src=makeSource();src.position.set(-3.6,0,0);src.userData.size=5.5;holder.add(src);
-      [105,87,70,50,33].forEach((d,i)=>{const S=podShape(d,1),g=fuseGeometry([{p:[0,0,0],shape:S,col:new THREE.Color(LAYERS[layerOf(d)].col)}],[],.08),m=new THREE.Mesh(g,glassMat());m.add(halo(LAYERS[layerOf(d)].col,2.3,.14));m.position.set(-2.2+i*1.45,0,0);m.scale.setScalar(.95);if(i>0)holder.add(m);else{m.geometry.dispose()}})}
-    if(step===1||step===2){pod=new SkinPod();holder.add(pod.mesh);src=makeSource();src.userData.size=1.5;holder.add(src)}
-    if(step===3){cluster=new THREE.Group();holder.add(cluster)}}
-  function text(){
-    const bodies=[
-     `<p class="lead">The train is our main sound. The farther a pod is, and the more pods stand in between, the quieter it gets.</p><p>One number decides everything that follows: the decibels that reach each place. Four layers, from loud to quiet:</p><div class="scale">${[3,2,1,0].map(i=>`<div style="--c:${LAYERS[i].col}">${LAYERS[i].name}<br><span style="font-weight:400">${LAYERS[i].range}</span></div>`).join('')}</div>`,
-     `<p class="lead">The level at the pod’s centre sets its geometry.</p><p>Loud pods are <b>angular</b> and far from a sphere. Quiet pods are <b>rounder</b>. The body changes gradually between the four shapes of our matrix.</p><div id="s-chart"></div>${slider('s-db','Try a level',30,95,1,70,' dB')}<div class="row"><button id="s-auto" aria-pressed="true">Play</button></div><table>${[3,2,1,0].map(i=>`<tr><td>${dot_(LAYERS[i].col)}<b>${LAYERS[i].name}</b></td><td style="text-align:right;color:var(--mute)">${LAYERS[i].shape}</td></tr>`).join('')}</table>`,
-     `<p class="lead">The level reaching each point of the skin sets its surface.</p><p>The side facing the sound hears it louder than the side turned away, so one pod can carry more than one surface. Watch it change as the sound circles.</p><table>${SKINS.map(s=>`<tr><td>${dot_(s.col)}<b>${s.name}</b>, ${s.rule}<br><span style="color:var(--mute)">${s.mat}</span></td></tr>`).join('')}</table>`,
-     `<p class="lead">Pods never fuse. A transparent sleeve of recycled textile wraps neighbours in the same layer and holds them together.</p><p>The sleeve takes the cluster’s form. Which pod it is and how many are wrapped decide what it becomes. Quiet sleeves are loose, loud sleeves are taut.</p><h3>Layer</h3><div class="row">${[3,2,1,0].map(i=>`<button data-layer="${i}" aria-pressed="${i===layer}">${dot_(LAYERS[i].col)}${LAYERS[i].name} · ${FIT[i].name}</button>`).join('')}</div><h3>How many</h3><div class="row">${COLS.map((c,i)=>`<button data-config="${i}" aria-pressed="${i===config}">${c}</button>`).join('')}</div><h3>Textile</h3><div class="row">${clothButtons()}</div><div id="s-card"></div><h3>Where sleeves are stitched</h3><table>${THRESHOLDS.slice().reverse().map((t,i)=>`<tr><td>◆ <b>${t}</b></td><td style="text-align:right;color:var(--mute)">${['Embrace + Mask','Mask + Filter','Filter + Silence'][i]}</td></tr>`).join('')}</table><p style="margin-top:8px">Only neighbouring layers are sewn together. Others always need a buffer pod in between. Sleeves are cut from the textile sorted in the Textile sorting workshop.</p>`];
-    panel.innerHTML=`<div class="steps">${TITLES.map((_,i)=>`<button data-step="${i}" aria-pressed="${i===step}" aria-label="Step ${i+1}">${i+1}</button>`).join('')}</div><h2>${TITLES[step]}</h2>${bodies[step]}<div class="nextrow"><button id="s-prev"${step===0?' hidden':''}>← Back</button><button id="s-next">${step===3?'Play with one pod →':'Next →'}</button></div>${step<3?'<div class="note">Design logic for form finding, not an acoustic simulation.</div>':'<div class="note">Uses and species are design proposals from our Aggregation Matrix.</div>'}`;
-    panel.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>go(+b.dataset.step));
-    $('s-prev').onclick=()=>go(step-1);$('s-next').onclick=()=>step===3?route('pod'):go(step+1);
-    panel.querySelectorAll('[data-layer],[data-config]').forEach(b=>b.onclick=()=>{if(b.dataset.layer!==undefined)layer=+b.dataset.layer;else config=+b.dataset.config;text();t0=performance.now();lastKey=''});
-    if(step===3)bindCloth(()=>{lastKey=''});
-    if(step===1){bind('s-db',' dB',()=>{auto=false;$('s-auto').setAttribute('aria-pressed',false);lastKey=''});$('s-auto').onclick=e=>{auto=!auto;e.target.setAttribute('aria-pressed',auto)}}
-    if(step===3){const c=CELLS[layer][config];$('s-card').innerHTML=`<div class="card"><h4 style="color:${LAYERS[layer].col}">${c[0]}</h4><p style="color:var(--fg)">${c[1]}</p>${c[2]?`<p class="eco"><b>Interspecies:</b> ${c[2]}</p>`:'<p>No wildlife: humans-only buffer.</p>'}</div>`}
-    hudB.innerHTML=`<span>Step ${step+1} of 4 · use ← → to move through the story</span>`}
-  function go(i){step=clamp(i,0,3);setup();text();hudL.innerHTML='';hudR.innerHTML=''}
-  return{view,drag:null,go,get step(){return step},
-    show(){setup();text();hudL.innerHTML='';hudR.innerHTML=''},
-    tick(t){
-      const s=(t-t0)/1000;
-      if(step===0&&src){pulse(src,t);if(!lastKey){lastKey='x';hudL.innerHTML='<div class="layername">louder → quieter</div>'}}
-      if(step===1&&pod){const slide=$('s-db');let d=+slide.value;if(auto&&!reduceMotion){d=Math.round(62.5-30*Math.cos(s*.55+2.2));slide.value=d;$('s-db-o').textContent=d+' dB'}
-        src.position.set(-2.5,0,0);src.userData.strength=clamp((d-30)/65,.12,1);pulse(src,t);src.userData.rings.forEach(r=>r.rotation.set(0,Math.PI/2,0));
-        const key=String(Math.round(pathPos(d)*20))+'|'+layerOf(d);
-        if(key!==lastKey){lastKey=key;const res=pod.update({db:d,src:[-1,0,0],shield:0,skin:false,depth:1,seed:1});$('s-chart').innerHTML=pathChart(res.S)}
-        hudL.innerHTML=hudLevel(d,'at the pod')}
-      if(step===2&&pod){const a=reduceMotion?-2:-2+s*.45;src.position.set(Math.cos(a)*2.4,Math.sin(a)*2.4,0);src.userData.strength=.8;pulse(src,t);
-        if(t-lastBuild>90&&(!reduceMotion||!lastKey)){lastKey='y';lastBuild=t;const phase=reduceMotion?0:Math.floor(s/9)%2,d=phase?52:92;
-          pod.update({db:d,src:[Math.cos(a),Math.sin(a),0],shield:phase?30:28,skin:true,depth:1.15,seed:2});
-          hudL.innerHTML=`<div class="layername">${phase?'A quiet pod: rounded and porous':'A loud pod: pointy and rounded'}</div><div style="color:var(--mute)">${d} dB facing the sound, ${phase?d-30:d-28} dB behind</div>`}}
-      if(step===3&&cluster){ /* apart -> gathered -> wrapped -> pulled tight, as on the sheet */
-        const T=reduceMotion?8:s%10,ease=v=>{v=clamp(v);return v*v*(3-2*v)};
-        const gather=ease((T-1.2)/1.8),wrapped=T>=3.8,tight=ease((T-5)/1.8),gap=lerp(1.75,1,gather);
-        const phase=T<1.2?'apart':T<3.8?(gather<.98?'gathering':'gathered'):T<5?'wrapped':tight<.98?'pulling tight':'pulled tight';
-        const key=layer+'-'+config+'-'+Math.round(gather*30)+'-'+(wrapped?1+Math.round(tight*16):0);
-        if(key!==lastKey&&t-lastBuild>70){lastKey=key;lastBuild=t;disposeGroup(cluster);const cfg=CONFIG[config],cx=cfg.reduce((a,c)=>a+c[0],0)/cfg.length,cy=cfg.reduce((a,c)=>a+c[1],0)/cfg.length,L=LAYERS[layer],col=new THREE.Color(L.col);
-          const pods=cfg.map((c,i)=>({p:[(c[0]-cx)*gap,(cy-c[1])*gap,0],L:layer,shape:podShape(L.db,i%4),col}));
-          const links=[];for(let i=0;i<cfg.length;i++)for(let j=i+1;j<cfg.length;j++)if(Math.abs(cfg[i][0]-cfg[j][0])+Math.abs(cfg[i][1]-cfg[j][1])===1)links.push([i,j]);
-          const w=wrapCluster(pods,links,.075,glassMat(),{sleeve:wrapped,loose:1-tight});
-          for(const m of w.bodies)cluster.add(new THREE.Mesh(m.geometry,glassMat())).children.at(-1).position.copy(m.position);
-          if(w.sleeve)cluster.add(w.sleeve);
-          for(const p of pods){const a=halo(p.col,1.5,.08);a.position.set(...p.p);cluster.add(a)}}
-        if(cluster.children.length){const sl=cluster.children.find(c=>c.material&&c.material.uniforms&&c.material.uniforms.shown);if(sl){sl.material.uniforms.shown.value=ease((T-3.8)/.7);if(sl.material.userData.cloth)sl.material.transparent=sl.material.uniforms.shown.value<1}}
-        hudL.innerHTML=`<div class="layername" style="color:${LAYERS[layer].col}">${COLS[config]} of ${LAYERS[layer].name} · ${FIT[layer].name} sleeve</div><div class="big" style="font-size:22px">${tight>.97&&wrapped?CELLS[layer][config][0]:phase+'…'}</div>`}}}
-})();
 
 /* ===================== shell ===================== */
 const frameSvg=document.createElementNS('http://www.w3.org/2000/svg','svg');frameSvg.id='frame';stage.appendChild(frameSvg);
@@ -799,13 +542,12 @@ function drawFrame(page){
     s+=`<path class="br" d="M${q.x-r} ${q.y-r+c}v${-c}h${c}M${q.x+r-c} ${q.y-r}h${c}v${c}M${q.x+r} ${q.y+r-c}v${c}h${-c}M${q.x-r+c} ${q.y+r}h${-c}v${-c}"/>`;
     s+=`<path class="ld" d="M${q.x+(right?r:-r)} ${q.y-r}L${lx} ${ly}h${right?len:-len}"/><text class="tag" x="${lx+(right?4:-4)}" y="${ly-7}" text-anchor="${right?'start':'end'}">${it.title}</text><text class="sub" x="${lx+(right?4:-4)}" y="${ly+17}" text-anchor="${right?'start':'end'}">${it.sub}</text>`}
   frameSvg.setAttribute('viewBox','0 0 '+w+' '+h);frameSvg.innerHTML=s}
-const PAGES={story:storyPage,pod:podPage,grid:gridPage};
+const PAGES={};
 /* two sections, each with its own pages */
-const SECTIONS={prototype:{label:'Prototype',pages:[['test','How the test works'],['live','Live grid'],['proto','Simulation'],['results','Results']]},
-  proposal:{label:'Proposal',pages:[['story','How it works'],['pod','The pod'],['grid','Aggregation'],['plot','The plot'],['inside','Inside the pods']]}};
-const ORDER=['test','live','proto','results','story','pod','grid','plot','inside'];
+const SECTIONS={prototype:{label:'Prototype',pages:[['test','How the test works'],['live','Live grid'],['proto','Simulation'],['results','Results']]}};
+const ORDER=['test','live','proto','results'];
 const sectionOf=name=>Object.keys(SECTIONS).find(k=>SECTIONS[k].pages.some(p=>p[0]===name));
-const lastIn={prototype:'test',proposal:'story'};
+const lastIn={prototype:'test'};
 let current=null;
 function drawNav(name){const sec=sectionOf(name);
   $('mainnav').innerHTML=Object.entries(SECTIONS).map(([k,s])=>`<button data-section="${k}" aria-pressed="${k===sec}">${s.label}</button>`).join('');
@@ -815,7 +557,7 @@ function drawNav(name){const sec=sectionOf(name);
   const i=SECTIONS[sec].pages.findIndex(p=>p[0]===name);$('count').textContent='0'+(i+1);$('count-total').textContent='/ 0'+SECTIONS[sec].pages.length}
 function show(name){if(window.SFX&&current)SFX.page();if(name==='cover'&&window.cover){current&&current.hide&&current.hide();window.cover.open();return}
   if(window.cover&&window.cover.isOpen)window.cover.close();
-  if(!PAGES[name]||!sectionOf(name))name=PAGES.test?'test':'story';
+  if(!PAGES[name]||!sectionOf(name))name='test';
   if(current&&current.hide)current.hide();current=PAGES[name];lastIn[sectionOf(name)]=name;
   document.body.classList.toggle('proto',name==='proto'||name==='results');
   for(const p of Object.values(PAGES))p.view.controls.enabled=false;
@@ -826,7 +568,7 @@ addEventListener('hashchange',()=>show(location.hash.slice(1)||'cover'));
 $('brand').onclick=()=>route('cover');$('brand').onkeydown=e=>{if(e.key==='Enter')route('cover')};
 addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT'||e.ctrlKey||e.metaKey||e.altKey)return;
   const n=+e.key;if(n>=1&&n<=ORDER.length&&PAGES[ORDER[n-1]])route(ORDER[n-1]);
-  if(current&&current.go&&(current===storyPage||current===PAGES.test)){if(e.key==='ArrowRight')current.go(current.step+1);if(e.key==='ArrowLeft')current.go(current.step-1)}});
+  if(current&&current.go&&current===PAGES.test){if(e.key==='ArrowRight')current.go(current.step+1);if(e.key==='ArrowLeft')current.go(current.step-1)}});
 /* capture phase: the sound marker wins over orbiting */
 canvas.addEventListener('pointerdown',e=>{if(current.drag&&current.drag.down(e))canvas.setPointerCapture(e.pointerId)},true);
 canvas.addEventListener('pointermove',e=>current.drag&&current.drag.move(e));
@@ -852,9 +594,6 @@ window.lab={route,PAGES};
 <script src="grid-serial.js"></script>
 <script src="grid-data.js"></script>
 <script src="grid-page.js"></script>
-<script src="site-geometry.js"></script>
-<script src="plot-page.js"></script>
-<script src="inside-page.js"></script>
 <script src="recorder.js"></script>
 <script src="cover.js"></script>
 <script>show(location.hash.slice(1)||'cover')</script>
