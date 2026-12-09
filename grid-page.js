@@ -24,7 +24,8 @@ style.textContent=`#lgrid{position:absolute;left:0;top:0;bottom:0;right:var(--pa
 .srcbadge.live{border-color:#6CFFAE;color:#6CFFAE}.srcbadge.live i{background:#6CFFAE;box-shadow:0 0 8px #6CFFAE}
 .srcbadge.sim{border-color:#FF9A4D;color:#FF9A4D;background:repeating-linear-gradient(135deg,transparent 0 6px,rgba(255,154,77,.12) 6px 12px)}.srcbadge.sim i{background:#FF9A4D}
 #g-read td{font-variant-numeric:tabular-nums;padding:3px 4px;font-size:12px}
-@media (max-width:860px){#lgrid{right:0;position:relative;height:60vh}}`;
+@media (max-width:860px){#lgrid{right:0;padding:54px 6px 6px}}
+@media (max-width:600px){body.pg-live .stage{height:calc((100vw - 12px) * 2.15 + 60px);max-height:none}}`;
 document.head.appendChild(style);
 const host=document.createElement('div');host.id='lgrid';host.hidden=true;stage.appendChild(host);
 
@@ -44,10 +45,15 @@ host.innerHTML=`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet"
 <text x="${GX}" y="62" class="h">Receiver grid</text><text id="lg-sub" x="${GX}" y="86" class="s"></text>
 <g id="lg-cells"></g>
 <g id="lg-ramp"></g>
-<text x="${CX}" y="62" class="h">Last ${WINDOW_S} seconds</text><text x="${CX}" y="86" class="s">Level above baseline per receiver</text>
-<g id="lg-chart"></g>
+<g id="lg-right"><text x="${CX}" y="62" class="h">Last ${WINDOW_S} seconds</text><text x="${CX}" y="86" class="s">Level above baseline per receiver</text>
+<g id="lg-chart"></g></g>
 <text id="lg-src" x="${GX}" y="${H-14}" class="s"></text>
 </svg>`;
+/* on a phone the graph goes under the grid instead of beside it, so both stay big enough to read */
+const NARROW=matchMedia('(max-width:600px)'),svgEl=host.querySelector('svg');
+function layout(){const n=NARROW.matches,r=host.querySelector('#lg-right'),src=host.querySelector('#lg-src');
+  svgEl.setAttribute('viewBox',n?'30 34 470 1010':`0 0 ${W} ${H}`);r.setAttribute('transform',n?`translate(${GX+30-CX} 560)`:'');src.setAttribute('y',n?596:H-14)}
+NARROW.addEventListener('change',layout);layout();
 const cellsG=host.querySelector('#lg-cells'),chartG=host.querySelector('#lg-chart'),rampG=host.querySelector('#lg-ramp'),srcT=host.querySelector('#lg-src');
 
 /* one group per grid position (not per channel: calibration decides which mic sits where), built once, updated in place */
@@ -207,8 +213,8 @@ DATA.on(refresh);
 if(CAL)CAL.on(()=>{refresh();const h=$('g-heard');if(h)h.innerHTML=heardBars();const so=$('g-solo');if(so)so.innerHTML=soloReadout()});
 
 PAGES.live={view,drag:null,
-  show(){host.hidden=false;key='';refresh();drawChart()},
-  hide(){host.hidden=true},
+  show(){host.hidden=false;document.body.classList.add('pg-live');key='';refresh();drawChart()},
+  hide(){host.hidden=true;document.body.classList.remove('pg-live')},
   trackers(){return[]},
   tick(t){if(t-lastChart>200){lastChart=t;drawChart()}}};
 resize();

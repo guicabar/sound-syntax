@@ -26,7 +26,10 @@ const css=`
 #cover .cv-btn b{display:block;font:700 13px Syncopate,'Space Grotesk',sans-serif;letter-spacing:.28em;text-transform:uppercase}
 #cover .cv-btn span{display:block;margin-top:6px;font-size:12.5px;letter-spacing:.06em;color:#a9a8ad;transition:color .18s}
 #cover .cv-btn:hover,#cover .cv-btn:focus-visible{background:#F2F1EC;color:#000;outline:none}#cover .cv-btn:hover span,#cover .cv-btn:focus-visible span{color:#333}
-@media (max-width:700px){#cover .cv-bl{display:none}#cover .cv-btn{min-width:80vw}#cover .cv-main{bottom:70px}}
+@media (max-width:700px){#cover .cv-bl{display:none}#cover .cv-btn{min-width:80vw}#cover .cv-main{bottom:calc(40px + env(safe-area-inset-bottom,0px));gap:12px}#cover h1{letter-spacing:.3em;padding-left:.3em}}
+@media (max-width:600px){#cover .cv-tr{display:none}}
+@media (max-width:700px),(hover:none){#cover .cv-br{display:none}}
+@media (max-height:500px){#cover p{display:none}#cover .cv-main{bottom:calc(24px + env(safe-area-inset-bottom,0px));gap:10px}#cover .cv-btn{padding:10px 22px 9px}#cover .cv-ruler,#cover .cv-x,#cover .cv-bl,#cover .cv-br{display:none}}
 `;
 const style=document.createElement('style');style.textContent=css;document.head.appendChild(style);
 const root=document.createElement('div');root.id='cover';root.hidden=true;
@@ -81,16 +84,18 @@ function build(){
   mat=new THREE.ShaderMaterial({vertexShader:VERT,fragmentShader:FRAG,uniforms:{uM:{value:1.2},uT:{value:0},uMouse:{value:new THREE.Vector2(9,9)},uPx:{value:2},uOff:{value:.5},uMove:{value:1}},transparent:true,depthWrite:false,blending:THREE.AdditiveBlending});
   pts=new THREE.Points(g,mat);pts.frustumCulled=false;scene.add(pts);
 }
-function fit(){const w=window.innerWidth,h=window.innerHeight,dpr=Math.min(window.devicePixelRatio||1,2);renderer.setPixelRatio(dpr);renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();
+function fit(){const w=window.innerWidth,h=window.innerHeight,dpr=Math.min(window.devicePixelRatio||1,2);renderer.setPixelRatio(dpr);renderer.setSize(w,h,false);camera.aspect=w/h;
+  /* on a narrow screen widen the view so the whole pod fits across; on a short one, so it fits above the title */
+  const tanH=Math.max(Math.tan(15*Math.PI/180),.24/camera.aspect,h<500?.36:0);camera.fov=2*Math.atan(tanH)*180/Math.PI;camera.updateProjectionMatrix();
   mat.uniforms.uPx.value=2.1*dpr*Math.max(.7,Math.min(1.5,h/900));
   /* the pod sits in the upper part, above the text */
-  mat.uniforms.uOff.value=w/h<1?1.05:.52}
+  mat.uniforms.uOff.value=w/h<1?1.05*tanH/Math.tan(15*Math.PI/180)*.8:h<500?1.1:.52}
 const tri=x=>1-Math.abs(1-(((x%2)+2)%2)); /* 0..1..0 */
 function frame(ms){
   raf=requestAnimationFrame(frame);const T=(ms-t0)*.001,calm=reduceMotion;
   const m=calm?1.4:3*tri(T/15+.05);mouse.x+=(mouse.tx-mouse.x)*.14;mouse.y+=(mouse.ty-mouse.y)*.14;
   const u=mat.uniforms;u.uT.value=calm?9:T+8;u.uM.value=m;u.uMove.value=calm?0:1;
-  const halfH=Math.tan(15*Math.PI/180)*7;u.uMouse.value.set(mouse.x*halfH*camera.aspect,mouse.y*halfH);
+  const halfH=Math.tan(camera.fov*Math.PI/360)*7;u.uMouse.value.set(mouse.x*halfH*camera.aspect,mouse.y*halfH);
   renderer.render(scene,camera);
   if(ms-lastRead>120){lastRead=ms;const k=Math.min(2,Math.floor(m)),db=lerp(ANCHORS[k],ANCHORS[k+1],smooth(0,1,m-k)),L=LAYERS[layerOf(db)],a=lerp(LAYERS[0].alpha,LAYERS[3].alpha,clamp((db-35)/52));
     $('cv-read').style.setProperty('--c',L.col);$('cv-read').innerHTML=`Sound at the pod · <b>${Math.round(db)} dB</b><br><b>${L.name}</b> · angularity ${a>0?'+':''}${a.toFixed(2)}`}}

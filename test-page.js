@@ -38,7 +38,9 @@ style.textContent=`#tw{position:absolute;left:0;top:0;bottom:0;right:var(--panel
 #inv .ix{border:0;background:none;padding:0;color:#8d8c92;flex-direction:row}
 .pick{display:grid;grid-template-columns:repeat(3,52px);gap:6px;margin:0 0 12px}.pick button{height:52px;padding:0;position:relative}
 .pick button b{position:absolute;left:4px;right:4px;bottom:4px;height:5px}
-@media (max-width:860px){#tw{right:0;position:relative;height:62vh;padding:16px}}`;
+@media (max-width:860px){#tw{right:0;padding:58px 8px 8px;container-type:size}#tw .fr{width:min(100cqw,160cqh)}
+  #tw svg text{font-size:21px}#tw svg .k{font-size:16px}#tw svg .m{font-size:18px}.tsteps button{width:36px;height:36px}}
+@media (max-width:600px){#tw svg text{font-size:25px}#tw svg .k{font-size:19px}#tw svg .m{font-size:21px}}`;
 document.head.appendChild(style);
 const host=document.createElement('div');host.id='tw';host.hidden=true;
 host.innerHTML='<div class="fr"><canvas></canvas><svg viewBox="0 0 1000 625" preserveAspectRatio="xMidYMid meet"></svg></div>';
@@ -61,10 +63,12 @@ function showTip(el){tipBox.textContent=el.dataset.tip;tipBox.classList.add('on'
   const x=Math.min(Math.max(8,r.right-b.width),innerWidth-b.width-8);let y=r.bottom+8;if(y+b.height>innerHeight-8)y=r.top-b.height-8;
   tipBox.style.left=x+'px';tipBox.style.top=y+'px'}
 const hideTip=()=>tipBox.classList.remove('on');
-document.addEventListener('pointerover',e=>{const t=e.target.closest&&e.target.closest('.tip');if(t)showTip(t)});
-document.addEventListener('pointerout',e=>{if(e.target.closest&&e.target.closest('.tip'))hideTip()});
+document.addEventListener('pointerover',e=>{if(e.pointerType!=='mouse')return;const t=e.target.closest&&e.target.closest('.tip');if(t)showTip(t)});
+document.addEventListener('pointerout',e=>{if(e.pointerType!=='mouse')return;if(e.target.closest&&e.target.closest('.tip'))hideTip()});
 document.addEventListener('focusin',e=>{if(e.target.classList&&e.target.classList.contains('tip'))showTip(e.target)});
 document.addEventListener('focusout',hideTip);
+/* touch: tapping an (i) shows its tip, tapping anywhere else hides it */
+document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest('.tip');if(t){t.focus();showTip(t)}});
 
 const inv=document.createElement('div');inv.id='inv';inv.setAttribute('role','dialog');inv.setAttribute('aria-label','Choose a façade');document.body.appendChild(inv);
 let invPod=null;
