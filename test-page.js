@@ -1,12 +1,13 @@
 "use strict";
 /* Prototype > How the test works: the experiment told in six short steps, one idea per step.
-   The picture is a low-resolution field drawn as dithered pixel gradients (visual direction inspired by DAO's Gather,
-   be-of-dao.com), with crisp labels on top. The last step runs a real test with the Arduino (pod_pair_test.ino). */
+   The picture is made of soft particles, like the cover (visual direction inspired by DAO's Gather, be-of-dao.com):
+   they flow from one step's drawing to the next, sound is rings of light running through them, and a few drift off as dust.
+   Crisp labels sit on top in SVG, in the same 1000 × 625 frame. Clicking a pod on the last step opens a small façade inventory. */
 (()=>{
 const FACE={zigzag:{name:'Zigzag',col:'#FF4F8B'},convex:{name:'Convex',col:'#9A72FF'},spherical:{name:'Spherical',col:'#35D8D0'},concave:{name:'Concave',col:'#FFD45E'}};
 const KINDS=Object.keys(FACE);
-const view=makeView([4.9,3.7,5.8],[0,0,0]); /* no 3D on this page */
-const ARD=window.ARDUINO,DB=window.TESTDB;
+const view=makeView([4.9,3.7,5.8],[0,0,0]); /* no 3D in the main scene on this page */
+const DB=window.TESTDB;
 const TONES=[500,1000,2000,3000,4000];
 
 const style=document.createElement('style');
@@ -14,181 +15,244 @@ style.textContent=`#tw{position:absolute;left:0;top:0;bottom:0;right:var(--panel
 #tw[hidden]{display:none}
 #tw .fr{position:relative;width:min(100%,calc((100vh - 190px)*1.6));aspect-ratio:16/10}
 #tw canvas,#tw svg{position:absolute;inset:0;width:100%;height:100%}
-#tw canvas{image-rendering:pixelated;image-rendering:crisp-edges}
-#tw svg text{font-family:'Space Grotesk',system-ui,sans-serif;fill:#d8d7d2;font-size:17px}
+#tw svg text{font-family:'Space Grotesk',system-ui,sans-serif;fill:#d8d7d2;font-size:17px;paint-order:stroke;stroke:#000;stroke-width:4px}
 #tw svg .k{font:700 13px Syncopate,'Space Grotesk',sans-serif;letter-spacing:.2em;fill:#F2F1EC;text-transform:uppercase}
-#tw svg .m{fill:#9d9ca2;font-size:15px}
-#tw svg .g{transition:opacity .45s}
+#tw svg .m{fill:#a9a8ae;font-size:15px}
+#tw svg .g{transition:opacity .6s}
+#tw svg .hit{pointer-events:auto;cursor:pointer;fill:transparent}
+#tw svg .hit:hover{fill:rgba(255,255,255,.06)}
 .tsteps{display:flex;gap:6px;margin:0 0 18px}.tsteps button{width:30px;height:30px;padding:0;text-align:center}
 .tnav{display:flex;justify-content:space-between;margin-top:22px}
-.tip{display:inline-grid;place-items:center;width:17px;height:17px;border:1px solid var(--mute);border-radius:50%;font:600 10.5px/1 var(--sans);color:var(--mute);cursor:help;position:relative;margin-left:7px;vertical-align:2px;text-transform:none;letter-spacing:0}
+.tip{display:inline-grid;place-items:center;width:17px;height:17px;border:1px solid var(--mute);border-radius:50%;font:600 10.5px/1 var(--sans);color:var(--mute);cursor:help;margin-left:7px;vertical-align:2px;text-transform:none;letter-spacing:0}
 .tip:hover,.tip:focus{color:var(--fg);border-color:var(--fg);outline:none}
-.tip:hover::after,.tip:focus::after{content:attr(data-tip);position:absolute;right:-6px;top:24px;width:250px;background:#0d0d0f;border:1px solid #3a3a40;padding:9px 11px;font:400 12.5px/1.45 'Space Grotesk',sans-serif;color:#d8d7d2;z-index:30;white-space:normal;text-align:left}
-.pick{display:grid;grid-template-columns:repeat(3,44px);gap:6px;margin:0 0 12px}.pick button{height:44px;padding:0}
-.swatch{display:inline-block;width:10px;height:10px;margin-right:6px;vertical-align:0}
+#tipbox{position:fixed;z-index:1000;max-width:260px;background:#0d0d0f;border:1px solid #3a3a40;padding:9px 11px;font:400 12.5px/1.45 'Space Grotesk',sans-serif;color:#d8d7d2;pointer-events:none;opacity:0;transition:opacity .12s}
+#tipbox.on{opacity:1}
+#inv{position:fixed;z-index:1000;background:#0b0b0d;border:1px solid #F2F1EC;padding:10px;display:none;width:228px;box-shadow:0 10px 40px rgba(0,0,0,.7)}
+#inv.on{display:block}
+#inv .ih{font:700 10.5px Syncopate,'Space Grotesk',sans-serif;letter-spacing:.18em;text-transform:uppercase;color:#F2F1EC;margin:0 0 8px;display:flex;justify-content:space-between;align-items:center}
+#inv .ig{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#inv button{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:8px;border:1px solid #2c2c31;background:#111114;color:#d8d7d2;font:500 11.5px 'Space Grotesk',sans-serif;letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
+#inv button:hover,#inv button:focus-visible{border-color:#F2F1EC;color:#fff;outline:none}
+#inv button[aria-pressed="true"]{border-color:#F2F1EC;background:#1d1d22}
+#inv button i{display:block;width:100%;height:26px}
+#inv .ix{border:0;background:none;padding:0;color:#8d8c92;flex-direction:row}
+.pick{display:grid;grid-template-columns:repeat(3,52px);gap:6px;margin:0 0 12px}.pick button{height:52px;padding:0;position:relative}
+.pick button b{position:absolute;left:4px;right:4px;bottom:4px;height:5px}
 @media (max-width:860px){#tw{right:0;position:relative;height:62vh;padding:16px}}`;
 document.head.appendChild(style);
 const host=document.createElement('div');host.id='tw';host.hidden=true;
-host.innerHTML='<div class="fr"><canvas></canvas><svg viewBox="0 0 1000 625" preserveAspectRatio="xMidYMid meet" aria-hidden="true"></svg></div>';
+host.innerHTML='<div class="fr"><canvas></canvas><svg viewBox="0 0 1000 625" preserveAspectRatio="xMidYMid meet"></svg></div>';
 stage.appendChild(host);
-const cv=host.querySelector('canvas'),svg=host.querySelector('svg');
+const frEl=host.querySelector('.fr'),cv=host.querySelector('canvas'),svg=host.querySelector('svg');
 
 /* ---------------------------------------------------------------- pods and their façades (remembered in this browser) */
 const FKEY='sound-syntax-test-facades';
 let fac={};try{fac=JSON.parse(localStorage.getItem(FKEY)||'{}')||{}}catch(e){fac={}}
 const saveFac=()=>{try{localStorage.setItem(FKEY,JSON.stringify(fac))}catch(e){}};
 let selId='P110';
-const podFacade=id=>(id&&fac[id])||'empty';
 const fname=t=>t==='unassigned'?'Unassigned':t==='empty'?'No façade':t==='bare'?'Bare pod':FACE[t]?FACE[t].name:t;
 const fcol=t=>FACE[t]?FACE[t].col:t==='bare'?'#C9C4B8':'#8FA3B8';
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const tip=t=>`<span class="tip" tabindex="0" role="note" aria-label="${esc(t)}" data-tip="${esc(t)}">i</span>`;
+const tip=t=>`<span class="tip" tabindex="0" aria-label="${esc(t)}" data-tip="${esc(t)}">i</span>`;
+
+/* ---------------------------------------------------------------- tooltips and the façade inventory float above everything */
+const tipBox=document.createElement('div');tipBox.id='tipbox';tipBox.setAttribute('role','tooltip');document.body.appendChild(tipBox);
+function showTip(el){tipBox.textContent=el.dataset.tip;tipBox.classList.add('on');const r=el.getBoundingClientRect(),b=tipBox.getBoundingClientRect();
+  const x=Math.min(Math.max(8,r.right-b.width),innerWidth-b.width-8);let y=r.bottom+8;if(y+b.height>innerHeight-8)y=r.top-b.height-8;
+  tipBox.style.left=x+'px';tipBox.style.top=y+'px'}
+const hideTip=()=>tipBox.classList.remove('on');
+document.addEventListener('pointerover',e=>{const t=e.target.closest&&e.target.closest('.tip');if(t)showTip(t)});
+document.addEventListener('pointerout',e=>{if(e.target.closest&&e.target.closest('.tip'))hideTip()});
+document.addEventListener('focusin',e=>{if(e.target.classList&&e.target.classList.contains('tip'))showTip(e.target)});
+document.addEventListener('focusout',hideTip);
+
+const inv=document.createElement('div');inv.id='inv';inv.setAttribute('role','dialog');inv.setAttribute('aria-label','Choose a façade');document.body.appendChild(inv);
+let invPod=null;
+function openInv(id,anchor){
+  invPod=id;selId=id;const cur=fac[id]||null,i=+id[1],j=+id[2];
+  const opts=[...KINDS.map(k=>[k,FACE[k].name,FACE[k].col]),['bare','Bare pod','#C9C4B8'],[null,'Nothing',null]];
+  inv.innerHTML=`<div class="ih"><span>Pod ${i+1}·${j+1} wears</span><button class="ix" data-x aria-label="Close">✕</button></div>
+  <div class="ig">${opts.map(([k,n,c])=>`<button data-f="${k||''}" aria-pressed="${cur===k}"><i style="background:${c||'repeating-linear-gradient(135deg,#222 0 5px,#111 5px 10px)'}"></i>${n}</button>`).join('')}</div>`;
+  inv.classList.add('on');
+  const r=anchor.getBoundingClientRect(),b=inv.getBoundingClientRect();
+  let x=r.right+10,y=r.top;if(x+b.width>innerWidth-8)x=r.left-b.width-10;if(x<8)x=8;if(y+b.height>innerHeight-8)y=innerHeight-b.height-8;
+  inv.style.left=x+'px';inv.style.top=Math.max(8,y)+'px';
+  inv.querySelector('[data-x]').onclick=closeInv;
+  inv.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{const v=b.dataset.f;if(v)fac[id]=v;else delete fac[id];saveFac();closeInv();retarget();drawLabels();text()});
+  (inv.querySelector('[aria-pressed="true"]')||inv.querySelector('[data-f]')).focus();
+  drawLabels();if(step===5)text()}
+function closeInv(){if(!invPod&&!inv.classList.contains('on'))return;inv.classList.remove('on');invPod=null;if(!host.hidden){drawLabels()}}
+document.addEventListener('pointerdown',e=>{if(inv.classList.contains('on')&&!inv.contains(e.target)&&!(e.target.closest&&e.target.closest('[data-pod]')))closeInv()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeInv()});
 
 /* ---------------------------------------------------------------- layout, in a 1000 × 625 frame */
-const BOX={x:330,y:110,w:540,h:400},SPK={x:150,y:310};
-const CELL=96,GAP=36,PX=BOX.x+(BOX.w-(3*CELL+2*GAP))/2,PY=BOX.y+(BOX.h-(3*CELL+2*GAP))/2;
+const BOX={x:300,y:110,w:560,h:400},SPK={x:150,y:310};
+const CELL=92,GAP=34,PX=BOX.x+40,PY=BOX.y+(BOX.h-(3*CELL+2*GAP))/2;
 const podXY=id=>{const i=+id[1],j=+id[2];return[PX+i*(CELL+GAP)+CELL/2,PY+j*(CELL+GAP)+CELL/2]};
-const MICS={right:{x:150,y:190,label:'right of speaker'},left:{x:150,y:430,label:'left of speaker'}};
-const FX=k=>190+KINDS.indexOf(k)*180;   /* façade sections on step 3 */
+const IDS=[0,1,2].flatMap(i=>[0,1,2].map(j=>'P'+i+j+'0'));
+const FAR_X=BOX.x+BOX.w-34,FAR=[0,1,2].map(j=>[FAR_X,PY+j*(CELL+GAP)+CELL/2]);   /* mics at the far end of the box */
+const FX=k=>200+KINDS.indexOf(k)*180;
+const PROFILE={zigzag:v=>34*(1-Math.abs(((v*4)%1)*2-1)),convex:v=>46*Math.sqrt(Math.max(0,1-Math.pow(2*v-1,2))),
+  spherical:v=>{const k=(v*3)%1;return 26*Math.sqrt(Math.max(0,1-Math.pow(2*k-1,2)))},concave:v=>40*Math.pow(2*v-1,2)};
+const FTOP=170,FH=300;
 
 /* ---------------------------------------------------------------- the steps */
 const STEPS=[
  {t:'A sound',lead:'A small speaker plays one pure tone at a time.',
   body:'Five tones, from low to high: 500, 1000, 2000, 3000 and 4000 Hz. Low tones make long waves, high tones short ones.',
-  tip:'The whole sweep of five tones is repeated five times (five rounds), so every result is an average.'},
+  tip:'The whole sweep of five tones is repeated several times, so every result is an average.'},
  {t:'The box',lead:'The speaker sits at one end of a closed box.',
-  body:'Inside the box is one layer of our model: nine 3D-printed pods, each a 46 mm cube, in a 3 × 3 grid.',
-  tip:'The full model has three layers of nine pods. We test one layer at a time.'},
+  body:'Inside the box are nine 3D-printed pods, each a 46 mm cube, in a 3 × 3 grid.',
+  tip:'This is a schematic: the speaker on the left, the far end of the box on the right.'},
  {t:'Four façades',lead:'Each pod can wear one of four façade panels.',
   body:'Zigzag, convex, spherical and concave. The pod stays the same: only the shape of its outside surface changes.',
-  tip:'Drawn here as simplified sections, with the sound arriving from the left. The panels are taped onto the pod, so they are quick to swap.'},
- {t:'Listening',lead:'Three microphones listen.',
-  body:'One inside the pod we are testing, and one on each side of the speaker. For every tone we measure how loud it is, and how loud the box is with the speaker off.',
-  tip:'The difference is “dB above background”. Less than 6 dB above background is too quiet to trust. The mics beside the speaker check that every tone played at the same strength.'},
- {t:'Compare',lead:'Swap the façade, play the same tones, compare.',
-  body:'Each façade gets its own line. A lower line means less of that tone reached the microphone inside the pod.',
+  tip:'Drawn here as simplified sections, with the sound arriving from the left. The panels are taped onto the pods, so they are quick to swap.'},
+ {t:'Listening',lead:'Every pod has a microphone inside.',
+  body:'More microphones sit at the far end of the box, opposite the speaker. For every tone we read how loud it is in each pod and at the far end.',
+  tip:'Levels are relative (same mics, same settings), so we compare them with each other rather than read them as decibels.'},
+ {t:'Compare',lead:'Swap the façades, play the same tones, compare.',
+  body:'Each façade gets its own line. A lower line means less of that tone reached the microphones inside the pods.',
   tip:'Lines only appear once real tests are saved. Until then the picture is an example, not a result.'},
- {t:'Run a test',lead:'Your turn.',body:'',tip:''}];
+ {t:'Run a test',lead:'Dress the pods, then watch it live.',body:'Click a pod to choose what it wears.',tip:''}];
 let step=0;
 
-/* ---------------------------------------------------------------- pixel field */
-const PW=200,PH=125,SC=1000/PW;
-cv.width=PW;cv.height=PH;
-const ctx=cv.getContext('2d'),img=ctx.createImageData(PW,PH),buf=new Float32Array(PW*PH*3);
-const BAYER=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5].map(v=>(v+.5)/16),LV=4;
+/* ---------------------------------------------------------------- particles (own WebGL canvas, orthographic, frame units) */
+const N=innerWidth<700?12000:24000;
+const WHITE=[1,.975,.93],WARM=[1,.86,.62],DIM=[.62,.68,.8];
 const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);
-const WHITE=[1,.98,.94],WARM=[1,.86,.62];
-const vis=[1,0,0,0,0,0];   /* eased visibility of each step's picture */
-function add(i,c,a){if(a<=.004)return;buf[i]+=c[0]*a;buf[i+1]+=c[1]*a;buf[i+2]+=c[2]*a}
+const sc=(c,k)=>[c[0]*k,c[1]*k,c[2]*k];
+let renderer=null,camera,scene,mat,geo,A={},mixT=1,lam=40,rate=1.4;
+const mouse={x:-999,y:-999,tx:-999,ty:-999};
+const VERT=`attribute vec3 pa;attribute vec3 pb;attribute vec3 ca;attribute vec3 cb;attribute vec2 fa;attribute vec2 fb;attribute vec2 rs;
+uniform float uMix;uniform float uT;uniform float uLam;uniform float uRate;uniform float uPx;uniform float uMove;uniform vec2 uSpk;uniform vec2 uMouse;
+varying vec3 vC;varying float vA;
+float ease(float x){return x*x*(3.0-2.0*x);}
+void main(){
+ float e=ease(clamp(uMix,0.0,1.0));
+ vec3 p=mix(pa,pb,e);vec2 f=mix(fa,fb,e);vec3 c=mix(ca,cb,e);
+ float sw=sin(e*3.14159);
+ p.xy+=sw*vec2(sin(rs.x*40.0+uT*0.7),cos(rs.y*40.0+uT*0.6))*36.0*rs.y;
+ p.xy+=uMove*1.8*vec2(sin(uT*1.3+rs.x*40.0),cos(uT*1.1+rs.y*35.0));
+ float a=1.0;
+ if(f.x>0.01){vec2 d=p.xy-uSpk;float r=length(d);float ph=r/uLam-uT*uRate;float w=pow(max(0.0,cos(6.2832*ph)),3.0);
+   p.xy+=d/(r+0.001)*w*3.5*uMove;a=mix(a,(0.05+0.95*w)*exp(-r/900.0),f.x);}
+ if(f.y>0.01)a+=f.y*(0.35+0.45*sin(uT*3.0+rs.x*6.2832));
+ if(rs.x>0.93&&f.x<0.5){float l=fract(uT*uMove*(0.04+0.07*rs.y)+rs.y*7.0);p.x+=l*l*80.0;p.y+=sin(l*6.0+rs.y*20.0)*8.0*l;a*=(1.0-l)*smoothstep(0.0,0.08,l);}
+ vec2 dm=p.xy-uMouse;float m=exp(-dot(dm,dm)/4900.0);p.xy+=dm/(length(dm)+0.001)*m*36.0*(0.5+rs.y);a*=1.0-0.3*m;
+ gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0);
+ gl_PointSize=uPx*(0.65+0.7*rs.y)*(1.0+0.7*f.y);vC=c;vA=a;}`;
+const FRAG=`varying vec3 vC;varying float vA;void main(){vec2 c=gl_PointCoord-0.5;float d=length(c);if(d>0.5)discard;gl_FragColor=vec4(vC,smoothstep(0.5,0.08,d)*vA*0.62);}`;
 
-/* waves leaving the speaker to the right; spacing and speed follow the tone */
-function waves(T,freq,amp,reach){
-  const lam=clamp(26000/freq,14,70),rate=clamp(freq/700,.8,5);
-  for(let py=0;py<PH;py++)for(let px=0;px<PW;px++){const x=px*SC+SC/2,y=py*SC+SC/2,dx=x-SPK.x-14,dy=y-SPK.y;if(dx<0)continue;
-    const d=Math.hypot(dx,dy),ang=Math.abs(Math.atan2(dy,dx));if(ang>1.25)continue;
-    const ph=d/lam-T*rate,w=Math.pow(Math.max(0,Math.cos(2*Math.PI*ph)),2),fall=Math.exp(-d/reach)*(1-ang/1.25);
-    add((py*PW+px)*3,WARM,amp*w*fall)}}
-function glow(cx,cy,r,c,a){if(a<=0)return;const x0=Math.max(0,Math.floor((cx-3*r)/SC)),x1=Math.min(PW-1,Math.ceil((cx+3*r)/SC)),y0=Math.max(0,Math.floor((cy-3*r)/SC)),y1=Math.min(PH-1,Math.ceil((cy+3*r)/SC));
-  for(let py=y0;py<=y1;py++)for(let px=x0;px<=x1;px++){const dx=px*SC+SC/2-cx,dy=py*SC+SC/2-cy;add((py*PW+px)*3,c,a*Math.exp(-(dx*dx+dy*dy)/(r*r)))}}
-function block(x0,y0,w,h,c,a,soft=10){if(a<=0)return;const X0=Math.max(0,Math.floor((x0-2*soft)/SC)),X1=Math.min(PW-1,Math.ceil((x0+w+2*soft)/SC)),Y0=Math.max(0,Math.floor((y0-2*soft)/SC)),Y1=Math.min(PH-1,Math.ceil((y0+h+2*soft)/SC));
-  for(let py=Y0;py<=Y1;py++)for(let px=X0;px<=X1;px++){const x=px*SC+SC/2,y=py*SC+SC/2,dx=Math.max(x0-x,0,x-x0-w),dy=Math.max(y0-y,0,y-y0-h),d=Math.hypot(dx,dy);
-    add((py*PW+px)*3,c,a*(d===0?.55+.45*(1-(y-y0)/h):Math.exp(-d/soft)*.5))}}
-/* simplified section of a façade, outside surface on the left; s(v) = how far the surface sticks out at height v (0..1) */
-const PROFILE={zigzag:v=>34*(1-Math.abs(((v*4)%1)*2-1)),convex:v=>46*Math.sqrt(Math.max(0,1-Math.pow(2*v-1,2))),
-  spherical:v=>{const k=(v*3)%1;return 26*Math.sqrt(Math.max(0,1-Math.pow(2*k-1,2)))},concave:v=>40*Math.pow(2*v-1,2)};
-const FTOP=170,FH=300,FBACK=60;
-function facade(k,T,a){if(a<=.01)return;const c=rgb(FACE[k].col),bx=FX(k)+FBACK/2,prof=PROFILE[k];
-  for(let py=Math.floor(FTOP/SC);py<=Math.ceil((FTOP+FH)/SC);py++){const y=py*SC+SC/2,v=(y-FTOP)/FH;if(v<0||v>1)continue;const front=bx-20-prof(v);
-    for(let px=Math.floor((front-40)/SC);px<=Math.ceil(bx/SC);px++){if(px<0||px>=PW)continue;const x=px*SC+SC/2,i=(py*PW+px)*3;
-      if(x>=front)add(i,c,a*(.35+.65*Math.exp(-(x-front)/26)));
-      else add(i,WARM,a*.35*Math.pow(Math.max(0,Math.cos(2*Math.PI*(x-T*60)/22)),2)*Math.exp(-(front-x)/30))}}}
+/* samplers return [x, y] in frame units (y down) */
+const R=rng(2026);
+const gauss=()=>(R()+R()+R()-1.5)*.9;
+const rectEdge=(x,y,w,h,t=3)=>()=>{const L=2*(w+h),s=R()*L;let px,py;
+  if(s<w){px=x+s;py=y}else if(s<w+h){px=x+w;py=y+s-w}else if(s<2*w+h){px=x+w-(s-w-h);py=y+h}else{px=x;py=y+h-(s-2*w-h)}return[px+gauss()*t,py+gauss()*t]};
+const rectFill=(x,y,w,h)=>()=>[x+R()*w,y+R()*h];
+const blob=(x,y,r)=>()=>[x+gauss()*r,y+gauss()*r];
+const seg=(x0,y0,x1,y1,t=2.5)=>()=>{const u=R();return[x0+(x1-x0)*u+gauss()*t,y0+(y1-y0)*u+gauss()*t]};
+const fan=(sx,sy,maxR,xMax,yMin=0,yMax=625)=>()=>{for(let k=0;k<20;k++){const a=(R()-.5)*2.3,r=18+Math.sqrt(R())*maxR,x=sx+Math.cos(a)*r,y=sy+Math.sin(a)*r;if(x<=xMax&&y>=yMin&&y<=yMax)return[x,y]}return[sx+20,sy]};
+const band=(x0,x1,y0,y1)=>()=>[x0+R()*(x1-x0),y0+R()*(y1-y0)];
+function speaker(){const x=SPK.x,y=SPK.y,e=[[x-34,y-22,x-8,y-22],[x-8,y-22,x-8,y+22],[x-8,y+22,x-34,y+22],[x-34,y+22,x-34,y-22],[x-8,y-22,x+18,y-44],[x+18,y-44,x+18,y+44],[x+18,y+44,x-8,y+22]];
+  const L=e.map(s=>Math.hypot(s[2]-s[0],s[3]-s[1])),T=L.reduce((a,b)=>a+b);return()=>{let r=R()*T,k=0;while(r>L[k]){r-=L[k];k++}return seg(...e[k],1.6)()}}
+function facadeFill(k){const bx=FX(k)+30,prof=PROFILE[k];return()=>{const v=R(),front=bx-20-prof(v),x=front+Math.pow(R(),1.6)*(bx-front);return[x,FTOP+v*FH]}}
 
-function render(T){
-  buf.fill(0);
-  const S=ARD&&ARD.state,live=S&&S.connected;
-  const freq=live?(S.playing||0):TONES[Math.floor(T/2.4)%TONES.length];
-  const near=vis[1]+vis[3]+vis[5],wA=(vis[0]+near)*(live?(S.playing?1:.12):.8);
-  if(freq&&wA>.01)waves(T,freq,Math.min(1,wA),near>.3?420:300);
-  if(vis[2]+vis[4]<.5)glow(SPK.x,SPK.y,30,WHITE,.5*(1-2*(vis[2]+vis[4])));
-  const boxA=Math.min(1,near);
-  if(boxA>.01)for(let i=0;i<3;i++)for(let j=0;j<3;j++){const id='P'+i+j+'0',[cx,cy]=podXY(id),t=fac[id],sel=vis[3]+vis[5]>.3&&id===selId;
-    block(cx-CELL/2,cy-CELL/2,CELL,CELL,t&&t!=='bare'?rgb(FACE[t].col):[.55,.6,.68],boxA*(sel?.9:.28),8)}
-  /* mic glows follow live readings when there are any, otherwise a gentle pulse */
-  const micA=vis[3]+vis[5];
-  if(micA>.01){const last=S&&S.last,lvl=(k,n)=>last&&last.mics[k]?clamp((last.mics[k].level-last.mics[k].noise)/30,.1,1):.45+.3*Math.sin(T*3+n);
-    const[cx,cy]=podXY(selId);glow(cx,cy,22,WHITE,micA*lvl('cube',0));glow(MICS.right.x,MICS.right.y,18,WHITE,micA*lvl('right',2));glow(MICS.left.x,MICS.left.y,18,WHITE,micA*lvl('left',4))}
-  KINDS.forEach(k=>facade(k,T,vis[2]));
-  if(vis[4]>.01)compareField(vis[4]);
-  /* quantise the brightness to a few levels with a 4 × 4 ordered dither: the pixel-gradient look */
-  const d=img.data;
-  for(let py=0;py<PH;py++)for(let px=0;px<PW;px++){const i=py*PW+px,b=BAYER[(py&3)*4+(px&3)];
-    const r=buf[i*3],g=buf[i*3+1],bl=buf[i*3+2],m=Math.max(r,g,bl);
-    const q=m<.05?0:Math.min(LV,Math.floor(Math.min(1,m)*LV+b))/LV,f=q?q*255/m:0;   /* dither the brightness, keep the hue */
-    d[i*4]=r*f;d[i*4+1]=g*f;d[i*4+2]=bl*f;d[i*4+3]=255}
-  ctx.putImageData(img,0,0)}
+const podCol=id=>{const t=fac[id];return t&&t!=='bare'?rgb(FACE[t].col):t==='bare'?rgb('#C9C4B8'):DIM};
+function parts(s){
+  const P=[],add=(w,f,c,flags=[0,0])=>P.push({w,f,c,flags});
+  const sx=SPK.x+14,sy=SPK.y;
+  if(s===0){add(.1,speaker(),sc(WHITE,.9));add(.9,fan(sx,sy,860,985),WARM,[1,0])}
+  else if(s===1||s===3||s===5){
+    add(.04,speaker(),sc(WHITE,.8));add(.1,rectEdge(BOX.x,BOX.y,BOX.w,BOX.h),sc(WHITE,.55));
+    const podW=s===1?.3:.24;
+    IDS.forEach(id=>{const[cx,cy]=podXY(id),c=s===5?podCol(id):DIM;add(podW/9*.45,rectEdge(cx-CELL/2,cy-CELL/2,CELL,CELL,2),sc(c,s===5?.9:.6));add(podW/9*.55,rectFill(cx-CELL/2+6,cy-CELL/2+6,CELL-12,CELL-12),sc(c,s===5?.35:.18))});
+    if(s!==1){IDS.forEach(id=>{const[cx,cy]=podXY(id);add(.012,blob(cx,cy,5),sc(WHITE,1),[0,1])});FAR.forEach(([x,y])=>add(.012,blob(x,y,5),sc(WHITE,1),[0,1]))}
+    add(s===1?.56:.45,fan(sx,sy,760,BOX.x+BOX.w-4,BOX.y+4,BOX.y+BOX.h-4),WARM,[1,0])}
+  else if(s===2){KINDS.forEach(k=>add(.17,facadeFill(k),sc(rgb(FACE[k].col),.75)));add(.32,band(40,960,FTOP-40,FTOP+FH+40),WARM,[1,0])}
+  else{const c=compareData();
+    c.lines.forEach(l=>{for(let n=0;n+1<l.pts.length;n++){const[f0,v0]=l.pts[n],[f1,v1]=l.pts[n+1];add(.56/c.lines.length/(l.pts.length-1),seg(c.X(f0),c.Y(v0),c.X(f1),c.Y(v1),3),sc(rgb(fcol(l.k)),c.real?.9:.6))}});
+    for(let v=0;v<=c.hi;v+=10)add(.03,seg(CH.x,c.Y(v),CH.x+CH.w,c.Y(v),.8),sc(WHITE,.22));
+    add(.14,band(0,1000,0,625),sc(WHITE,.08))}
+  const T=P.reduce((a,p)=>a+p.w,0);P.forEach(p=>p.w/=T);return P}
+/* where the sound rings start: the speaker, or far to the left for the straight wavefronts of the façade step */
+const SPKS=[[SPK.x+14,SPK.y],[SPK.x+14,SPK.y],[-500,FTOP+FH/2],[SPK.x+14,SPK.y],[SPK.x+14,SPK.y],[SPK.x+14,SPK.y]];
 
-/* ---------------------------------------------------------------- step 5: compare (real saved tests, or a clearly labelled example) */
-let dbRows=[],dbTests=[],dbErr=null;
-async function loadDb(){if(!DB)return;try{[dbTests,dbRows]=await Promise.all([DB.tests(),DB.readings()]);dbErr=null}catch(e){dbErr=e.message}}
+function build(){
+  try{renderer=new THREE.WebGLRenderer({canvas:cv,antialias:false,alpha:true})}catch(e){console.warn('test page: no WebGL',e);return}
+  renderer.setClearColor(0x000000,0);
+  scene=new THREE.Scene();camera=new THREE.OrthographicCamera(0,1000,0,-625,-10,10);
+  geo=new THREE.BufferGeometry();
+  ['pa','pb','ca','cb'].forEach(n=>{A[n]=new Float32Array(N*3);geo.setAttribute(n,new THREE.BufferAttribute(A[n],3))});
+  ['fa','fb'].forEach(n=>{A[n]=new Float32Array(N*2);geo.setAttribute(n,new THREE.BufferAttribute(A[n],2))});
+  A.rs=new Float32Array(N*2);for(let i=0;i<N*2;i++)A.rs[i]=R();geo.setAttribute('rs',new THREE.BufferAttribute(A.rs,2));
+  geo.setAttribute('position',geo.getAttribute('pa'));
+  mat=new THREE.ShaderMaterial({vertexShader:VERT,fragmentShader:FRAG,transparent:true,depthWrite:false,depthTest:false,blending:THREE.AdditiveBlending,
+    uniforms:{uMix:{value:1},uT:{value:0},uLam:{value:40},uRate:{value:1.4},uPx:{value:2},uMove:{value:reduceMotion?0:1},uSpk:{value:new THREE.Vector2(SPKS[step][0],-SPKS[step][1])},uMouse:{value:new THREE.Vector2(-999,999)}}});
+  const pts=new THREE.Points(geo,mat);pts.frustumCulled=false;scene.add(pts);
+  fill('pb','cb','fb',step);A.pa.set(A.pb);A.ca.set(A.cb);A.fa.set(A.fb);markDirty();fit()}
+function fill(pn,cn,fn,s){const P=parts(s),p=A[pn],c=A[cn],f=A[fn];let k=0,acc=0;
+  P.forEach((part,pi)=>{acc+=part.w;const end=pi===P.length-1?N:Math.round(acc*N);for(;k<end;k++){const[x,y]=part.f();p[3*k]=x;p[3*k+1]=-y;p[3*k+2]=0;c.set(part.c,3*k);f[2*k]=part.flags[0];f[2*k+1]=part.flags[1]}})}
+function markDirty(){['pa','pb','ca','cb','fa','fb'].forEach(n=>geo.getAttribute(n).needsUpdate=true)}
+/* morph from wherever the particles are now to the drawing of the current step */
+function retarget(){if(!renderer)return;const t=(x=>x*x*(3-2*x))(clamp(mixT,0,1));
+  for(let i=0;i<N*3;i++){A.pa[i]+=(A.pb[i]-A.pa[i])*t;A.ca[i]+=(A.cb[i]-A.ca[i])*t}
+  for(let i=0;i<N*2;i++)A.fa[i]+=(A.fb[i]-A.fa[i])*t;
+  fill('pb','cb','fb',step);markDirty();mixT=0}
+function fit(){if(!renderer)return;const r=frEl.getBoundingClientRect();if(!r.width)return;const dpr=Math.min(devicePixelRatio||1,2);
+  renderer.setPixelRatio(dpr);renderer.setSize(r.width,r.height,false);mat.uniforms.uPx.value=2.3*dpr*clamp(r.width/1000,.6,1.6)}
+new ResizeObserver(fit).observe(frEl);
+addEventListener('pointermove',e=>{if(host.hidden)return;const r=frEl.getBoundingClientRect();mouse.tx=(e.clientX-r.left)/r.width*1000;mouse.ty=(e.clientY-r.top)/r.height*625});
+
+/* ---------------------------------------------------------------- compare: real saved tests, or a clearly labelled example */
+let dbRows=[];
+async function loadDb(){if(!DB)return;try{dbRows=await DB.readings()}catch(e){dbRows=[]}}
 function means(){const by={};dbRows.filter(r=>r.mic==='cube').forEach(r=>{const k=r.facade||'unassigned';(by[k]=by[k]||{});(by[k][r.freq]=by[k][r.freq]||[]).push(r.level-r.noise)});
   const out={};Object.entries(by).forEach(([k,f])=>{out[k]={};Object.entries(f).forEach(([hz,a])=>out[k][hz]=a.reduce((x,y)=>x+y,0)/a.length)});return out}
 const EXAMPLE={zigzag:[22,18,14,12,10],convex:[26,24,19,16,15],spherical:[20,15,11,9,8],concave:[28,25,22,20,18]};
 const CH={x:240,y:120,w:620,h:330};
-function compareData(){const m=means(),real=Object.keys(m).length>0,freqs=real?[...new Set(dbRows.map(r=>r.freq))].sort((a,b)=>a-b):TONES;
-  const lines=real?Object.entries(m).map(([k,v])=>({k,pts:freqs.filter(f=>v[f]!=null).map(f=>[f,v[f]])})):KINDS.map(k=>({k,pts:TONES.map((f,i)=>[f,EXAMPLE[k][i]])}));
+function compareData(){const m=means();let lines=Object.entries(m).map(([k,v])=>({k,pts:Object.keys(v).map(Number).sort((a,b)=>a-b).map(f=>[f,v[f]])})).filter(l=>l.pts.length>1);
+  const real=lines.length>0;if(!real)lines=KINDS.map(k=>({k,pts:TONES.map((f,i)=>[f,EXAMPLE[k][i]])}));
+  const freqs=[...new Set(lines.flatMap(l=>l.pts.map(p=>p[0])))].sort((a,b)=>a-b);
   const all=lines.flatMap(l=>l.pts.map(p=>p[1])),hi=Math.max(30,Math.ceil(Math.max(...all,0)/10)*10);
   const lf=Math.log(freqs[0]),hf=Math.log(freqs[freqs.length-1]);
   const X=f=>freqs.length<2?CH.x+CH.w/2:CH.x+(Math.log(f)-lf)/(hf-lf)*CH.w,Y=v=>CH.y+CH.h-clamp(v/hi,0,1)*CH.h;
   return{real,freqs,lines,hi,X,Y}}
-let cmp=null;
-function compareField(a){const c=cmp||(cmp=compareData());
-  c.lines.forEach(l=>{const col=rgb(fcol(l.k));for(let n=0;n+1<l.pts.length;n++){const[f0,v0]=l.pts[n],[f1,v1]=l.pts[n+1];
-    for(let s=0;s<=16;s++){const t=s/16;glow(c.X(f0)+(c.X(f1)-c.X(f0))*t,c.Y(v0)+(c.Y(v1)-c.Y(v0))*t,9,col,a*(c.real?.5:.28))}}})}
 
 /* ---------------------------------------------------------------- crisp labels (SVG) */
 function drawLabels(){
-  const c=cmp=compareData();
-  const speaker=`<rect x="${SPK.x-34}" y="${SPK.y-22}" width="26" height="44" fill="none" stroke="#F2F1EC" stroke-width="2"/><polygon points="${SPK.x-8},${SPK.y-22} ${SPK.x+18},${SPK.y-44} ${SPK.x+18},${SPK.y+44} ${SPK.x-8},${SPK.y+22}" fill="none" stroke="#F2F1EC" stroke-width="2"/>`;
-  let h=`<g class="g" data-v="0,1,3,5">${speaker}<text class="k" x="${SPK.x-34}" y="${SPK.y+82}">Speaker</text><text id="tw-hz" class="m" x="${SPK.x-34}" y="${SPK.y+104}"></text></g>`;
-  h+=`<g class="g" data-v="0"><text class="m" x="${SPK.x+70}" y="${SPK.y-160}">low tone → long waves</text><text class="m" x="${SPK.x+70}" y="${SPK.y-136}">high tone → short waves</text>
-    <text class="m" x="${SPK.x+70}" y="${SPK.y+190}">${TONES.join(' · ')} Hz</text></g>`;
-  let pods='';for(let i=0;i<3;i++)for(let j=0;j<3;j++){const[cx,cy]=podXY('P'+i+j+'0');pods+=`<rect x="${cx-CELL/2}" y="${cy-CELL/2}" width="${CELL}" height="${CELL}" fill="none" stroke="#cfd8e0" stroke-opacity=".55"/>`}
-  h+=`<g class="g" data-v="1,3,5"><rect x="${BOX.x}" y="${BOX.y}" width="${BOX.w}" height="${BOX.h}" fill="none" stroke="#F2F1EC" stroke-width="2"/>${pods}
-    <text class="k" x="${BOX.x}" y="${BOX.y-18}">The box · one layer of 9 pods</text><text class="m" x="${BOX.x}" y="${BOX.y+BOX.h+30}">seen from above</text></g>`;
-  const[sx,sy]=podXY(selId),sf=podFacade(selId);
-  h+=`<g class="g" data-v="3,5"><rect x="${sx-CELL/2-6}" y="${sy-CELL/2-6}" width="${CELL+12}" height="${CELL+12}" fill="none" stroke="#fff" stroke-width="2.5"/>
-    <text class="m" x="${sx}" y="${sy+CELL/2+26}" text-anchor="middle" style="fill:#fff">mic in pod</text>
-    ${['right','left'].map(k=>`<circle cx="${MICS[k].x}" cy="${MICS[k].y}" r="6" fill="#fff"/><text class="m" x="${MICS[k].x+16}" y="${MICS[k].y+5}">mic ${MICS[k].label}</text>`).join('')}
-    <text class="m" x="${sx}" y="${sy-CELL/2-16}" text-anchor="middle" style="fill:${fcol(sf)}">${esc(fname(sf))}</text></g>`;
+  const c=compareData();
+  let h=`<g class="g" data-v="0,1,3,5"><text class="k" x="${SPK.x-34}" y="${SPK.y+82}">Speaker</text><text id="tw-hz" class="m" x="${SPK.x-34}" y="${SPK.y+104}"></text></g>`;
+  h+=`<g class="g" data-v="0"><text class="m" x="${SPK.x+80}" y="${SPK.y-170}">low tone → long waves</text><text class="m" x="${SPK.x+80}" y="${SPK.y-146}">high tone → short waves</text>
+    <text class="m" x="${SPK.x+80}" y="${SPK.y+200}">${TONES.join(' · ')} Hz</text></g>`;
+  h+=`<g class="g" data-v="1,3,5"><text class="k" x="${BOX.x}" y="${BOX.y-18}">The box · 9 pods</text><text class="m" x="${BOX.x+BOX.w}" y="${BOX.y-18}" text-anchor="end">far end</text></g>`;
+  h+=`<g class="g" data-v="3"><text class="m" x="${BOX.x}" y="${BOX.y+BOX.h+30}">● a mic in every pod</text><text class="m" x="${BOX.x+BOX.w}" y="${BOX.y+BOX.h+30}" text-anchor="end">mics at the far end ●</text></g>`;
+  const[sx,sy]=podXY(selId);
+  h+=`<g class="g" data-v="5">${IDS.map(id=>{const[cx,cy]=podXY(id),t=fac[id];return(t?`<text class="m" x="${cx}" y="${cy+CELL/2+18}" text-anchor="middle" style="fill:${fcol(t)};font-size:12.5px">${esc(fname(t))}</text>`:'')+
+    `<rect class="hit" data-pod="${id}" x="${cx-CELL/2}" y="${cy-CELL/2}" width="${CELL}" height="${CELL}" tabindex="0" role="button" aria-label="Pod ${id}: ${esc(fname(t||'empty'))}. Choose its façade"/>`}).join('')}
+    ${invPod?`<rect x="${sx-CELL/2-6}" y="${sy-CELL/2-6}" width="${CELL+12}" height="${CELL+12}" fill="none" stroke="#fff" stroke-width="1.5"/>`:''}
+    <text class="m" x="${BOX.x}" y="${BOX.y+BOX.h+30}">click a pod to dress it</text></g>`;
   h+=`<g class="g" data-v="2">${KINDS.map(k=>`<text class="k" x="${FX(k)}" y="${FTOP-30}" text-anchor="middle" style="fill:${FACE[k].col}">${FACE[k].name}</text>`).join('')}
-    <text class="m" x="100" y="${FTOP+FH+50}">sound →</text><text class="m" x="900" y="${FTOP+FH+50}" text-anchor="end">simplified sections</text></g>`;
-  let ax='';for(let v=0;v<=c.hi;v+=10)ax+=`<line x1="${CH.x}" x2="${CH.x+CH.w}" y1="${c.Y(v)}" y2="${c.Y(v)}" stroke="#2a2a30"/><text class="m" x="${CH.x-12}" y="${c.Y(v)+5}" text-anchor="end">${v}</text>`;
+    <text class="m" x="60" y="${FTOP+FH+60}">sound →</text><text class="m" x="940" y="${FTOP+FH+60}" text-anchor="end">simplified sections</text></g>`;
+  let ax='';for(let v=0;v<=c.hi;v+=10)ax+=`<text class="m" x="${CH.x-12}" y="${c.Y(v)+5}" text-anchor="end">${v}</text>`;
   c.freqs.forEach(f=>ax+=`<text class="m" x="${c.X(f)}" y="${CH.y+CH.h+28}" text-anchor="middle">${f>=1000?f/1000+'k':f}</text>`);
-  const lines=c.lines.map(l=>`<polyline points="${l.pts.map(p=>c.X(p[0]).toFixed(1)+','+c.Y(p[1]).toFixed(1)).join(' ')}" fill="none" stroke="${fcol(l.k)}" stroke-width="2.5"${c.real?'':' stroke-dasharray="6 6"'}/>`).join('');
   const key=c.lines.map((l,n)=>`<rect x="${CH.x+n*155}" y="${CH.y+CH.h+56}" width="12" height="12" fill="${fcol(l.k)}"/><text x="${CH.x+n*155+20}" y="${CH.y+CH.h+67}">${esc(fname(l.k))}</text>`).join('');
   h+=`<g class="g" data-v="4"><text class="k" x="${CH.x}" y="${CH.y-40}">${c.real?'Your saved tests':'Example only · not measured'}</text>
-    <text class="m" x="${CH.x}" y="${CH.y-16}">dB above background · mic in the pod · by tone (Hz)</text>${ax}${lines}${key}</g>`;
-  svg.innerHTML=h;applyVis();hzLabel()}
-function applyVis(){svg.querySelectorAll('.g').forEach(g=>g.style.opacity=g.dataset.v.split(',').includes(String(step))?1:0)}
-function hzLabel(){const e=$('tw-hz');if(!e)return;const S=ARD&&ARD.state;
-  e.textContent=S&&S.connected?(S.playing?S.playing+' Hz':'silent'):TONES[Math.floor((reduceMotion?0:performance.now()*.001)/2.4)%TONES.length]+' Hz · demo'}
+    <text class="m" x="${CH.x}" y="${CH.y-16}">level in the pods · by tone (Hz)</text>${ax}${key}</g>`;
+  svg.innerHTML=h;applyVis();hzLabel();
+  svg.querySelectorAll('.hit').forEach(r=>{const f=()=>openInv(r.dataset.pod,r);r.onclick=f;r.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();f()}}})}
+function applyVis(){svg.querySelectorAll('.g').forEach(g=>{const on=g.dataset.v.split(',').includes(String(step));g.style.opacity=on?1:0;g.style.visibility=on?'visible':'hidden'})}
+const tone=()=>TONES[Math.floor((reduceMotion?0:performance.now()*.001)/2.4)%TONES.length];
+function hzLabel(){const e=$('tw-hz');if(e)e.textContent=tone()+' Hz · animation'}
 
 /* ---------------------------------------------------------------- panel */
 function runPanel(){
-  const S=ARD?ARD.state:null,t=podFacade(selId);
-  let grid='';for(let j=0;j<3;j++)for(let i=0;i<3;i++){const id='P'+i+j+'0',f=fac[id];grid+=`<button data-pod="${id}" aria-pressed="${id===selId}" aria-label="Pod ${id}" style="${f?`border-bottom:3px solid ${fcol(f)}`:''}">${i+1}·${j+1}</button>`}
-  const ready=S&&S.connected&&!S.running;
-  return`<h3>1 · Pick the pod ${tip('The grid seen from above, speaker on the left. Put the microphone in this pod.')}</h3>
-  <div class="pick">${grid}</div>
-  <h3>2 · What it is wearing ${tip('The façade panel taped on this pod. Each test is saved under this pod and façade. The choice is remembered in this browser.')}</h3>
-  <div class="row">${[...KINDS,'bare'].map(k=>`<button data-put="${k}" aria-pressed="${t===k}"><span class="swatch" style="background:${fcol(k)}"></span>${fname(k)}</button>`).join('')}</div>
-  <h3>3 · Connect and start ${tip('Chrome or Edge only. Close the Arduino IDE Serial Monitor first: only one program can use the board at a time. You can also start with the button on the board.')}</h3>
-  ${ARD?`<p id="t-ard-status">${esc(S.status)}</p>
-  <div class="row"><button id="t-ard-con" aria-pressed="${S.connected}">${S.connected?'Disconnect':'Connect Arduino'}</button><button id="t-ard-run" ${ready&&t!=='empty'?'':'disabled'}>Start test</button></div>
-  ${t==='empty'?'<p>Pick what the pod is wearing first.</p>':''}`:'<p>The Arduino link did not load.</p>'}
-  <h3>Saved ${tip('Every finished test is saved in this browser. Step 5 compares the façades.')}</h3>
-  <p>${dbErr?'The local database is not available here.':`${dbTests.length} test${dbTests.length===1?'':'s'} saved`}</p>
-  <div class="row"><button id="t-db-csv" ${dbTests.length?'':'disabled'}>Download CSV</button></div>`}
+  let grid='';for(let j=0;j<3;j++)for(let i=0;i<3;i++){const id='P'+i+j+'0',f=fac[id];
+    grid+=`<button data-pod="${id}" aria-pressed="${id===invPod}" aria-label="Pod ${i+1}·${j+1}: ${esc(fname(f||'empty'))}. Choose its façade">${i+1}·${j+1}${f?`<b style="background:${fcol(f)}"></b>`:''}</button>`}
+  const n=IDS.filter(id=>fac[id]).length;
+  return`<h3>1 · Dress the pods ${tip('Click a pod here or in the picture: a small inventory opens with the four façades. Your choices are remembered in this browser.')}</h3>
+  <div class="pick">${grid}</div><p>${n} of 9 pods dressed.</p>
+  <h3>2 · Watch it live ${tip('Live grid shows the microphones from the Arduino as the tones play. Close the Arduino IDE Serial Monitor first, and use Chrome or Edge.')}</h3>
+  <div class="row"><button id="t-live">Open Live grid →</button></div>`}
 
 function text(){
   const s=STEPS[step];
@@ -200,36 +264,23 @@ function text(){
   <div class="tnav"><button id="t-prev" ${step?'':'disabled'}>← Back</button><button id="t-next" ${step<STEPS.length-1?'':'disabled'}>Next →</button></div>`;
   panel.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>go(+b.dataset.step));
   $('t-prev').onclick=()=>go(step-1);$('t-next').onclick=()=>go(step+1);
-  if(step===5){
-    panel.querySelectorAll('[data-pod]').forEach(b=>b.onclick=()=>{selId=b.dataset.pod;drawLabels();text()});
-    panel.querySelectorAll('[data-put]').forEach(b=>b.onclick=()=>{fac[selId]=b.dataset.put;saveFac();drawLabels();text()});
-    if(ARD){$('t-ard-con').onclick=()=>ARD.state.connected?ARD.disconnect():ARD.connect();$('t-ard-run').onclick=()=>ARD.start()}
-    if(DB)$('t-db-csv').onclick=()=>DB.exportCsv()}}
-function go(i){step=clamp(i,0,STEPS.length-1);applyVis();text()}
+  if(step===5){panel.querySelectorAll('[data-pod]').forEach(b=>b.onclick=()=>openInv(b.dataset.pod,b));$('t-live').onclick=()=>route('live')}}
+function go(i){const n=clamp(i,0,STEPS.length-1);const changed=n!==step;step=n;if(changed)retarget();closeInv();hideTip();applyVis();text()}
 
-/* ---------------------------------------------------------------- live Arduino: each test is saved under the pod + façade chosen when it started */
-let testCtx=null,wasRunning=false,savedSummary=null,ardKey='';
-if(ARD)ARD.on(async S=>{
-  if(S.running&&!wasRunning)testCtx={pod:selId,facade:podFacade(selId)};
-  wasRunning=S.running;
-  if(DB&&S.summary&&S.summary!==savedSummary){savedSummary=S.summary;const ctx=testCtx||{pod:null,facade:'unassigned'};
-    const rows=S.rows.filter(r=>r.test===S.summary.test);
-    if(rows.length){try{await DB.add({pod:ctx.pod,facade:ctx.facade,boardTest:S.summary.test},rows)}catch(e){dbErr=e.message}await loadDb();if(!host.hidden){drawLabels();text()}}}
-  if(host.hidden)return;
-  hzLabel();
-  const key=[S.connected,S.running].join();
-  if(key!==ardKey){ardKey=key;if(step===5)text()}else{const st=$('t-ard-status');if(st)st.textContent=S.status}});
-loadDb().then(()=>{cmp=null;if(!host.hidden)drawLabels()});
+loadDb().then(()=>{if(!host.hidden){drawLabels();if(step===4)retarget()}});
 
-let lastHz=0;
+let lastHz=0,lastT=0;
 PAGES.test={view,drag:null,
   get step(){return step},go,
-  show(){host.hidden=false;drawLabels();text()},
-  hide(){host.hidden=true},
+  show(){host.hidden=false;if(!renderer)build();fit();drawLabels();text()},
+  hide(){host.hidden=true;closeInv();hideTip()},
   trackers(){return[]},
-  tick(t){const T=reduceMotion?0:t*.001;
-    for(let i=0;i<vis.length;i++)vis[i]+=((i===step?1:0)-vis[i])*.08;
-    render(T);
+  tick(t){if(!renderer)return;const T=reduceMotion?0:t*.001,u=mat.uniforms;
+    const dt=lastT?clamp((t-lastT)/1000,0,.1):0;lastT=t;mixT=Math.min(1,mixT+dt/1.4);u.uMix.value=mixT;u.uT.value=T;
+    const f=tone();lam+=(clamp(26000/f,16,80)-lam)*.05;rate+=(clamp(f/700,.8,5)-rate)*.05;u.uLam.value=lam;u.uRate.value=rate;
+    const sp=SPKS[step];u.uSpk.value.x+=(sp[0]-u.uSpk.value.x)*.06;u.uSpk.value.y+=(-sp[1]-u.uSpk.value.y)*.06;
+    mouse.x+=(mouse.tx-mouse.x)*.14;mouse.y+=(mouse.ty-mouse.y)*.14;u.uMouse.value.set(mouse.x,-mouse.y);
+    renderer.render(scene,camera);
     if(t-lastHz>400){lastHz=t;hzLabel()}}};
 resize();
 })();
