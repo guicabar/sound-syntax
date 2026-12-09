@@ -10,6 +10,7 @@ Everything runs in the browser. There is no build step and no backend: plain HTM
 
 | Section | Page | What it does |
 |---|---|---|
+| Prototype | Live grid | The nine receivers of the 3 × 3 test grid, live from the Arduino (or a clearly marked simulation), with history and CSV export |
 | Prototype | Simulation | Build with pods, fill a vertical wall of 9, twist layers like a Rubik's cube (drag, undo, solve) |
 | Proposal | How it works, The pod, Aggregation | The pod design and how pods combine |
 | Proposal | The plot | Survey readings, sound sources, ecosystem pods placed on the site |
@@ -37,6 +38,11 @@ prototype-geometry.js       pod geometry
 site-geometry.js            the plot: buildings, streets, rail
 plot-page.js                "The plot" page and shared SOUNDSCAPE data
 inside-page.js              "Inside the pods" page: dots, audio graph, level model
+arduino-link.js             Web Serial link to pod_pair_test.ino ("How the test works")
+test-db.js                  local IndexedDB of finished tests
+grid-serial.js              Web Serial link to grid_monitor.ino (JSON lines) + simulator
+grid-data.js                live grid state: smoothing, baseline, clipping, history, CSV
+grid-page.js                "Live grid" page: the 3 x 3 receivers in their real positions
 sfx.js                      interface sounds and the Sound button
 recorder.js                 screen recorder
 audio-train.mp3             field recording, train

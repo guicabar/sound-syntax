@@ -801,9 +801,9 @@ function drawFrame(page){
   frameSvg.setAttribute('viewBox','0 0 '+w+' '+h);frameSvg.innerHTML=s}
 const PAGES={story:storyPage,pod:podPage,grid:gridPage};
 /* two sections, each with its own pages */
-const SECTIONS={prototype:{label:'Prototype',pages:[['test','How the test works'],['proto','Simulation'],['results','Results']]},
+const SECTIONS={prototype:{label:'Prototype',pages:[['test','How the test works'],['live','Live grid'],['proto','Simulation'],['results','Results']]},
   proposal:{label:'Proposal',pages:[['story','How it works'],['pod','The pod'],['grid','Aggregation'],['plot','The plot'],['inside','Inside the pods']]}};
-const ORDER=['test','proto','results','story','pod','grid','plot','inside'];
+const ORDER=['test','live','proto','results','story','pod','grid','plot','inside'];
 const sectionOf=name=>Object.keys(SECTIONS).find(k=>SECTIONS[k].pages.some(p=>p[0]===name));
 const lastIn={prototype:'test',proposal:'story'};
 let current=null;
@@ -849,6 +849,9 @@ window.lab={route,PAGES};
 <script src="arduino-link.js"></script>
 <script src="test-db.js"></script>
 <script src="test-page.js"></script>
+<script src="grid-serial.js"></script>
+<script src="grid-data.js"></script>
+<script src="grid-page.js"></script>
 <script src="site-geometry.js"></script>
 <script src="plot-page.js"></script>
 <script src="inside-page.js"></script>
