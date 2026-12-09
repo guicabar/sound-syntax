@@ -16,7 +16,7 @@ const setStatus=s=>{S.status=s;emit('status')};
 
 function frame(obj,source){
   if(!obj||obj.type!=='sensor_frame'||!Array.isArray(obj.sensors))return false;
-  S.frames++;S.lastAt=performance.now();emit('frame',{...obj,source});return true}
+  S.frames++;S.lastAt=performance.now();if(source==='live'&&S.frames===1)setStatus('Connected · receiving readings');emit('frame',{...obj,source});return true}
 
 function line(raw){
   const l=raw.trim();if(!l)return;

@@ -4,9 +4,12 @@
    Fed by GRIDSERIAL frames; knows nothing about the page. Values are relative ADC counts, not dB SPL.
    Live and simulated data never mix: switching source clears the history. */
 (()=>{
-const N=9,HISTORY_MAX=6000,CLIP_HOLD_MS=1000;
+const N=9,HISTORY_MAX=6000,CLIP_HOLD_MS=1000,LKEY='sound-syntax-grid-calibration';
+/* where each mic really is, from GRIDCALIB: {time, place:[{x,y}|null] by channel, baseRms:[] by channel} */
+let layout=null;try{layout=JSON.parse(localStorage.getItem(LKEY)||'null')}catch(e){layout=null}
+const placeOf=(id,x,y)=>layout?(layout.place[id]||{x:null,y:null}):{x,y};
 const listeners=new Set();
-const blank=id=>({id,channel:'C'+id,x:Math.floor(id/3),y:id%3,connected:false,raw:null,smooth:null,baseline:0,level:null,clipUntil:0});
+const blank=id=>({id,channel:'C'+id,...placeOf(id,Math.floor(id/3),id%3),connected:false,raw:null,smooth:null,baseline:layout&&layout.baseRms?layout.baseRms[id]||0:0,level:null,clipUntil:0});
 const D={sensors:[...Array(N)].map((_,i)=>blank(i)),
   source:null,         /* source of the latest frame: 'live' or 'sim' */
   smoothing:.6,        /* 0 = raw, closer to 1 = smoother and slower */
@@ -20,8 +23,9 @@ const emit=()=>listeners.forEach(f=>{try{f(D)}catch(e){console.error(e)}});
 function reset(){D.sensors=[...Array(N)].map((_,i)=>blank(i));D.history=[];D.dropped=0;D.lastFrame=null;D.calib=null;arrivals=[];emit()}
 
 function ingest(fr){
-  if(fr.source!==D.source){const keep=D.sensors.map(s=>s.baseline);reset();D.source=fr.source;
-    if(fr.source==='live')D.sensors.forEach((s,i)=>s.baseline=keep[i])}   /* keep a live calibration across reconnects */
+  if(fr.source!==D.source){const keep=D.sensors.map(s=>s.baseline),wasLive=D.source==='live';reset();D.source=fr.source;
+    /* live keeps its baseline (or the saved calibration's); the simulation never uses the real calibration */
+    D.sensors.forEach((s,i)=>s.baseline=fr.source!=='live'?0:wasLive?keep[i]:layout&&layout.baseRms?layout.baseRms[i]||0:0)}
   const now=performance.now();
   if(D.lastFrame!=null&&fr.frame>D.lastFrame+1)D.dropped+=fr.frame-D.lastFrame-1;
   if(D.lastFrame!=null&&fr.frame<D.lastFrame){D.dropped=0}   /* the board restarted */
@@ -31,7 +35,7 @@ function ingest(fr){
   const a=D.smoothing,values=Array(N).fill(null);
   fr.sensors.forEach(r=>{
     if(!(r.id>=0&&r.id<N))return;const s=D.sensors[r.id];
-    s.x=r.x;s.y=r.y;s.channel=r.channel||s.channel;s.connected=!!r.connected;
+    Object.assign(s,fr.source==='live'?placeOf(r.id,r.x,r.y):{x:r.x,y:r.y});s.channel=r.channel||s.channel;s.connected=!!r.connected;
     if(!r.connected||typeof r.rms!=='number'){s.raw=null;s.smooth=null;s.level=null;return}
     s.raw={rms:r.rms,amplitude:r.amplitude,average:r.average,min:r.min,max:r.max,clipping:!!r.clipping};
     s.smooth=s.smooth==null?r.rms:a*s.smooth+(1-a)*r.rms;
@@ -48,6 +52,9 @@ function ingest(fr){
 function calibrate(seconds=3){D.calib={until:performance.now()+seconds*1000,sums:Array(N).fill(0),counts:Array(N).fill(0)};emit()}
 function finishCalibration(){const c=D.calib;D.calib=null;
   D.sensors.forEach((s,i)=>{if(c.counts[i])s.baseline=c.sums[i]/c.counts[i]})}
+function setLayout(l){layout=l;try{localStorage.setItem(LKEY,JSON.stringify(l))}catch(e){}
+  D.layout=layout;D.sensors.forEach((s,i)=>{Object.assign(s,placeOf(i,s.x,s.y));s.baseline=l.baseRms?l.baseRms[i]||0:s.baseline});emit()}
+function clearLayout(){layout=null;try{localStorage.removeItem(LKEY)}catch(e){}D.layout=null;D.sensors.forEach((s,i)=>Object.assign(s,{x:Math.floor(i/3),y:i%3}));emit()}
 function clearBaseline(){D.sensors.forEach(s=>s.baseline=0);emit()}
 function setSmoothing(v){D.smoothing=Math.max(0,Math.min(.95,+v||0));emit()}
 const clipping=s=>performance.now()<s.clipUntil;
@@ -63,5 +70,6 @@ function exportCsv(){
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);return rows.length}
 
 if(window.GRIDSERIAL)GRIDSERIAL.on((type,fr)=>{if(type==='frame')ingest(fr)});
-window.GRIDDATA={state:D,ingest,calibrate,clearBaseline,setSmoothing,clipping,clearHistory(){D.history=[];emit()},exportCsv,on(f){listeners.add(f);return()=>listeners.delete(f)}};
+D.layout=layout;
+window.GRIDDATA={state:D,ingest,calibrate,clearBaseline,setLayout,clearLayout,setSmoothing,clipping,clearHistory(){D.history=[];emit()},exportCsv,on(f){listeners.add(f);return()=>listeners.delete(f)}};
 })();

@@ -3,7 +3,7 @@
    grid_monitor.ino (or from the simulator, clearly marked). Colour and number = RMS level above the baseline.
    Serial: grid-serial.js · processing: grid-data.js · this file only draws. */
 (()=>{
-const SER=window.GRIDSERIAL,DATA=window.GRIDDATA;
+const SER=window.GRIDSERIAL,DATA=window.GRIDDATA,CAL=window.GRIDCALIB;
 if(!SER||!DATA){console.error('grid-page: grid-serial.js or grid-data.js did not load');return}
 const view=makeView([4.9,3.7,5.8],[0,0,0]);   /* no 3D on this page */
 const NS='http://www.w3.org/2000/svg',D=DATA.state,S=SER.state;
@@ -30,7 +30,9 @@ const host=document.createElement('div');host.id='lgrid';host.hidden=true;stage.
 
 /* ---------------------------------------------------------------- stage drawing */
 const W=1000,H=620,CELL=118,GAP=14,GX=60,GY=120,CX=560,CY=150,CW=410,CHH=300;
-const cellXY=s=>[GX+s.x*(CELL+GAP),GY+s.y*(CELL+GAP)];
+const cellXY=p=>[GX+p.x*(CELL+GAP),GY+p.y*(CELL+GAP)];
+const POS=[0,1,2].flatMap(y=>[0,1,2].map(x=>({x,y})));
+const at=p=>D.sensors.find(s=>s.x===p.x&&s.y===p.y);
 function mix(a,b,t){const p=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),A=p(a),B=p(b);return'#'+A.map((v,i)=>Math.round(v+(B[i]-v)*t).toString(16).padStart(2,'0')).join('')}
 function ramp(t){t=clamp(t,0,1)*(RAMP.length-1);const i=Math.min(RAMP.length-2,Math.floor(t));return mix(RAMP[i],RAMP[i+1],t-i)}
 const light=h=>{const[r,g,b]=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);return .2126*r+.7152*g+.0722*b>.45};
@@ -39,7 +41,7 @@ function scaleMax(){if(scaleMode==='fixed')return fixedScale;
   return Math.max(20,Math.ceil(m/10)*10)}
 
 host.innerHTML=`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="The nine receivers of the 3 by 3 grid with their live levels, and a graph of the last ${WINDOW_S} seconds.">
-<text x="${GX}" y="62" class="h">Receiver grid</text><text x="${GX}" y="86" class="s">Front elevation · column-major: C0 top left, down then across</text>
+<text x="${GX}" y="62" class="h">Receiver grid</text><text id="lg-sub" x="${GX}" y="86" class="s"></text>
 <g id="lg-cells"></g>
 <g id="lg-ramp"></g>
 <text x="${CX}" y="62" class="h">Last ${WINDOW_S} seconds</text><text x="${CX}" y="86" class="s">Level above baseline per receiver</text>
@@ -48,29 +50,38 @@ host.innerHTML=`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet"
 </svg>`;
 const cellsG=host.querySelector('#lg-cells'),chartG=host.querySelector('#lg-chart'),rampG=host.querySelector('#lg-ramp'),srcT=host.querySelector('#lg-src');
 
-/* one group per receiver, built once, updated in place */
-const cells=D.sensors.map(s=>{const[x,y]=cellXY(s),g=document.createElementNS(NS,'g');
+/* one group per grid position (not per channel: calibration decides which mic sits where), built once, updated in place */
+const cells=POS.map(p=>{const[x,y]=cellXY(p),g=document.createElementNS(NS,'g');
   g.innerHTML=`<rect class="bg" x="${x}" y="${y}" width="${CELL}" height="${CELL}"/><rect class="clip" x="${x-4}" y="${y-4}" width="${CELL+8}" height="${CELL+8}" fill="none" stroke="#ff3b30" stroke-width="3" visibility="hidden"/>
-   <rect x="${x+10}" y="${y+12}" width="9" height="9" fill="${CH_COL[s.id]}"/><text class="c lbl" x="${x+26}" y="${y+21}">C${s.id}</text><text class="s xy" x="${x+CELL-10}" y="${y+21}" text-anchor="end">${s.x},${s.y}</text>
+   <rect class="tgt" x="${x-7}" y="${y-7}" width="${CELL+14}" height="${CELL+14}" fill="none" stroke="#fff" stroke-width="3" visibility="hidden"/>
+   <rect class="sw" x="${x+10}" y="${y+12}" width="9" height="9"/><text class="c lbl" x="${x+26}" y="${y+21}"></text><text class="s xy" x="${x+CELL-10}" y="${y+21}" text-anchor="end">${p.x+1},${p.y+1}</text>
    <text class="v" x="${x+CELL/2}" y="${y+CELL/2+12}">—</text><text class="s sub" x="${x+CELL/2}" y="${y+CELL-12}" text-anchor="middle"></text>`;
-  cellsG.appendChild(g);return{g,bg:g.querySelector('.bg'),clip:g.querySelector('.clip'),v:g.querySelector('.v'),sub:g.querySelector('.sub'),lbl:g.querySelector('.lbl'),xy:g.querySelector('.xy')}});
+  cellsG.appendChild(g);return{p,g,bg:g.querySelector('.bg'),clip:g.querySelector('.clip'),tgt:g.querySelector('.tgt'),sw:g.querySelector('.sw'),v:g.querySelector('.v'),sub:g.querySelector('.sub'),lbl:g.querySelector('.lbl'),xy:g.querySelector('.xy')}});
 
 function drawRamp(max){const y=GY+3*CELL+2*GAP+34,w=3*CELL+2*GAP;let s='';
   for(let i=0;i<40;i++)s+=`<rect x="${(GX+i*w/40).toFixed(1)}" y="${y}" width="${(w/40+.5).toFixed(1)}" height="8" fill="${ramp(i/39)}"/>`;
   s+=`<text class="s" x="${GX}" y="${y+26}">0</text><text class="s" x="${GX+w}" y="${y+26}" text-anchor="end">${max} RMS${scaleMode==='auto'?' (auto)':''}</text>`;
   rampG.innerHTML=s}
 
-function drawCells(){const max=scaleMax();
-  D.sensors.forEach((s,i)=>{const c=cells[i];
-    if(!s.connected||s.level==null){
+function drawCells(){const max=scaleMax(),C=CAL&&CAL.state,calOn=C&&(C.phase==='quiet'||C.phase==='tap'),target=C&&C.phase==='tap'?CAL.ORDER[C.pos]:null;
+  cells.forEach(c=>{const s=at(c.p),i=s?s.id:-1;
+    const isT=target&&target.x===c.p.x&&target.y===c.p.y;c.tgt.setAttribute('visibility',isT?'visible':'hidden');
+    c.lbl.textContent=s?'C'+s.id:'';c.sw.setAttribute('fill',s?CH_COL[s.id]:'none');
+    if(calOn){const placed=C.place.findIndex(q=>q&&q.x===c.p.x&&q.y===c.p.y);
+      c.bg.setAttribute('fill',isT?'#1c1c22':'none');c.bg.setAttribute('stroke',placed>=0?CH_COL[placed]:'#4a4a50');c.bg.setAttribute('stroke-dasharray',placed>=0?'':'6 6');
+      c.lbl.textContent=placed>=0?'C'+placed:'';c.sw.setAttribute('fill',placed>=0?CH_COL[placed]:'none');
+      c.v.textContent=isT?'TAP':placed>=0?'✓':'';c.v.style.fill='#fff';c.lbl.style.fill=c.xy.style.fill='';c.clip.setAttribute('visibility','hidden');
+      c.sub.textContent=C.phase==='quiet'?'keep quiet':isT?'tap this cube':'';c.sub.style.fill='#cfcec8';return}
+    if(!s||!s.connected||s.level==null){
       c.bg.setAttribute('fill','none');c.bg.setAttribute('stroke','#4a4a50');c.bg.setAttribute('stroke-dasharray','6 6');
-      c.v.textContent='—';c.v.style.fill='#6a6970';c.sub.style.fill=c.lbl.style.fill=c.xy.style.fill='';c.sub.textContent=D.source?'not connected':'no data';c.clip.setAttribute('visibility','hidden');return}
+      c.v.textContent='—';c.v.style.fill='#6a6970';c.sub.style.fill=c.lbl.style.fill=c.xy.style.fill='';c.sub.textContent=!D.source?'no data':s?'not connected':'no mic placed';c.clip.setAttribute('visibility','hidden');return}
     const t=s.level/max,col=ramp(t),dark=light(col);
     c.bg.setAttribute('fill',col);c.bg.setAttribute('stroke',CH_COL[i]);c.bg.removeAttribute('stroke-dasharray');
     c.v.textContent=s.level.toFixed(1);c.v.style.fill=c.lbl.style.fill=dark?'#111':'#fff';c.xy.style.fill=dark?'#333':'#bdbcc0';
     const clip=DATA.clipping(s);c.clip.setAttribute('visibility',clip?'visible':'hidden');
     c.sub.textContent=clip?'CLIPPING':'RMS · p-p '+s.raw.amplitude;c.sub.style.fill=clip?(dark?'#b00':'#ff3b30'):dark?'#222':'#cfcec8'});
   drawRamp(max);
+  const sub=$('lg-sub');if(sub)sub.textContent=D.source==='live'&&D.layout?'Front elevation · positions from calibration':D.source==='sim'?'Front elevation · simulation in wiring order':'Front elevation · not calibrated yet: wiring order';
   srcT.textContent=D.source==='sim'?'SIMULATED DATA · not real readings':D.source==='live'&&S.source==='live'?'Live from the Arduino':D.source==='live'?'Last live readings (disconnected)':''}
 
 function drawChart(){const max=scaleMax(),now=Date.now(),t0=now-WINDOW_S*1000,hs=D.history.filter(h=>h.t>=t0);
@@ -88,7 +99,35 @@ const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const badge=()=>S.source==='live'?'<span class="srcbadge live"><i></i>Live · Arduino</span>':S.source==='sim'?'<span class="srcbadge sim"><i></i>Simulation · not real</span>':'<span class="srcbadge"><i></i>No source</span>';
 function stats(){return`${D.fps.toFixed(1)} frames/s · ${S.frames} frames · ${D.dropped} dropped · ${S.badLines} unreadable lines · history ${D.history.length}`}
 function readRows(){return D.sensors.map(s=>{const r=s.raw,on=s.connected&&r;
-  return`<tr style="${on?'':'color:var(--mute)'}"><td><i style="display:inline-block;width:8px;height:8px;background:${CH_COL[s.id]};margin-right:5px"></i>C${s.id}</td><td>${s.x},${s.y}</td><td>${on?r.rms.toFixed(1):'—'}</td><td>${on?s.smooth.toFixed(1):'—'}</td><td>${s.baseline?s.baseline.toFixed(1):'—'}</td><td><b>${on?s.level.toFixed(1):'—'}</b></td><td>${on?r.amplitude:'—'}</td><td>${on?(DATA.clipping(s)?'<b style="color:#ff3b30">clip</b>':'ok'):'—'}</td></tr>`}).join('')}
+  return`<tr style="${on?'':'color:var(--mute)'}"><td><i style="display:inline-block;width:8px;height:8px;background:${CH_COL[s.id]};margin-right:5px"></i>C${s.id}</td><td>${s.x==null?'—':(s.x+1)+','+(s.y+1)}</td><td>${on?r.rms.toFixed(1):'—'}</td><td>${on?s.smooth.toFixed(1):'—'}</td><td>${s.baseline?s.baseline.toFixed(1):'—'}</td><td><b>${on?s.level.toFixed(1):'—'}</b></td><td>${on?r.amplitude:'—'}</td><td>${on?(DATA.clipping(s)?'<b style="color:#ff3b30">clip</b>':'ok'):'—'}</td></tr>`}).join('')}
+
+/* ---------------------------------------------------------------- calibration: which mic sits in which cube */
+const calRunning=()=>CAL&&(CAL.state.phase==='quiet'||CAL.state.phase==='tap');
+const posName=p=>['top','middle','bottom'][p.y]+' '+['left','centre','right'][p.x];
+function heardBars(){const C=CAL.state;return C.heard.map((h,ch)=>C.connected[ch]&&!C.place[ch]?`<div style="display:flex;align-items:center;gap:6px;font-size:11.5px;margin:2px 0"><span style="width:24px">C${ch}</span><i style="display:block;height:6px;width:${Math.min(160,h*16).toFixed(0)}px;background:${CH_COL[ch]}"></i></div>`:'').join('')}
+function calPanel(){
+  if(!CAL)return'';const C=CAL.state,L=D.layout;
+  if(C.phase==='quiet')return`<h3>Calibrating · 1 of 2</h3><p class="lead" style="font-size:15px">Keep the box quiet for 3 seconds.</p>
+    <div style="height:4px;background:#222"><i style="display:block;height:4px;width:${(C.progress*100).toFixed(0)}%;background:#fff"></i></div><div class="row" style="margin-top:10px"><button id="g-cal-x">Cancel</button></div>`;
+  if(C.phase==='tap'){const p=CAL.ORDER[C.pos];return`<h3>Calibrating · 2 of 2 · cube ${C.pos+1} of 9</h3>
+    <p class="lead" style="font-size:15px">Tap the <b>${posName(p)}</b> cube a few times.</p>
+    <p>It is outlined in white on the left. Keep tapping until the bar fills.</p>
+    <div style="height:4px;background:#222;margin-bottom:8px"><i style="display:block;height:4px;width:${(C.progress*100).toFixed(0)}%;background:#fff"></i></div>
+    ${C.msg?`<p style="color:var(--fg)">${esc(C.msg)}</p>`:''}
+    <p style="font-size:12px">What each unplaced mic hears now:</p><div id="g-heard">${heardBars()}</div>
+    <div class="row" style="margin-top:10px"><button id="g-cal-b" ${C.pos?'':'disabled'}>← Back</button><button id="g-cal-s">No mic here, skip</button><button id="g-cal-x">Cancel</button></div>`}
+  const live=S.source==='live',n=L?L.place.filter(Boolean).length:0;
+  return`<h3>Calibration</h3>
+    <p>${L?`Calibrated ${esc(new Date(L.time).toLocaleString())} · ${n} of 9 cubes have a mic.`:'Not calibrated: the grid uses the wiring order, which may not match the cubes.'}</p>
+    ${C.phase==='done'&&C.msg?`<p style="color:var(--fg)">${esc(C.msg)}</p>`:''}${C.phase==='idle'&&C.msg?`<p style="color:var(--fg)">${esc(C.msg)}</p>`:''}
+    <div class="row"><button id="g-cal-go" ${live?'':'disabled'}>${L?'Calibrate again':'Calibrate'}</button>${L?'<button id="g-cal-clr">Forget calibration</button>':''}</div>
+    ${live?'':'<p style="font-size:12px">Connect the Arduino to calibrate.</p>'}`}
+function bindCal(){if(!CAL)return;const b=id=>$(id);
+  if(b('g-cal-go'))b('g-cal-go').onclick=()=>CAL.start();
+  if(b('g-cal-clr'))b('g-cal-clr').onclick=()=>DATA.clearLayout();
+  if(b('g-cal-x'))b('g-cal-x').onclick=()=>CAL.cancel();
+  if(b('g-cal-s'))b('g-cal-s').onclick=()=>CAL.skip();
+  if(b('g-cal-b'))b('g-cal-b').onclick=()=>CAL.back()}
 
 function text(){
   hudL.innerHTML='<div class="layername">Live receiver grid</div><div style="color:var(--mute)">Prototype · 3 × 3 vertical grid</div>';hudR.innerHTML='';hudB.innerHTML='';
@@ -99,8 +138,9 @@ function text(){
   <p id="g-status" style="color:var(--mute)">${esc(S.status)}</p>
   <div class="row"><button id="g-con" aria-pressed="${live}">${live?'Disconnect':'Connect Arduino'}</button><button id="g-sim" aria-pressed="${sim}" ${live?'disabled':''}>${sim?'Stop simulation':'Simulate'}</button></div>
   <p id="g-stats" style="font-size:12px;color:var(--mute)">${stats()}</p>
-  <h3>Processing</h3>
-  <div class="ctl"><label for="g-smooth">Smoothing</label><output id="g-smooth-o">${D.smoothing.toFixed(2)}</output><input id="g-smooth" type="range" min="0" max="0.95" step="0.05" value="${D.smoothing}"></div>
+  ${calPanel()}
+  ${calRunning()?'':`<h3>Processing</h3>`}
+  ${calRunning()?'':`<div class="ctl"><label for="g-smooth">Smoothing</label><output id="g-smooth-o">${D.smoothing.toFixed(2)}</output><input id="g-smooth" type="range" min="0" max="0.95" step="0.05" value="${D.smoothing}"></div>
   <p>Baseline: record 3 s of quiet, then that background RMS is subtracted from each receiver.</p>
   <div class="row"><button id="g-cal" ${D.source&&!cal?'':'disabled'}>${cal?'Recording quiet…':'Calibrate baseline'}</button><button id="g-calx" ${D.sensors.some(s=>s.baseline)?'':'disabled'}>Clear baseline</button></div>
   <div class="row"><button data-scale="auto" aria-pressed="${scaleMode==='auto'}">Auto scale</button>${[30,60,120,250].map(v=>`<button data-scale="${v}" aria-pressed="${scaleMode==='fixed'&&fixedScale===v}">${v}</button>`).join('')}</div>
@@ -108,10 +148,11 @@ function text(){
   <table id="g-read"><tr><td><b>Ch</b></td><td><b>x,y</b></td><td><b>RMS</b></td><td><b>Smooth</b></td><td><b>Base</b></td><td><b>Level</b></td><td><b>p-p</b></td><td><b>ADC</b></td></tr><tbody id="g-rows">${readRows()}</tbody></table>
   <h3>History</h3>
   <p>Every frame is kept in this tab (last 6000) for the graph and export. Switching between live and simulation clears it.</p>
-  <div class="row"><button id="g-csv" ${D.history.length?'':'disabled'}>Export CSV</button><button id="g-clr" ${D.history.length?'':'disabled'}>Clear history</button></div>
-  <div class="note">Firmware: Acoustic_Tests/grid_monitor/grid_monitor.ino (Arduino Uno, CD74HC4067, GY-MAX4466 mics, 115200 baud). Values are relative ADC counts, read in turn, not calibrated dB. Disconnected channels are the ones switched off in the firmware's connected[] list, not detected automatically. Chrome or Edge only; close the Arduino IDE Serial Monitor first. Simulated data is drawn with dashed lines and an orange badge.</div>`;
+  <div class="row"><button id="g-csv" ${D.history.length?'':'disabled'}>Export CSV</button><button id="g-clr" ${D.history.length?'':'disabled'}>Clear history</button></div>`}
+  <div class="note">Firmware: Acoustic_Tests/grid_monitor/grid_monitor.ino (Arduino Uno, CD74HC4067, GY-MAX4466 mics, 115200 baud). Values are relative ADC counts, read in turn, not calibrated dB. Calibrate once to tell the page which mic sits in which cube; it is saved in this browser. Chrome or Edge only; close the Arduino IDE Serial Monitor first. Simulated data is drawn with dashed lines and an orange badge.</div>`;
   $('g-con').onclick=()=>live?SER.disconnect():SER.connect();
   $('g-sim').onclick=()=>sim?SER.disconnect():SER.startSim();
+  bindCal();if(calRunning())return;
   $('g-smooth').oninput=e=>{DATA.setSmoothing(e.target.value);$('g-smooth-o').textContent=(+e.target.value).toFixed(2)};
   $('g-cal').onclick=()=>DATA.calibrate(3);$('g-calx').onclick=()=>DATA.clearBaseline();
   panel.querySelectorAll('[data-scale]').forEach(b=>b.onclick=()=>{const v=b.dataset.scale;if(v==='auto')scaleMode='auto';else{scaleMode='fixed';fixedScale=+v}text();drawCells()});
@@ -119,13 +160,14 @@ function text(){
 
 /* rebuild the panel only when its buttons change; numbers are updated in place */
 let key='';
-const panelKey=()=>[S.source,S.status,!!D.calib,D.sensors.some(s=>s.baseline),D.history.length>0,D.source].join('|');
+const panelKey=()=>[CAL?[CAL.state.phase,CAL.state.pos,CAL.state.msg,Math.round(CAL.state.progress*20)].join():'',D.layout&&D.layout.time,S.source,S.status,!!D.calib,D.sensors.some(s=>s.baseline),D.history.length>0,D.source].join('|');
 function refresh(){if(host.hidden)return;
   const k=panelKey();if(k!==key){key=k;text()}
   else{const r=$('g-rows');if(r)r.innerHTML=readRows();const st=$('g-stats');if(st)st.textContent=stats()}
   drawCells();const t=performance.now();if(t-lastChart>200){lastChart=t;drawChart()}}
 SER.on(type=>{if(type==='status')refresh()});
 DATA.on(refresh);
+if(CAL)CAL.on(()=>{refresh();const h=$('g-heard');if(h)h.innerHTML=heardBars()});
 
 PAGES.live={view,drag:null,
   show(){host.hidden=false;key='';refresh();drawChart()},
