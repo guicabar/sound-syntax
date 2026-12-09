@@ -67,6 +67,10 @@ function drawCells(){const max=scaleMax(),C=CAL&&CAL.state,calOn=C&&(C.phase==='
   cells.forEach(c=>{const s=at(c.p),i=s?s.id:-1;
     const isT=target&&target.x===c.p.x&&target.y===c.p.y;c.tgt.setAttribute('visibility',isT?'visible':'hidden');
     c.lbl.textContent=s?'C'+s.id:'';c.sw.setAttribute('fill',s?CH_COL[s.id]:'none');
+    if(gainRunning()){const g=CAL.gain,on=s&&s.id===g.ch;c.tgt.setAttribute('visibility',on?'visible':'hidden');
+      c.bg.setAttribute('fill',on?'#1c1c22':'none');c.bg.setAttribute('stroke','#4a4a50');c.bg.setAttribute('stroke-dasharray',on?'':'6 6');
+      c.v.textContent=on&&g.now?g.now.rms.toFixed(1):s&&g.refs[s.id]!=null?'✓':'';c.v.style.fill='#fff';c.lbl.style.fill=c.xy.style.fill='';c.clip.setAttribute('visibility',on&&g.now&&g.now.clip?'visible':'hidden');
+      c.sub.textContent=on?'this mic only':'paused';c.sub.style.fill='#8d8c92';return}
     if(calOn){const placed=C.place.findIndex(q=>q&&q.x===c.p.x&&q.y===c.p.y);
       c.bg.setAttribute('fill',isT?'#1c1c22':'none');c.bg.setAttribute('stroke',placed>=0?CH_COL[placed]:'#4a4a50');c.bg.setAttribute('stroke-dasharray',placed>=0?'':'6 6');
       c.lbl.textContent=placed>=0?'C'+placed:'';c.sw.setAttribute('fill',placed>=0?CH_COL[placed]:'none');
@@ -103,6 +107,8 @@ function readRows(){return D.sensors.map(s=>{const r=s.raw,on=s.connected&&r;
 
 /* ---------------------------------------------------------------- calibration: which mic sits in which cube */
 const calRunning=()=>CAL&&(CAL.state.phase==='quiet'||CAL.state.phase==='tap');
+const gainRunning=()=>CAL&&CAL.gain.phase==='run';
+const busy=()=>calRunning()||gainRunning();
 const posName=p=>['top','middle','bottom'][p.y]+' '+['left','centre','right'][p.x];
 function heardBars(){const C=CAL.state;return C.heard.map((h,ch)=>C.connected[ch]&&!C.place[ch]?`<div style="display:flex;align-items:center;gap:6px;font-size:11.5px;margin:2px 0"><span style="width:24px">C${ch}</span><i style="display:block;height:6px;width:${Math.min(160,h*16).toFixed(0)}px;background:${CH_COL[ch]}"></i></div>`:'').join('')}
 function calPanel(){
@@ -122,6 +128,36 @@ function calPanel(){
     ${C.phase==='done'&&C.msg?`<p style="color:var(--fg)">${esc(C.msg)}</p>`:''}${C.phase==='idle'&&C.msg?`<p style="color:var(--fg)">${esc(C.msg)}</p>`:''}
     <div class="row"><button id="g-cal-go" ${live?'':'disabled'}>${L?'Calibrate again':'Calibrate'}</button>${L?'<button id="g-cal-clr">Forget calibration</button>':''}</div>
     ${live?'':'<p style="font-size:12px">Connect the Arduino to calibrate.</p>'}`}
+/* ---------------------------------------------------------------- gain matching, one mic at a time */
+function gainIntro(){if(!CAL)return'';const G=CAL.gain,live=S.source==='live',g=D.gains;
+  return`<h3>Match mic gains</h3>
+  <p>${g?`Matched ${esc(new Date(g.time).toLocaleString())}: ${g.gain.map((v,ch)=>g.refs&&g.refs[ch]!=null?`C${ch} ×${v.toFixed(2)}`:null).filter(Boolean).join(' · ')}`:'Not matched: each mic\'s screw sets its own gain, so the same sound reads differently.'}</p>
+  ${G.msg?`<p style="color:var(--fg)">${esc(G.msg)}</p>`:''}
+  <div class="row"><button id="g-gain-go" ${live?'':'disabled'}>Check mics one by one</button>${g?'<button id="g-gain-clr">Forget gains</button>':''}</div>`}
+function soloReadout(){const G=CAL.gain,n=G.now,done=G.refs.filter(v=>v!=null),target=done.length?done.slice().sort((a,b)=>a-b)[done.length>>1]:null,max=Math.max(80,(target||0)*2,n?n.rms*1.2:0);
+  const bar=v=>(clamp(v/max,0,1)*100).toFixed(1)+'%';
+  return`<div style="display:flex;align-items:baseline;gap:10px"><span style="font:700 46px/1 var(--wide,var(--sans))">${n?n.rms.toFixed(1):'—'}</span><span style="color:var(--mute)">RMS${n?` · p-p ${n.amp}`:''}</span>${n&&n.clip?'<b style="color:#ff3b30">CLIPPING</b>':''}</div>
+  <div style="position:relative;height:10px;background:#222;margin:10px 0 4px"><i style="position:absolute;left:0;top:0;bottom:0;width:${n?bar(n.rms):0};background:${n&&n.clip?'#ff3b30':'#fff'}"></i>${target?`<i style="position:absolute;top:-4px;bottom:-4px;left:${bar(target)};width:2px;background:#6CFFAE"></i>`:''}</div>
+  <p style="font-size:12px">${target?`Green line: the middle of the mics measured so far (${target.toFixed(1)}).`:'The first mic you measure sets the green target line.'}${n&&n.solo!==G.ch?' Waiting for the board to switch…':''}</p>`}
+function gainPanel(){const G=CAL.gain;
+  return`<h3>Match gains · C${G.ch} only</h3>
+  <p class="lead" style="font-size:15px">Hold the phone tone 10 cm from <b>C${G.ch}</b>.</p>
+  <p>Same tone, same volume, same distance for every mic. Turn this mic's screw until the number sits near the green line, with no CLIPPING. Then press Measure.</p>
+  <div class="row">${[...Array(9).keys()].map(ch=>`<button data-solo="${ch}" aria-pressed="${ch===G.ch}">C${ch}${G.refs[ch]!=null?' ✓':''}</button>`).join('')}</div>
+  <div id="g-solo">${soloReadout()}</div>
+  ${G.measuring?`<div style="height:4px;background:#222;margin:6px 0"><i style="display:block;height:4px;width:${(G.progress*100).toFixed(0)}%;background:#fff"></i></div><p>Measuring… keep the phone still.</p>`:''}
+  ${G.msg?`<p style="color:var(--fg)">${esc(G.msg)}</p>`:''}
+  <div class="row"><button id="g-gain-m" ${G.measuring?'disabled':''}>Measure C${G.ch} (2 s)</button><button id="g-gain-n">Next mic →</button></div>
+  <div class="row"><button id="g-gain-f" ${G.refs.filter(v=>v!=null).length>1?'':'disabled'}>Finish and save</button><button id="g-gain-x">Cancel</button></div>
+  <p style="font-size:12px">Tip: any free tone-generator app, about 1000 Hz. The other mics are paused while you do this.</p>`}
+function bindGain(){if(!CAL)return;const b=id=>$(id);
+  if(b('g-gain-go'))b('g-gain-go').onclick=()=>CAL.gainStart();
+  if(b('g-gain-clr'))b('g-gain-clr').onclick=()=>DATA.clearGains();
+  panel.querySelectorAll('[data-solo]').forEach(x=>x.onclick=()=>CAL.select(+x.dataset.solo));
+  if(b('g-gain-m'))b('g-gain-m').onclick=()=>CAL.measure();
+  if(b('g-gain-n'))b('g-gain-n').onclick=()=>CAL.gainNext();
+  if(b('g-gain-f'))b('g-gain-f').onclick=()=>CAL.gainFinish();
+  if(b('g-gain-x'))b('g-gain-x').onclick=()=>CAL.gainCancel()}
 function bindCal(){if(!CAL)return;const b=id=>$(id);
   if(b('g-cal-go'))b('g-cal-go').onclick=()=>CAL.start();
   if(b('g-cal-clr'))b('g-cal-clr').onclick=()=>DATA.clearLayout();
@@ -138,9 +174,9 @@ function text(){
   <p id="g-status" style="color:var(--mute)">${esc(S.status)}</p>
   <div class="row"><button id="g-con" aria-pressed="${live}">${live?'Disconnect':'Connect Arduino'}</button><button id="g-sim" aria-pressed="${sim}" ${live?'disabled':''}>${sim?'Stop simulation':'Simulate'}</button></div>
   <p id="g-stats" style="font-size:12px;color:var(--mute)">${stats()}</p>
-  ${calPanel()}
-  ${calRunning()?'':`<h3>Processing</h3>`}
-  ${calRunning()?'':`<div class="ctl"><label for="g-smooth">Smoothing</label><output id="g-smooth-o">${D.smoothing.toFixed(2)}</output><input id="g-smooth" type="range" min="0" max="0.95" step="0.05" value="${D.smoothing}"></div>
+  ${gainRunning()?gainPanel():calPanel()+gainIntro()}
+  ${busy()?'':`<h3>Processing</h3>`}
+  ${busy()?'':`<div class="ctl"><label for="g-smooth">Smoothing</label><output id="g-smooth-o">${D.smoothing.toFixed(2)}</output><input id="g-smooth" type="range" min="0" max="0.95" step="0.05" value="${D.smoothing}"></div>
   <p>Baseline: record 3 s of quiet, then that background RMS is subtracted from each receiver.</p>
   <div class="row"><button id="g-cal" ${D.source&&!cal?'':'disabled'}>${cal?'Recording quiet…':'Calibrate baseline'}</button><button id="g-calx" ${D.sensors.some(s=>s.baseline)?'':'disabled'}>Clear baseline</button></div>
   <div class="row"><button data-scale="auto" aria-pressed="${scaleMode==='auto'}">Auto scale</button>${[30,60,120,250].map(v=>`<button data-scale="${v}" aria-pressed="${scaleMode==='fixed'&&fixedScale===v}">${v}</button>`).join('')}</div>
@@ -152,7 +188,7 @@ function text(){
   <div class="note">Firmware: Acoustic_Tests/grid_monitor/grid_monitor.ino (Arduino Uno, CD74HC4067, GY-MAX4466 mics, 115200 baud). Values are relative ADC counts, read in turn, not calibrated dB. Calibrate once to tell the page which mic sits in which cube; it is saved in this browser. Chrome or Edge only; close the Arduino IDE Serial Monitor first. Simulated data is drawn with dashed lines and an orange badge.</div>`;
   $('g-con').onclick=()=>live?SER.disconnect():SER.connect();
   $('g-sim').onclick=()=>sim?SER.disconnect():SER.startSim();
-  bindCal();if(calRunning())return;
+  bindCal();bindGain();if(busy())return;
   $('g-smooth').oninput=e=>{DATA.setSmoothing(e.target.value);$('g-smooth-o').textContent=(+e.target.value).toFixed(2)};
   $('g-cal').onclick=()=>DATA.calibrate(3);$('g-calx').onclick=()=>DATA.clearBaseline();
   panel.querySelectorAll('[data-scale]').forEach(b=>b.onclick=()=>{const v=b.dataset.scale;if(v==='auto')scaleMode='auto';else{scaleMode='fixed';fixedScale=+v}text();drawCells()});
@@ -160,14 +196,14 @@ function text(){
 
 /* rebuild the panel only when its buttons change; numbers are updated in place */
 let key='';
-const panelKey=()=>[CAL?[CAL.state.phase,CAL.state.pos,CAL.state.msg,Math.round(CAL.state.progress*20)].join():'',D.layout&&D.layout.time,S.source,S.status,!!D.calib,D.sensors.some(s=>s.baseline),D.history.length>0,D.source].join('|');
+const panelKey=()=>[CAL?[CAL.state.phase,CAL.state.pos,CAL.state.msg,Math.round(CAL.state.progress*20),CAL.gain.phase,CAL.gain.ch,CAL.gain.refs.join('/'),CAL.gain.measuring,CAL.gain.msg,Math.round(CAL.gain.progress*20)].join():'',D.gains&&D.gains.time,D.layout&&D.layout.time,S.source,S.status,!!D.calib,D.sensors.some(s=>s.baseline),D.history.length>0,D.source].join('|');
 function refresh(){if(host.hidden)return;
   const k=panelKey();if(k!==key){key=k;text()}
   else{const r=$('g-rows');if(r)r.innerHTML=readRows();const st=$('g-stats');if(st)st.textContent=stats()}
   drawCells();const t=performance.now();if(t-lastChart>200){lastChart=t;drawChart()}}
 SER.on(type=>{if(type==='status')refresh()});
 DATA.on(refresh);
-if(CAL)CAL.on(()=>{refresh();const h=$('g-heard');if(h)h.innerHTML=heardBars()});
+if(CAL)CAL.on(()=>{refresh();const h=$('g-heard');if(h)h.innerHTML=heardBars();const so=$('g-solo');if(so)so.innerHTML=soloReadout()});
 
 PAGES.live={view,drag:null,
   show(){host.hidden=false;key='';refresh();drawChart()},

@@ -56,6 +56,39 @@ function frame(fr){
       C.msg=!a||a.p<TRIGGER?'That was too quiet. Tap again, a bit harder.':`C${a.ch} and C${b.ch} heard that about equally. Tap again, right on the cube.`;settleUntil=now+800}}
   emit()}
 
-SER.on((type,fr)=>{if(type==='frame')frame(fr)});
-window.GRIDCALIB={state:C,ORDER,start,cancel,skip,back,on(f){listeners.add(f);return()=>listeners.delete(f)}};
+/* ---------------------------------------------------------------- gain matching, one mic at a time
+   The board reads only the chosen mic ("SOLO n"), so its number reacts quickly while you turn its screw.
+   With the same phone tone at the same distance from every mic, Measure averages 2 s of RMS for that mic.
+   Finish turns the measurements into multipliers (the median mic = 1) that GRIDDATA applies to every level. */
+const MEASURE_MS=2000;
+const G={phase:'idle',ch:0,refs:Array(N).fill(null),now:null,progress:0,measuring:false,msg:''};
+let meas=null;
+function gainStart(){
+  if(SER.state.source!=='live'){G.msg='Connect the Arduino first.';emit();return}
+  if(C.phase==='quiet'||C.phase==='tap')cancel();
+  G.phase='run';G.refs=Array(N).fill(null);G.msg='';select(0)}
+function select(ch){G.ch=ch;G.now=null;meas=null;G.measuring=false;G.progress=0;SER.send('SOLO '+ch);emit()}
+function measure(){if(G.phase!=='run')return;meas={until:performance.now()+MEASURE_MS,sum:0,n:0,clip:false};G.measuring=true;G.msg='';emit()}
+function gainNext(){for(let k=1;k<=N;k++){const ch=(G.ch+k)%N;if(G.refs[ch]==null){select(ch);return}}select((G.ch+1)%N)}
+const median=a=>{const b=a.slice().sort((x,y)=>x-y),m=b.length>>1;return b.length%2?b[m]:(b[m-1]+b[m])/2};
+function gainFinish(){const got=G.refs.map((v,ch)=>v==null?null:{ch,v}).filter(Boolean);
+  if(got.length<2){G.msg='Measure at least two mics first.';emit();return}
+  const med=median(got.map(g=>g.v)),gain=Array(N).fill(1);got.forEach(g=>gain[g.ch]=+(med/g.v).toFixed(3));
+  DATA.setGains({time:new Date().toISOString(),gain,refs:G.refs.slice()});
+  SER.send('ALL');G.phase='idle';G.msg=`Saved gains for ${got.length} mic${got.length===1?'':'s'}.`;emit()}
+function gainCancel(){SER.send('ALL');G.phase='idle';G.msg='';meas=null;emit()}
+function gainFrame(fr){
+  if(G.phase!=='run'||fr.source!=='live')return;
+  const s=fr.sensors.find(x=>x.id===G.ch);if(!s||typeof s.rms!=='number')return;
+  G.now={rms:s.rms,amp:s.amplitude,clip:!!s.clipping,solo:fr.solo};
+  if(meas){meas.sum+=s.rms;meas.n++;if(s.clipping)meas.clip=true;G.progress=clamp(1-(meas.until-performance.now())/MEASURE_MS,0,1);
+    if(performance.now()>=meas.until){const v=meas.sum/Math.max(1,meas.n);G.measuring=false;G.progress=0;
+      if(meas.clip)G.msg=`C${G.ch} clipped while measuring: turn its screw down (or the phone quieter) and measure again.`;
+      else if(v<5)G.msg=`C${G.ch} hardly heard the tone. Hold the phone closer or louder, or turn its screw up.`;
+      else{G.refs[G.ch]=v;G.msg=`C${G.ch} measured: ${v.toFixed(1)} RMS.`;meas=null;emit();setTimeout(gainNext,700);return}
+      meas=null}}
+  emit()}
+
+SER.on((type,fr)=>{if(type==='frame'){frame(fr);gainFrame(fr)}});
+window.GRIDCALIB={state:C,gain:G,gainStart,select,measure,gainNext,gainFinish,gainCancel,ORDER,start,cancel,skip,back,on(f){listeners.add(f);return()=>listeners.delete(f)}};
 })();

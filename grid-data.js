@@ -7,6 +7,10 @@
 const N=9,HISTORY_MAX=6000,CLIP_HOLD_MS=1000,LKEY='sound-syntax-grid-calibration';
 /* where each mic really is, from GRIDCALIB: {time, place:[{x,y}|null] by channel, baseRms:[] by channel} */
 let layout=null;try{layout=JSON.parse(localStorage.getItem(LKEY)||'null')}catch(e){layout=null}
+/* per-mic gain correction from matching (multiplies the level), by channel */
+const GKEY='sound-syntax-grid-gains';
+let gains=null;try{gains=JSON.parse(localStorage.getItem(GKEY)||'null')}catch(e){gains=null}
+const gainOf=(id,src)=>src==='live'&&gains&&gains.gain?gains.gain[id]||1:1;
 const placeOf=(id,x,y)=>layout?(layout.place[id]||{x:null,y:null}):{x,y};
 const listeners=new Set();
 const blank=id=>({id,channel:'C'+id,...placeOf(id,Math.floor(id/3),id%3),connected:false,raw:null,smooth:null,baseline:layout&&layout.baseRms?layout.baseRms[id]||0:0,level:null,clipUntil:0});
@@ -39,7 +43,7 @@ function ingest(fr){
     if(!r.connected||typeof r.rms!=='number'){s.raw=null;s.smooth=null;s.level=null;return}
     s.raw={rms:r.rms,amplitude:r.amplitude,average:r.average,min:r.min,max:r.max,clipping:!!r.clipping};
     s.smooth=s.smooth==null?r.rms:a*s.smooth+(1-a)*r.rms;
-    s.level=Math.max(0,s.smooth-s.baseline);
+    s.level=Math.max(0,s.smooth-s.baseline)*gainOf(r.id,fr.source);
     if(r.clipping)s.clipUntil=now+CLIP_HOLD_MS;
     if(D.calib){D.calib.sums[r.id]+=r.rms;D.calib.counts[r.id]++}
     values[r.id]={...s.raw,smooth:+s.smooth.toFixed(2),level:+s.level.toFixed(2)}});
@@ -55,6 +59,8 @@ function finishCalibration(){const c=D.calib;D.calib=null;
 function setLayout(l){layout=l;try{localStorage.setItem(LKEY,JSON.stringify(l))}catch(e){}
   D.layout=layout;D.sensors.forEach((s,i)=>{Object.assign(s,placeOf(i,s.x,s.y));s.baseline=l.baseRms?l.baseRms[i]||0:s.baseline});emit()}
 function clearLayout(){layout=null;try{localStorage.removeItem(LKEY)}catch(e){}D.layout=null;D.sensors.forEach((s,i)=>Object.assign(s,{x:Math.floor(i/3),y:i%3}));emit()}
+function setGains(g){gains=g;try{localStorage.setItem(GKEY,JSON.stringify(g))}catch(e){}D.gains=gains;emit()}
+function clearGains(){gains=null;try{localStorage.removeItem(GKEY)}catch(e){}D.gains=null;emit()}
 function clearBaseline(){D.sensors.forEach(s=>s.baseline=0);emit()}
 function setSmoothing(v){D.smoothing=Math.max(0,Math.min(.95,+v||0));emit()}
 const clipping=s=>performance.now()<s.clipUntil;
@@ -70,6 +76,6 @@ function exportCsv(){
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);return rows.length}
 
 if(window.GRIDSERIAL)GRIDSERIAL.on((type,fr)=>{if(type==='frame')ingest(fr)});
-D.layout=layout;
-window.GRIDDATA={state:D,ingest,calibrate,clearBaseline,setLayout,clearLayout,setSmoothing,clipping,clearHistory(){D.history=[];emit()},exportCsv,on(f){listeners.add(f);return()=>listeners.delete(f)}};
+D.layout=layout;D.gains=gains;
+window.GRIDDATA={state:D,ingest,calibrate,clearBaseline,setLayout,clearLayout,setGains,clearGains,setSmoothing,clipping,clearHistory(){D.history=[];emit()},exportCsv,on(f){listeners.add(f);return()=>listeners.delete(f)}};
 })();

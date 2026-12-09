@@ -46,6 +46,10 @@ async function disconnect(){
   try{if(reader)await reader.cancel();await closed;if(port)await port.close()}catch(e){console.warn(e)}
   port=null;reader=null;S.source=null;setStatus('Not connected')}
 
+/* one command line to the board, e.g. "SOLO 3" or "ALL" (grid_monitor.ino) */
+async function send(line){if(S.source!=='live'||!port||!port.writable)return false;
+  const w=port.writable.getWriter();try{await w.write(new TextEncoder().encode(line+'\n'));return true}catch(e){console.warn(e);return false}finally{w.releaseLock()}}
+
 /* ---------------------------------------------------------------- simulator: same JSON as the board */
 const SIM_CONNECTED=[true,true,true,true,false,false,false,false,false];
 let simFrame=0;
@@ -60,5 +64,5 @@ function simTick(){
 function startSim(){if(S.source==='live')return;stopSim();S.source='sim';S.frames=0;simFrame=0;setStatus('Simulation · not real readings');simTimer=setInterval(simTick,120)}
 function stopSim(){if(simTimer)clearInterval(simTimer);simTimer=null;if(S.source==='sim')S.source=null}
 
-window.GRIDSERIAL={state:S,connect,disconnect,startSim,stopSim,on(f){listeners.add(f);return()=>listeners.delete(f)},_line:line};
+window.GRIDSERIAL={state:S,connect,disconnect,send,startSim,stopSim,on(f){listeners.add(f);return()=>listeners.delete(f)},_line:line};
 })();
