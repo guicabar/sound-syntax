@@ -1,214 +1,235 @@
 "use strict";
-/* Prototype > How the test works: a flat diagram of the logic of the experiment.
-   sound source -> the box with the pods -> a sensor in every pod -> what we compare. */
+/* Prototype > How the test works: the experiment told in six short steps, one idea per step.
+   The picture is a low-resolution field drawn as dithered pixel gradients (visual direction inspired by DAO's Gather,
+   be-of-dao.com), with crisp labels on top. The last step runs a real test with the Arduino (pod_pair_test.ino). */
 (()=>{
 const FACE={zigzag:{name:'Zigzag',col:'#FF4F8B'},convex:{name:'Convex',col:'#9A72FF'},spherical:{name:'Spherical',col:'#35D8D0'},concave:{name:'Concave',col:'#FFD45E'}};
-const view=makeView([4.9,3.7,5.8],[0,0,0]); /* no 3D on this page: the diagram sits over an empty stage */
-const NS='http://www.w3.org/2000/svg';
+const KINDS=Object.keys(FACE);
+const view=makeView([4.9,3.7,5.8],[0,0,0]); /* no 3D on this page */
+const ARD=window.ARDUINO,DB=window.TESTDB;
+const TONES=[500,1000,2000,3000,4000];
 
 const style=document.createElement('style');
-style.textContent=`#logic{position:absolute;left:0;top:0;bottom:0;right:var(--panelw);display:flex;align-items:center;justify-content:center;padding:74px 18px 54px;pointer-events:none}
-#logic[hidden]{display:none}#logic svg{width:100%;height:100%;max-width:1060px;overflow:visible}
-#logic text{font-family:'Space Grotesk',system-ui,sans-serif;fill:#bdbcc0;font-size:15px}
-#logic .h{font:700 12.5px Syncopate,'Space Grotesk',sans-serif;letter-spacing:.22em;fill:#F2F1EC;text-transform:uppercase}
-#logic .s{font-size:13.5px;fill:#8d8c92}#logic .n{font:700 12px Syncopate,sans-serif;fill:#000;text-anchor:middle}
-#logic .g{transition:opacity .25s}
-@media (max-width:860px){#logic{right:0;position:relative;height:60vh}}`;
+style.textContent=`#tw{position:absolute;left:0;top:0;bottom:0;right:var(--panelw);display:flex;align-items:center;justify-content:center;padding:120px 28px 64px;pointer-events:none}
+#tw[hidden]{display:none}
+#tw .fr{position:relative;width:min(100%,calc((100vh - 190px)*1.6));aspect-ratio:16/10}
+#tw canvas,#tw svg{position:absolute;inset:0;width:100%;height:100%}
+#tw canvas{image-rendering:pixelated;image-rendering:crisp-edges}
+#tw svg text{font-family:'Space Grotesk',system-ui,sans-serif;fill:#d8d7d2;font-size:17px}
+#tw svg .k{font:700 13px Syncopate,'Space Grotesk',sans-serif;letter-spacing:.2em;fill:#F2F1EC;text-transform:uppercase}
+#tw svg .m{fill:#9d9ca2;font-size:15px}
+#tw svg .g{transition:opacity .45s}
+.tsteps{display:flex;gap:6px;margin:0 0 18px}.tsteps button{width:30px;height:30px;padding:0;text-align:center}
+.tnav{display:flex;justify-content:space-between;margin-top:22px}
+.tip{display:inline-grid;place-items:center;width:17px;height:17px;border:1px solid var(--mute);border-radius:50%;font:600 10.5px/1 var(--sans);color:var(--mute);cursor:help;position:relative;margin-left:7px;vertical-align:2px;text-transform:none;letter-spacing:0}
+.tip:hover,.tip:focus{color:var(--fg);border-color:var(--fg);outline:none}
+.tip:hover::after,.tip:focus::after{content:attr(data-tip);position:absolute;right:-6px;top:24px;width:250px;background:#0d0d0f;border:1px solid #3a3a40;padding:9px 11px;font:400 12.5px/1.45 'Space Grotesk',sans-serif;color:#d8d7d2;z-index:30;white-space:normal;text-align:left}
+.pick{display:grid;grid-template-columns:repeat(3,44px);gap:6px;margin:0 0 12px}.pick button{height:44px;padding:0}
+.swatch{display:inline-block;width:10px;height:10px;margin-right:6px;vertical-align:0}
+@media (max-width:860px){#tw{right:0;position:relative;height:62vh;padding:16px}}`;
 document.head.appendChild(style);
-const host=document.createElement('div');host.id='logic';host.hidden=true;stage.appendChild(host);
+const host=document.createElement('div');host.id='tw';host.hidden=true;
+host.innerHTML='<div class="fr"><canvas></canvas><svg viewBox="0 0 1000 625" preserveAspectRatio="xMidYMid meet" aria-hidden="true"></svg></div>';
+stage.appendChild(host);
+const cv=host.querySelector('canvas'),svg=host.querySelector('svg');
 
-const W=1000,H=650,BX=250,BY=104,BW=480,BH=320,CELL=70,GAP=34,X0=BX+(BW-(3*CELL+2*GAP))/2,Y0=BY+(BH-(3*CELL+2*GAP))/2;
-const num=(n,x,y)=>`<circle cx="${x}" cy="${y}" r="11" fill="#F2F1EC"/><text class="n" x="${x}" y="${y+4}">${n}</text>`;
-const pods='<g id="podsg" style="pointer-events:auto"></g>';
-/* what is in each pod of the layer (a façade type, 'bare', or nothing), remembered in this browser */
-const FKEY='sound-syntax-test-facades',KINDS=['zigzag','convex','spherical','concave'];
+/* ---------------------------------------------------------------- pods and their façades (remembered in this browser) */
+const FKEY='sound-syntax-test-facades';
 let fac={};try{fac=JSON.parse(localStorage.getItem(FKEY)||'{}')||{}}catch(e){fac={}}
 const saveFac=()=>{try{localStorage.setItem(FKEY,JSON.stringify(fac))}catch(e){}};
-const typeOf=id=>fac[id]||null;
-const setFacade=(id,t)=>{if(t)fac[id]=t;else delete fac[id];saveFac()};
-const allIds=()=>[0,1,2].flatMap(i=>[0,1,2].map(j=>'P'+i+j+'0'));
-const tcol=t=>t==='bare'?'#C9C4B8':FACE[t].col;
-const tname=t=>t==='bare'?'Bare pod':t?FACE[t].name:'Empty';
-let selId=null,halos=[];
-function drawPods(){const g=host.querySelector('#podsg');let h='';
-  for(let i=0;i<3;i++)for(let j=0;j<3;j++){const id='P'+i+j+'0',type=typeOf(id),x=X0+i*(CELL+GAP),y=Y0+j*(CELL+GAP),cx=x+CELL/2,cy=y+CELL/2,on=selId===id;
-    const c=type?tcol(type):'#8FA3B8';
-    h+=`<g class="pp" data-id="${id}" tabindex="0" role="button" aria-label="Pod ${id}: ${tname(type)}" style="cursor:pointer"><rect x="${x-6}" y="${y-6}" width="${CELL+12}" height="${CELL+12}" fill="transparent"/>`+
-    (type?`<rect x="${x}" y="${y}" width="${CELL}" height="${CELL}" fill="${c}" fill-opacity=".13" stroke="${c}" stroke-width="1.6"/><rect x="${x+16}" y="${y+16}" width="${CELL-32}" height="${CELL-32}" fill="none" stroke="${c}" stroke-opacity=".5"/><circle class="halo" cx="${cx}" cy="${cy}" r="10" fill="none" stroke="#fff" stroke-opacity=".4"/><circle cx="${cx}" cy="${cy}" r="4.5" fill="#FFF4B8"/>`
-      :`<rect x="${x}" y="${y}" width="${CELL}" height="${CELL}" fill="none" stroke="${c}" stroke-opacity=".6" stroke-dasharray="5 5"/><path d="M${cx-8} ${cy}H${cx+8}M${cx} ${cy-8}V${cy+8}" stroke="${c}" stroke-opacity=".7" stroke-width="1.5"/>`)+
-    (on?`<rect x="${x-5}" y="${y-5}" width="${CELL+10}" height="${CELL+10}" fill="none" stroke="#fff" stroke-width="2"/>`:'')+`</g>`}
-  g.innerHTML=h;halos=[...g.querySelectorAll('.halo')];
-  g.querySelectorAll('.pp').forEach(e=>{const f=()=>{selId=selId===e.dataset.id?null:e.dataset.id;drawPods();text()};e.onclick=f;e.onkeydown=ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();f()}}})}
-const legend=Object.entries(FACE).map(([k,f],n)=>`<rect x="${BX+n*122}" y="470" width="11" height="11" fill="${f.col}"/><text x="${BX+n*122+18}" y="480" class="s">${f.name}</text>`).join('');
-/* sound source: a fan of soft dots in front of the speaker, lit by rings like "Inside the pods".
-   Ring spacing and speed follow the tone the Arduino is playing (low = wide and slow, high = tight and fast). */
-const MX=124,MY=260,MR=118,mist=[],mrnd=rng(7);
-for(let n=0;n<260;n++){const a=(mrnd()-.5)*1.95,r=8+Math.sqrt(mrnd())*(MR-8);mist.push({a,r,s:1.2+mrnd()*1.6,j:mrnd()})}
-const waves=`<defs><radialGradient id="mistdot"><stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs><g id="mist"></g>
- <text id="src-f" x="20" y="340" style="fill:#fff;font-size:14px"></text>`;
-const ARD=window.ARDUINO,MICS=ARD?ARD.MICS:[['cube','Cube (A2)'],['right','Right (A0)'],['left','Left (A6)']],BARW=154,BAR_DB=40;
-let rowsHtml='';MICS.forEach(([k,l],n)=>{const y=170+n*66;rowsHtml+=`<text x="796" y="${y}" class="s">${l.toUpperCase()}</text><text id="mic-v-${k}" x="950" y="${y}" class="s" text-anchor="end" style="fill:#fff">— dB</text><rect x="796" y="${y+10}" width="${BARW}" height="8" fill="none" stroke="#6a6970"/><rect id="mic-b-${k}" x="796" y="${y+10}" width="0" height="8" fill="#F2F1EC"/>`});
-rowsHtml+=`<text id="mic-now" x="796" y="400" class="s">dB above background</text>`;
-const cards=[['POSITION','Near side against far side',`<rect x="268" y="588" width="20" height="14" fill="none" stroke="#bdbcc0"/><rect x="296" y="592" width="20" height="10" fill="none" stroke="#bdbcc0"/><rect x="324" y="596" width="20" height="6" fill="none" stroke="#bdbcc0"/>`],
-  ['FAÇADE','One type against another',Object.values(FACE).map((f,n)=>`<rect x="${518+n*28}" y="588" width="20" height="14" fill="${f.col}" fill-opacity=".8"/>`).join('')],
-  ['TONE','Low against high',[125,250,500,1000,2000].map((h,n)=>`<text x="${768+n*40}" y="600" class="s">${h>=1000?h/1000+'k':h}</text>`).join('')]];
-const cardsSvg=cards.map(([t,s,art],n)=>{const x=250+n*250;return`<rect x="${x}" y="530" width="230" height="84" fill="none" stroke="#55585e"/><text x="${x+14}" y="554" class="h" style="font-size:11px">${t}</text><text x="${x+14}" y="574" class="s" style="font-size:12.5px">${s}</text>${art}`}).join('');
-
-host.innerHTML=`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Diagram of the test: a sound source, the box with the pods, a sensor in every pod, and what we compare.">
-<g class="g" data-g="0">${num(1,32,40)}<text x="52" y="45" class="h">Sound source</text>
- <rect x="40" y="232" width="36" height="56" fill="none" stroke="#F2F1EC" stroke-width="1.6"/><polygon points="76,232 124,200 124,320 76,288" fill="none" stroke="#F2F1EC" stroke-width="1.6"/>${waves}
- <text x="20" y="372" class="s">One test tone at a time,</text><text x="20" y="392" class="s">sent from one side of the box.</text>
- <text id="src-t0" x="20" y="430" class="s">Proposed tones</text><text id="src-t1" x="20" y="452" style="fill:#fff;font-size:14px">125 · 250 · 500 Hz</text><text id="src-t2" x="20" y="472" style="fill:#fff;font-size:14px">1000 · 2000 Hz</text></g>
-<g class="g" data-g="1">${num(2,BX+8,40)}<text x="${BX+28}" y="45" class="h">The box and the pods</text>
- <rect x="${BX}" y="${BY}" width="${BW}" height="${BH}" fill="none" stroke="#cfd8e0" stroke-width="1.6"/><rect x="${BX+9}" y="${BY+9}" width="${BW-18}" height="${BH-18}" fill="none" stroke="#55585e"/>${pods}
- <g id="flow"></g>
- <text x="${BX}" y="448" class="s">One layer of the 3 × 3 × 3 grid, seen from above. There are three layers.</text>${legend}</g>
-<g class="g" data-g="2">${num(3,792,40)}<text x="812" y="45" class="h">Sensors</text>
- <rect x="780" y="${BY}" width="196" height="${BH}" fill="none" stroke="#55585e"/><text x="796" y="136" class="s" style="fill:#F2F1EC">Level at each sensor</text>${rowsHtml}
- <path d="M${BX+BW+4} 264 H776" stroke="#bdbcc0" stroke-width="1.4" fill="none"/><path d="M768 258 L778 264 L768 270" stroke="#bdbcc0" stroke-width="1.4" fill="none"/>
- <text x="780" y="448" class="s">Three mics: one in the cube, one</text><text x="780" y="468" class="s">on each side of the speaker.</text></g>
-<g class="g" data-g="3">${num(4,32,516)}<text x="52" y="521" class="h">What we compare</text>
- <path d="M878 ${BY+BH+4} V500" stroke="#bdbcc0" stroke-width="1.2" stroke-dasharray="4 4" fill="none"/>${cardsSvg}</g>
-</svg>`;
-const flow=host.querySelector('#flow'),NP=36,parts=[],rnd=rng(11);
-for(let n=0;n<NP;n++){const c=document.createElementNS(NS,'circle');c.setAttribute('r','2.3');c.setAttribute('fill','#fff');flow.appendChild(c);parts.push({c,y:BY+16+rnd()*(BH-32),s:60+70*rnd(),o:rnd()})}
-const mistG=host.querySelector('#mist');
-mist.forEach(d=>{d.c=document.createElementNS(NS,'circle');d.c.setAttribute('r',d.s.toFixed(2));d.c.setAttribute('fill','url(#mistdot)');mistG.appendChild(d.c)});
-const groups=[...host.querySelectorAll('.g')];
-
-/* ------------------------------------------------------------ panel */
-const STEPS=[['Sound source','One test tone at a time, sent from one side of the box.'],
- ['The box and the pods','A 3 × 3 × 3 grid of printed pods, each wearing one of four façade panels.'],
- ['Sensors','Three mics read the level in dB: one in the cube, one on each side of the speaker. Connect the Arduino below to see them live.'],
- ['What we compare','Near side against far side, one façade against another, low tones against high ones.']];
-let hl=-1;
-function mark(){groups.forEach((g,i)=>g.style.opacity=hl<0||hl===i?1:.2)}
-function text(){
-  hudL.innerHTML='<div class="layername">The logic of the test</div><div style="color:var(--mute)">Prototype · how the test works</div>';hudR.innerHTML='';hudB.innerHTML='';
-  panel.innerHTML=`<h2>The logic of the test</h2><p class="lead">One sound goes in, a sensor in every pod reads what arrives, and we compare.</p>
-  <table>${STEPS.map(([t,d],i)=>`<tr class="use${hl===i?' on':''}" tabindex="0" data-hl="${i}"><td><b>${i+1} · ${t}</b><br><span style="color:var(--mute)">${d}</span></td></tr>`).join('')}</table>
-  <div class="row"><button id="t-all" aria-pressed="${hl<0}">Show all</button></div>
-  ${arduinoPanel()}
-  ${dbPanel()}
-  <h3>Choose the pods</h3>
-  <p>${selId?`Pod <b>${selId}</b> is selected. Pick what goes in it:`:'Click a pod in the diagram, then pick what goes in it.'}</p>
-  <div class="row">${selId?['zigzag','convex','spherical','concave','bare',''].map(t=>`<button data-put="${t}" style="${t?`border-color:${tcol(t)}`:''}">${tname(t||null)}</button>`).join(''):''}</div>
-  <div class="row"><button id="t-shuf">Shuffle all 9</button><button id="t-clr">Clear</button></div>
-  <p>Our Rhino model also gives the centre pod, P111, a buzzer. Which sound source the real test uses is still to be confirmed, so the source here is only a symbol.</p>
-  <div class="note">Façade colours match our Rhino model. The dots at the speaker follow the tone the Arduino is playing when it is connected; the rest of the dots are an illustration, not an acoustic simulation. Visual direction inspired by DAO’s Pandora (be-of-dao.com).</div>`;
-  panel.querySelectorAll('[data-hl]').forEach(r=>{const f=()=>{hl=hl===+r.dataset.hl?-1:+r.dataset.hl;mark();text()};r.onclick=f;r.onkeydown=e=>{if(e.key==='Enter')f()}});
-  panel.querySelectorAll('[data-put]').forEach(b=>b.onclick=()=>{setFacade(selId,b.dataset.put||null);drawPods();text()});
-  $('t-shuf').onclick=()=>{allIds().forEach(id=>setFacade(id,KINDS[Math.floor(Math.random()*KINDS.length)]));drawPods();text()};
-  $('t-clr').onclick=()=>{allIds().forEach(id=>setFacade(id,null));selId=null;drawPods();text()};
-  $('t-all').onclick=()=>{hl=-1;mark();text()};
-  if(ARD){$('t-ard-con').onclick=()=>ARD.state.connected?ARD.disconnect():ARD.connect();$('t-ard-run').onclick=()=>ARD.start()}
-  if(DB){panel.querySelectorAll('[data-cmic]').forEach(b=>b.onclick=()=>{chartMic=b.dataset.cmic;text()});
-    panel.querySelectorAll('[data-cpod]').forEach(b=>b.onclick=()=>{chartPod=b.dataset.cpod;text()});
-    panel.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{await DB.remove(+b.dataset.del);await loadDb();text()});
-    $('t-db-csv').onclick=()=>DB.exportCsv();$('t-db-json').onclick=()=>DB.exportJson()}}
-function go(i){hl=clamp(i,-1,3);mark();text()}
-
-/* ------------------------------------------------------------ live Arduino */
-const DB=window.TESTDB;
-const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const podFacade=id=>(id&&typeOf(id))||'empty';
-const fname=t=>t==='unassigned'?'Unassigned':t==='empty'?'Empty':tname(t);
+let selId='P110';
+const podFacade=id=>(id&&fac[id])||'empty';
+const fname=t=>t==='unassigned'?'Unassigned':t==='empty'?'No façade':t==='bare'?'Bare pod':FACE[t]?FACE[t].name:t;
 const fcol=t=>FACE[t]?FACE[t].col:t==='bare'?'#C9C4B8':'#8FA3B8';
+const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const tip=t=>`<span class="tip" tabindex="0" role="note" aria-label="${esc(t)}" data-tip="${esc(t)}">i</span>`;
 
-function arduinoPanel(){
-  if(!ARD)return'';
-  const S=ARD.state,sum=S.summary;
-  const table=sum?`<p>Test ${sum.test}: dB above background, average of all rounds. <b>*</b> = under ${ARD.MIN_SNR} dB, too quiet to trust.</p>
-    <table><tr><td><b>Tone</b></td>${MICS.map(([,l])=>`<td><b>${l}</b></td>`).join('')}</tr>${sum.freqs.map(f=>`<tr><td>${f} Hz</td>${MICS.map(([k])=>{const v=sum.snr[f][k];return`<td>${v==null?'—':v.toFixed(1)+(v<ARD.MIN_SNR?' *':'')}</td>`}).join('')}</tr>`).join('')}</table>`:'';
-  const who=S.running&&testCtx?`Testing pod <b>${esc(testCtx.pod||'—')}</b> · ${esc(fname(testCtx.facade))}`:
-    selId?`Next test is saved to pod <b>${selId}</b> · ${esc(fname(podFacade(selId)))}. Change its façade below to test another one.`:'<b>Click a pod in the diagram first</b>: each test is saved to the selected pod and its façade.';
-  return`<h3>Live from the Arduino</h3>
-  <p id="t-ard-status" style="color:var(--mute)">${S.status}</p>
-  <p>${who}</p>
-  <div class="row"><button id="t-ard-con" aria-pressed="${S.connected}">${S.connected?'Disconnect':'Connect Arduino'}</button><button id="t-ard-run" ${S.connected&&!S.running&&selId?'':'disabled'}>Start test</button></div>
-  ${table}
-  <div class="note">Real readings from the test rig (pod_pair_test.ino): Chrome or Edge only, page opened from localhost. Close the Arduino IDE Serial Monitor first: only one program can use the board at a time.</div>`}
+/* ---------------------------------------------------------------- layout, in a 1000 × 625 frame */
+const BOX={x:330,y:110,w:540,h:400},SPK={x:150,y:310};
+const CELL=96,GAP=36,PX=BOX.x+(BOX.w-(3*CELL+2*GAP))/2,PY=BOX.y+(BOX.h-(3*CELL+2*GAP))/2;
+const podXY=id=>{const i=+id[1],j=+id[2];return[PX+i*(CELL+GAP)+CELL/2,PY+j*(CELL+GAP)+CELL/2]};
+const MICS={right:{x:150,y:190,label:'right of speaker'},left:{x:150,y:430,label:'left of speaker'}};
+const FX=k=>190+KINDS.indexOf(k)*180;   /* façade sections on step 3 */
 
-/* ------------------------------------------------------------ local database + façade graph */
-let dbTests=[],dbRows=[],dbErr=null,chartMic='cube',chartPod='all';
+/* ---------------------------------------------------------------- the steps */
+const STEPS=[
+ {t:'A sound',lead:'A small speaker plays one pure tone at a time.',
+  body:'Five tones, from low to high: 500, 1000, 2000, 3000 and 4000 Hz. Low tones make long waves, high tones short ones.',
+  tip:'The whole sweep of five tones is repeated five times (five rounds), so every result is an average.'},
+ {t:'The box',lead:'The speaker sits at one end of a closed box.',
+  body:'Inside the box is one layer of our model: nine 3D-printed pods, each a 46 mm cube, in a 3 × 3 grid.',
+  tip:'The full model has three layers of nine pods. We test one layer at a time.'},
+ {t:'Four façades',lead:'Each pod can wear one of four façade panels.',
+  body:'Zigzag, convex, spherical and concave. The pod stays the same: only the shape of its outside surface changes.',
+  tip:'Drawn here as simplified sections, with the sound arriving from the left. The panels are taped onto the pod, so they are quick to swap.'},
+ {t:'Listening',lead:'Three microphones listen.',
+  body:'One inside the pod we are testing, and one on each side of the speaker. For every tone we measure how loud it is, and how loud the box is with the speaker off.',
+  tip:'The difference is “dB above background”. Less than 6 dB above background is too quiet to trust. The mics beside the speaker check that every tone played at the same strength.'},
+ {t:'Compare',lead:'Swap the façade, play the same tones, compare.',
+  body:'Each façade gets its own line. A lower line means less of that tone reached the microphone inside the pod.',
+  tip:'Lines only appear once real tests are saved. Until then the picture is an example, not a result.'},
+ {t:'Run a test',lead:'Your turn.',body:'',tip:''}];
+let step=0;
+
+/* ---------------------------------------------------------------- pixel field */
+const PW=200,PH=125,SC=1000/PW;
+cv.width=PW;cv.height=PH;
+const ctx=cv.getContext('2d'),img=ctx.createImageData(PW,PH),buf=new Float32Array(PW*PH*3);
+const BAYER=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5].map(v=>(v+.5)/16),LV=4;
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);
+const WHITE=[1,.98,.94],WARM=[1,.86,.62];
+const vis=[1,0,0,0,0,0];   /* eased visibility of each step's picture */
+function add(i,c,a){if(a<=.004)return;buf[i]+=c[0]*a;buf[i+1]+=c[1]*a;buf[i+2]+=c[2]*a}
+
+/* waves leaving the speaker to the right; spacing and speed follow the tone */
+function waves(T,freq,amp,reach){
+  const lam=clamp(26000/freq,14,70),rate=clamp(freq/700,.8,5);
+  for(let py=0;py<PH;py++)for(let px=0;px<PW;px++){const x=px*SC+SC/2,y=py*SC+SC/2,dx=x-SPK.x-14,dy=y-SPK.y;if(dx<0)continue;
+    const d=Math.hypot(dx,dy),ang=Math.abs(Math.atan2(dy,dx));if(ang>1.25)continue;
+    const ph=d/lam-T*rate,w=Math.pow(Math.max(0,Math.cos(2*Math.PI*ph)),2),fall=Math.exp(-d/reach)*(1-ang/1.25);
+    add((py*PW+px)*3,WARM,amp*w*fall)}}
+function glow(cx,cy,r,c,a){if(a<=0)return;const x0=Math.max(0,Math.floor((cx-3*r)/SC)),x1=Math.min(PW-1,Math.ceil((cx+3*r)/SC)),y0=Math.max(0,Math.floor((cy-3*r)/SC)),y1=Math.min(PH-1,Math.ceil((cy+3*r)/SC));
+  for(let py=y0;py<=y1;py++)for(let px=x0;px<=x1;px++){const dx=px*SC+SC/2-cx,dy=py*SC+SC/2-cy;add((py*PW+px)*3,c,a*Math.exp(-(dx*dx+dy*dy)/(r*r)))}}
+function block(x0,y0,w,h,c,a,soft=10){if(a<=0)return;const X0=Math.max(0,Math.floor((x0-2*soft)/SC)),X1=Math.min(PW-1,Math.ceil((x0+w+2*soft)/SC)),Y0=Math.max(0,Math.floor((y0-2*soft)/SC)),Y1=Math.min(PH-1,Math.ceil((y0+h+2*soft)/SC));
+  for(let py=Y0;py<=Y1;py++)for(let px=X0;px<=X1;px++){const x=px*SC+SC/2,y=py*SC+SC/2,dx=Math.max(x0-x,0,x-x0-w),dy=Math.max(y0-y,0,y-y0-h),d=Math.hypot(dx,dy);
+    add((py*PW+px)*3,c,a*(d===0?.55+.45*(1-(y-y0)/h):Math.exp(-d/soft)*.5))}}
+/* simplified section of a façade, outside surface on the left; s(v) = how far the surface sticks out at height v (0..1) */
+const PROFILE={zigzag:v=>34*(1-Math.abs(((v*4)%1)*2-1)),convex:v=>46*Math.sqrt(Math.max(0,1-Math.pow(2*v-1,2))),
+  spherical:v=>{const k=(v*3)%1;return 26*Math.sqrt(Math.max(0,1-Math.pow(2*k-1,2)))},concave:v=>40*Math.pow(2*v-1,2)};
+const FTOP=170,FH=300,FBACK=60;
+function facade(k,T,a){if(a<=.01)return;const c=rgb(FACE[k].col),bx=FX(k)+FBACK/2,prof=PROFILE[k];
+  for(let py=Math.floor(FTOP/SC);py<=Math.ceil((FTOP+FH)/SC);py++){const y=py*SC+SC/2,v=(y-FTOP)/FH;if(v<0||v>1)continue;const front=bx-20-prof(v);
+    for(let px=Math.floor((front-40)/SC);px<=Math.ceil(bx/SC);px++){if(px<0||px>=PW)continue;const x=px*SC+SC/2,i=(py*PW+px)*3;
+      if(x>=front)add(i,c,a*(.35+.65*Math.exp(-(x-front)/26)));
+      else add(i,WARM,a*.35*Math.pow(Math.max(0,Math.cos(2*Math.PI*(x-T*60)/22)),2)*Math.exp(-(front-x)/30))}}}
+
+function render(T){
+  buf.fill(0);
+  const S=ARD&&ARD.state,live=S&&S.connected;
+  const freq=live?(S.playing||0):TONES[Math.floor(T/2.4)%TONES.length];
+  const near=vis[1]+vis[3]+vis[5],wA=(vis[0]+near)*(live?(S.playing?1:.12):.8);
+  if(freq&&wA>.01)waves(T,freq,Math.min(1,wA),near>.3?420:300);
+  if(vis[2]+vis[4]<.5)glow(SPK.x,SPK.y,30,WHITE,.5*(1-2*(vis[2]+vis[4])));
+  const boxA=Math.min(1,near);
+  if(boxA>.01)for(let i=0;i<3;i++)for(let j=0;j<3;j++){const id='P'+i+j+'0',[cx,cy]=podXY(id),t=fac[id],sel=vis[3]+vis[5]>.3&&id===selId;
+    block(cx-CELL/2,cy-CELL/2,CELL,CELL,t&&t!=='bare'?rgb(FACE[t].col):[.55,.6,.68],boxA*(sel?.9:.28),8)}
+  /* mic glows follow live readings when there are any, otherwise a gentle pulse */
+  const micA=vis[3]+vis[5];
+  if(micA>.01){const last=S&&S.last,lvl=(k,n)=>last&&last.mics[k]?clamp((last.mics[k].level-last.mics[k].noise)/30,.1,1):.45+.3*Math.sin(T*3+n);
+    const[cx,cy]=podXY(selId);glow(cx,cy,22,WHITE,micA*lvl('cube',0));glow(MICS.right.x,MICS.right.y,18,WHITE,micA*lvl('right',2));glow(MICS.left.x,MICS.left.y,18,WHITE,micA*lvl('left',4))}
+  KINDS.forEach(k=>facade(k,T,vis[2]));
+  if(vis[4]>.01)compareField(vis[4]);
+  /* quantise the brightness to a few levels with a 4 × 4 ordered dither: the pixel-gradient look */
+  const d=img.data;
+  for(let py=0;py<PH;py++)for(let px=0;px<PW;px++){const i=py*PW+px,b=BAYER[(py&3)*4+(px&3)];
+    const r=buf[i*3],g=buf[i*3+1],bl=buf[i*3+2],m=Math.max(r,g,bl);
+    const q=m<.05?0:Math.min(LV,Math.floor(Math.min(1,m)*LV+b))/LV,f=q?q*255/m:0;   /* dither the brightness, keep the hue */
+    d[i*4]=r*f;d[i*4+1]=g*f;d[i*4+2]=bl*f;d[i*4+3]=255}
+  ctx.putImageData(img,0,0)}
+
+/* ---------------------------------------------------------------- step 5: compare (real saved tests, or a clearly labelled example) */
+let dbRows=[],dbTests=[],dbErr=null;
 async function loadDb(){if(!DB)return;try{[dbTests,dbRows]=await Promise.all([DB.tests(),DB.readings()]);dbErr=null}catch(e){dbErr=e.message}}
-
-function chartSvg(rows){
-  /* mean dB above background per façade and tone */
-  const by={};rows.forEach(r=>{const k=r.facade||'unassigned';(by[k]=by[k]||{});(by[k][r.freq]=by[k][r.freq]||[]).push(r.level-r.noise)});
-  const kinds=Object.keys(by),freqs=[...new Set(rows.map(r=>r.freq))].sort((a,b)=>a-b);
-  if(!kinds.length)return'<p style="color:var(--mute)">No tests saved for this choice yet.</p>';
-  const mean=a=>a.reduce((x,y)=>x+y,0)/a.length,vals=kinds.flatMap(k=>freqs.filter(f=>by[k][f]).map(f=>mean(by[k][f])));
-  const W2=350,H2=220,L=38,R=12,T=12,B=34,lo=Math.min(0,Math.floor(Math.min(...vals)/10)*10),hi=Math.max(10,Math.ceil(Math.max(...vals,ARD?ARD.MIN_SNR:6)/10)*10);
+function means(){const by={};dbRows.filter(r=>r.mic==='cube').forEach(r=>{const k=r.facade||'unassigned';(by[k]=by[k]||{});(by[k][r.freq]=by[k][r.freq]||[]).push(r.level-r.noise)});
+  const out={};Object.entries(by).forEach(([k,f])=>{out[k]={};Object.entries(f).forEach(([hz,a])=>out[k][hz]=a.reduce((x,y)=>x+y,0)/a.length)});return out}
+const EXAMPLE={zigzag:[22,18,14,12,10],convex:[26,24,19,16,15],spherical:[20,15,11,9,8],concave:[28,25,22,20,18]};
+const CH={x:240,y:120,w:620,h:330};
+function compareData(){const m=means(),real=Object.keys(m).length>0,freqs=real?[...new Set(dbRows.map(r=>r.freq))].sort((a,b)=>a-b):TONES;
+  const lines=real?Object.entries(m).map(([k,v])=>({k,pts:freqs.filter(f=>v[f]!=null).map(f=>[f,v[f]])})):KINDS.map(k=>({k,pts:TONES.map((f,i)=>[f,EXAMPLE[k][i]])}));
+  const all=lines.flatMap(l=>l.pts.map(p=>p[1])),hi=Math.max(30,Math.ceil(Math.max(...all,0)/10)*10);
   const lf=Math.log(freqs[0]),hf=Math.log(freqs[freqs.length-1]);
-  const x=f=>freqs.length<2?L+(W2-L-R)/2:L+(Math.log(f)-lf)/(hf-lf)*(W2-L-R),y=v=>T+(hi-v)/(hi-lo)*(H2-T-B);
-  let g='';
-  for(let v=lo;v<=hi;v+=10)g+=`<line x1="${L}" x2="${W2-R}" y1="${y(v)}" y2="${y(v)}" stroke="#333"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end" font-size="10" fill="#8d8c92">${v}</text>`;
-  freqs.forEach(f=>g+=`<text x="${x(f)}" y="${H2-B+16}" text-anchor="middle" font-size="10" fill="#8d8c92">${f>=1000?f/1000+'k':f}</text>`);
-  const snr=ARD?ARD.MIN_SNR:6;g+=`<line x1="${L}" x2="${W2-R}" y1="${y(snr)}" y2="${y(snr)}" stroke="#8d8c92" stroke-dasharray="3 4"/><text x="${W2-R}" y="${y(snr)-4}" text-anchor="end" font-size="9.5" fill="#8d8c92">too quiet below</text>`;
-  kinds.forEach(k=>{const pts=freqs.filter(f=>by[k][f]).map(f=>[x(f),y(mean(by[k][f]))]),c=fcol(k);
-    g+=`<polyline points="${pts.map(p=>p.map(v=>v.toFixed(1)).join(',')).join(' ')}" fill="none" stroke="${c}" stroke-width="2"/>`+pts.map(p=>`<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.2" fill="${c}"/>`).join('')});
-  g+=`<text x="${(L+W2-R)/2}" y="${H2-4}" text-anchor="middle" font-size="10" fill="#8d8c92">tone (Hz)</text><text x="10" y="${(T+H2-B)/2}" font-size="10" fill="#8d8c92" transform="rotate(-90 10 ${(T+H2-B)/2})" text-anchor="middle">dB above background</text>`;
-  const nT=k=>new Set(rows.filter(r=>(r.facade||'unassigned')===k).map(r=>r.testId)).size;
-  return`<svg viewBox="0 0 ${W2} ${H2}" style="width:100%;height:auto;display:block" role="img" aria-label="Received level per tone, one line per façade">${g}</svg>
-  <div class="row" style="margin-top:6px">${kinds.map(k=>`<span style="font-size:12px"><i style="display:inline-block;width:10px;height:10px;background:${fcol(k)};margin-right:5px"></i>${esc(fname(k))} · ${nT(k)} test${nT(k)===1?'':'s'}</span>`).join('')}</div>`}
+  const X=f=>freqs.length<2?CH.x+CH.w/2:CH.x+(Math.log(f)-lf)/(hf-lf)*CH.w,Y=v=>CH.y+CH.h-clamp(v/hi,0,1)*CH.h;
+  return{real,freqs,lines,hi,X,Y}}
+let cmp=null;
+function compareField(a){const c=cmp||(cmp=compareData());
+  c.lines.forEach(l=>{const col=rgb(fcol(l.k));for(let n=0;n+1<l.pts.length;n++){const[f0,v0]=l.pts[n],[f1,v1]=l.pts[n+1];
+    for(let s=0;s<=16;s++){const t=s/16;glow(c.X(f0)+(c.X(f1)-c.X(f0))*t,c.Y(v0)+(c.Y(v1)-c.Y(v0))*t,9,col,a*(c.real?.5:.28))}}})}
 
-function dbPanel(){
-  if(!DB)return'';
-  if(dbErr)return`<h3>Saved tests</h3><p>The local database is not available in this browser (${esc(dbErr)}).</p>`;
-  const rows=dbRows.filter(r=>r.mic===chartMic&&(chartPod==='all'||r.pod===chartPod));
-  const recent=dbTests.slice(-8).reverse();
-  return`<h3>Compare façades</h3>
-  <p>Every finished test is saved in this browser. The graph averages all saved rounds: higher = more of the tone reached the mic.</p>
-  <div class="row">${MICS.map(([k,l])=>`<button data-cmic="${k}" aria-pressed="${chartMic===k}">${l}</button>`).join('')}</div>
-  <div class="row"><button data-cpod="all" aria-pressed="${chartPod==='all'}">All pods</button>${selId?`<button data-cpod="${selId}" aria-pressed="${chartPod===selId}">Pod ${selId} only</button>`:''}</div>
-  ${chartSvg(rows)}
-  <h3>Saved tests (${dbTests.length})</h3>
-  ${recent.length?`<table>${recent.map(t=>`<tr><td>#${t.id} · ${esc(t.pod||'—')} · <span style="color:${fcol(t.facade)}">${esc(fname(t.facade))}</span><br><span style="color:var(--mute)">${esc(new Date(t.time).toLocaleString())} · ${t.freqs.length} tones × ${t.rounds} rounds</span></td><td style="text-align:right"><button data-del="${t.id}" aria-label="Delete test ${t.id}">Delete</button></td></tr>`).join('')}</table>`:'<p style="color:var(--mute)">None yet.</p>'}
-  <div class="row"><button id="t-db-csv" ${dbTests.length?'':'disabled'}>Export all (CSV)</button><button id="t-db-json" ${dbTests.length?'':'disabled'}>Export all (JSON)</button></div>`}
+/* ---------------------------------------------------------------- crisp labels (SVG) */
+function drawLabels(){
+  const c=cmp=compareData();
+  const speaker=`<rect x="${SPK.x-34}" y="${SPK.y-22}" width="26" height="44" fill="none" stroke="#F2F1EC" stroke-width="2"/><polygon points="${SPK.x-8},${SPK.y-22} ${SPK.x+18},${SPK.y-44} ${SPK.x+18},${SPK.y+44} ${SPK.x-8},${SPK.y+22}" fill="none" stroke="#F2F1EC" stroke-width="2"/>`;
+  let h=`<g class="g" data-v="0,1,3,5">${speaker}<text class="k" x="${SPK.x-34}" y="${SPK.y+82}">Speaker</text><text id="tw-hz" class="m" x="${SPK.x-34}" y="${SPK.y+104}"></text></g>`;
+  h+=`<g class="g" data-v="0"><text class="m" x="${SPK.x+70}" y="${SPK.y-160}">low tone → long waves</text><text class="m" x="${SPK.x+70}" y="${SPK.y-136}">high tone → short waves</text>
+    <text class="m" x="${SPK.x+70}" y="${SPK.y+190}">${TONES.join(' · ')} Hz</text></g>`;
+  let pods='';for(let i=0;i<3;i++)for(let j=0;j<3;j++){const[cx,cy]=podXY('P'+i+j+'0');pods+=`<rect x="${cx-CELL/2}" y="${cy-CELL/2}" width="${CELL}" height="${CELL}" fill="none" stroke="#cfd8e0" stroke-opacity=".55"/>`}
+  h+=`<g class="g" data-v="1,3,5"><rect x="${BOX.x}" y="${BOX.y}" width="${BOX.w}" height="${BOX.h}" fill="none" stroke="#F2F1EC" stroke-width="2"/>${pods}
+    <text class="k" x="${BOX.x}" y="${BOX.y-18}">The box · one layer of 9 pods</text><text class="m" x="${BOX.x}" y="${BOX.y+BOX.h+30}">seen from above</text></g>`;
+  const[sx,sy]=podXY(selId),sf=podFacade(selId);
+  h+=`<g class="g" data-v="3,5"><rect x="${sx-CELL/2-6}" y="${sy-CELL/2-6}" width="${CELL+12}" height="${CELL+12}" fill="none" stroke="#fff" stroke-width="2.5"/>
+    <text class="m" x="${sx}" y="${sy+CELL/2+26}" text-anchor="middle" style="fill:#fff">mic in pod</text>
+    ${['right','left'].map(k=>`<circle cx="${MICS[k].x}" cy="${MICS[k].y}" r="6" fill="#fff"/><text class="m" x="${MICS[k].x+16}" y="${MICS[k].y+5}">mic ${MICS[k].label}</text>`).join('')}
+    <text class="m" x="${sx}" y="${sy-CELL/2-16}" text-anchor="middle" style="fill:${fcol(sf)}">${esc(fname(sf))}</text></g>`;
+  h+=`<g class="g" data-v="2">${KINDS.map(k=>`<text class="k" x="${FX(k)}" y="${FTOP-30}" text-anchor="middle" style="fill:${FACE[k].col}">${FACE[k].name}</text>`).join('')}
+    <text class="m" x="100" y="${FTOP+FH+50}">sound →</text><text class="m" x="900" y="${FTOP+FH+50}" text-anchor="end">simplified sections</text></g>`;
+  let ax='';for(let v=0;v<=c.hi;v+=10)ax+=`<line x1="${CH.x}" x2="${CH.x+CH.w}" y1="${c.Y(v)}" y2="${c.Y(v)}" stroke="#2a2a30"/><text class="m" x="${CH.x-12}" y="${c.Y(v)+5}" text-anchor="end">${v}</text>`;
+  c.freqs.forEach(f=>ax+=`<text class="m" x="${c.X(f)}" y="${CH.y+CH.h+28}" text-anchor="middle">${f>=1000?f/1000+'k':f}</text>`);
+  const lines=c.lines.map(l=>`<polyline points="${l.pts.map(p=>c.X(p[0]).toFixed(1)+','+c.Y(p[1]).toFixed(1)).join(' ')}" fill="none" stroke="${fcol(l.k)}" stroke-width="2.5"${c.real?'':' stroke-dasharray="6 6"'}/>`).join('');
+  const key=c.lines.map((l,n)=>`<rect x="${CH.x+n*155}" y="${CH.y+CH.h+56}" width="12" height="12" fill="${fcol(l.k)}"/><text x="${CH.x+n*155+20}" y="${CH.y+CH.h+67}">${esc(fname(l.k))}</text>`).join('');
+  h+=`<g class="g" data-v="4"><text class="k" x="${CH.x}" y="${CH.y-40}">${c.real?'Your saved tests':'Example only · not measured'}</text>
+    <text class="m" x="${CH.x}" y="${CH.y-16}">dB above background · mic in the pod · by tone (Hz)</text>${ax}${lines}${key}</g>`;
+  svg.innerHTML=h;applyVis();hzLabel()}
+function applyVis(){svg.querySelectorAll('.g').forEach(g=>g.style.opacity=g.dataset.v.split(',').includes(String(step))?1:0)}
+function hzLabel(){const e=$('tw-hz');if(!e)return;const S=ARD&&ARD.state;
+  e.textContent=S&&S.connected?(S.playing?S.playing+' Hz':'silent'):TONES[Math.floor((reduceMotion?0:performance.now()*.001)/2.4)%TONES.length]+' Hz · demo'}
 
-function liveSensors(S){
-  const last=S.last;
-  MICS.forEach(([k])=>{const v=$('mic-v-'+k),b=$('mic-b-'+k);if(!v||!b)return;const r=last&&last.mics[k];
-    if(!r){v.textContent='— dB';b.setAttribute('width','0');return}
-    const snr=r.level-r.noise;v.textContent=(snr>=0?'+':'')+snr.toFixed(1)+' dB';
-    b.setAttribute('width',(BARW*clamp(snr/BAR_DB,0,1)).toFixed(1));b.setAttribute('fill',snr<ARD.MIN_SNR?'#6a6970':'#F2F1EC')});
-  const now=$('mic-now');if(now)now.textContent=last?`${last.freq} Hz · round ${last.round}${S.rounds?' of '+S.rounds:''} · above background`:'dB above background';
-  const sf=$('src-f');if(sf)sf.textContent=S.playing?S.playing+' Hz playing':S.connected?(S.running?'listening…':'silent'):'';
-  const tones=[...new Set(S.rows.map(r=>r.freq))].sort((a,b)=>a-b);
-  if(tones.length){$('src-t0').textContent='Tones from the Arduino';const h=Math.ceil(tones.length/2);
-    $('src-t1').textContent=tones.slice(0,h).join(' · ')+' Hz';$('src-t2').textContent=tones.slice(h).join(' · ')+(tones.length>h?' Hz':'')}}
+/* ---------------------------------------------------------------- panel */
+function runPanel(){
+  const S=ARD?ARD.state:null,t=podFacade(selId);
+  let grid='';for(let j=0;j<3;j++)for(let i=0;i<3;i++){const id='P'+i+j+'0',f=fac[id];grid+=`<button data-pod="${id}" aria-pressed="${id===selId}" aria-label="Pod ${id}" style="${f?`border-bottom:3px solid ${fcol(f)}`:''}">${i+1}·${j+1}</button>`}
+  const ready=S&&S.connected&&!S.running;
+  return`<h3>1 · Pick the pod ${tip('The grid seen from above, speaker on the left. Put the microphone in this pod.')}</h3>
+  <div class="pick">${grid}</div>
+  <h3>2 · What it is wearing ${tip('The façade panel taped on this pod. Each test is saved under this pod and façade. The choice is remembered in this browser.')}</h3>
+  <div class="row">${[...KINDS,'bare'].map(k=>`<button data-put="${k}" aria-pressed="${t===k}"><span class="swatch" style="background:${fcol(k)}"></span>${fname(k)}</button>`).join('')}</div>
+  <h3>3 · Connect and start ${tip('Chrome or Edge only. Close the Arduino IDE Serial Monitor first: only one program can use the board at a time. You can also start with the button on the board.')}</h3>
+  ${ARD?`<p id="t-ard-status">${esc(S.status)}</p>
+  <div class="row"><button id="t-ard-con" aria-pressed="${S.connected}">${S.connected?'Disconnect':'Connect Arduino'}</button><button id="t-ard-run" ${ready&&t!=='empty'?'':'disabled'}>Start test</button></div>
+  ${t==='empty'?'<p>Pick what the pod is wearing first.</p>':''}`:'<p>The Arduino link did not load.</p>'}
+  <h3>Saved ${tip('Every finished test is saved in this browser. Step 5 compares the façades.')}</h3>
+  <p>${dbErr?'The local database is not available here.':`${dbTests.length} test${dbTests.length===1?'':'s'} saved`}</p>
+  <div class="row"><button id="t-db-csv" ${dbTests.length?'':'disabled'}>Download CSV</button></div>`}
 
-function drawMist(T){
-  const S=ARD&&ARD.state,f=S&&S.playing,demo=!S||!S.connected;
-  const freq=f||(demo?700:400),amp=f?1:demo?.45:.1;
-  const lam=clamp(24000/freq,7,60),rate=clamp(freq/400,1.2,6);
-  mist.forEach(d=>{const ph=d.r/lam-T*rate,w=Math.pow(Math.max(0,Math.cos(2*Math.PI*ph)),3),fade=1-d.r/MR*.65;
-    const r=d.r+amp*1.6*Math.sin(2*Math.PI*ph);
-    d.c.setAttribute('cx',(MX+Math.cos(d.a)*r).toFixed(1));d.c.setAttribute('cy',(MY+Math.sin(d.a)*r*.95).toFixed(1));
-    d.c.setAttribute('opacity',((.07+amp*.9*w)*fade).toFixed(2))})}
+function text(){
+  const s=STEPS[step];
+  hudL.innerHTML=`<div class="layername">How the test works</div><div style="color:var(--mute)">Step ${step+1} of ${STEPS.length} · ${s.t}</div>`;hudR.innerHTML='';
+  hudB.innerHTML='<span>← → to move through the steps</span>';
+  panel.innerHTML=`<div class="tsteps">${STEPS.map((x,i)=>`<button data-step="${i}" aria-pressed="${i===step}" aria-label="Step ${i+1}: ${x.t}">${i+1}</button>`).join('')}</div>
+  <h2>${s.t}</h2><p class="lead">${s.lead}${s.tip?tip(s.tip):''}</p>${s.body?`<p>${s.body}</p>`:''}
+  ${step===5?runPanel():''}
+  <div class="tnav"><button id="t-prev" ${step?'':'disabled'}>← Back</button><button id="t-next" ${step<STEPS.length-1?'':'disabled'}>Next →</button></div>`;
+  panel.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>go(+b.dataset.step));
+  $('t-prev').onclick=()=>go(step-1);$('t-next').onclick=()=>go(step+1);
+  if(step===5){
+    panel.querySelectorAll('[data-pod]').forEach(b=>b.onclick=()=>{selId=b.dataset.pod;drawLabels();text()});
+    panel.querySelectorAll('[data-put]').forEach(b=>b.onclick=()=>{fac[selId]=b.dataset.put;saveFac();drawLabels();text()});
+    if(ARD){$('t-ard-con').onclick=()=>ARD.state.connected?ARD.disconnect():ARD.connect();$('t-ard-run').onclick=()=>ARD.start()}
+    if(DB)$('t-db-csv').onclick=()=>DB.exportCsv()}}
+function go(i){step=clamp(i,0,STEPS.length-1);applyVis();text()}
 
-/* each test is saved under the pod (and façade) selected when it started */
+/* ---------------------------------------------------------------- live Arduino: each test is saved under the pod + façade chosen when it started */
 let testCtx=null,wasRunning=false,savedSummary=null,ardKey='';
 if(ARD)ARD.on(async S=>{
-  if(S.running&&!wasRunning)testCtx=selId?{pod:selId,facade:podFacade(selId)}:{pod:null,facade:'unassigned'};
+  if(S.running&&!wasRunning)testCtx={pod:selId,facade:podFacade(selId)};
   wasRunning=S.running;
   if(DB&&S.summary&&S.summary!==savedSummary){savedSummary=S.summary;const ctx=testCtx||{pod:null,facade:'unassigned'};
     const rows=S.rows.filter(r=>r.test===S.summary.test);
-    if(rows.length){try{await DB.add({pod:ctx.pod,facade:ctx.facade,boardTest:S.summary.test},rows)}catch(e){dbErr=e.message}await loadDb();if(!host.hidden)text()}}
-  if(host.hidden)return;liveSensors(S);
-  const key=[S.connected,S.running,S.summary&&S.summary.test].join();
-  if(key!==ardKey){ardKey=key;text()}else{const st=$('t-ard-status');if(st)st.textContent=S.status}});
-loadDb().then(()=>{if(!host.hidden)text()});
+    if(rows.length){try{await DB.add({pod:ctx.pod,facade:ctx.facade,boardTest:S.summary.test},rows)}catch(e){dbErr=e.message}await loadDb();if(!host.hidden){drawLabels();text()}}}
+  if(host.hidden)return;
+  hzLabel();
+  const key=[S.connected,S.running].join();
+  if(key!==ardKey){ardKey=key;if(step===5)text()}else{const st=$('t-ard-status');if(st)st.textContent=S.status}});
+loadDb().then(()=>{cmp=null;if(!host.hidden)drawLabels()});
 
+let lastHz=0;
 PAGES.test={view,drag:null,
-  get step(){return hl},go,
-  show(){host.hidden=false;hudL.innerHTML='<div class="layername">The logic of the test</div><div style="color:var(--mute)">Prototype · how the test works</div>';hudR.innerHTML='';hudB.innerHTML='';mark();drawPods();text();if(ARD)liveSensors(ARD.state)},
+  get step(){return step},go,
+  show(){host.hidden=false;drawLabels();text()},
   hide(){host.hidden=true},
   trackers(){return[]},
   tick(t){const T=reduceMotion?0:t*.001;
-    parts.forEach(p=>{const x=214+((T*p.s+p.o*520)%516);p.c.setAttribute('cx',x.toFixed(1));p.c.setAttribute('cy',(p.y+Math.sin(T*2.2+p.o*30)*5).toFixed(1));p.c.setAttribute('opacity',(x<BX?.45:x>BX+BW-8?.6:.95).toFixed(2))});
-    drawMist(T);
-    halos.forEach((h,i)=>{const k=(T*.8+i*.13)%1;h.setAttribute('r',(7+k*9).toFixed(1));h.setAttribute('stroke-opacity',((1-k)*.55).toFixed(2))})}};
+    for(let i=0;i<vis.length;i++)vis[i]+=((i===step?1:0)-vis[i])*.08;
+    render(T);
+    if(t-lastHz>400){lastHz=t;hzLabel()}}};
 resize();
 })();
