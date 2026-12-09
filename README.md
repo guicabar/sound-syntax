@@ -11,7 +11,6 @@ Everything runs in the browser. There is no build step and no backend: plain HTM
 | Section | Page | What it does |
 |---|---|---|
 | Prototype | Live grid | The nine receivers of the 3 × 3 test grid, live from the Arduino (or a clearly marked simulation), with history and CSV export |
-| Prototype | Simulation | Build with pods, fill a vertical wall of 9, twist layers like a Rubik's cube (drag, undo, solve) |
 
 Interface sounds (twist, fill, page changes) are synthesised in the browser and can be switched off with the **Sound** button in the header.
 
@@ -30,8 +29,6 @@ Then open http://127.0.0.1:8765/sound-sponge-lab-v03.html
 ```
 sound-sponge-lab-v03.html   main page: layout, styling, navigation (SECTIONS and ORDER)
 cover.js                    cover page
-prototype-page.js           prototype simulation, twist engine
-prototype-geometry.js       pod geometry
 arduino-link.js             Web Serial link to pod_pair_test.ino ("How the test works")
 test-db.js                  local IndexedDB of finished tests
 grid-serial.js              Web Serial link to grid_monitor.ino (JSON lines) + simulator

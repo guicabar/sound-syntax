@@ -544,8 +544,8 @@ function drawFrame(page){
   frameSvg.setAttribute('viewBox','0 0 '+w+' '+h);frameSvg.innerHTML=s}
 const PAGES={};
 /* two sections, each with its own pages */
-const SECTIONS={prototype:{label:'Prototype',pages:[['test','How the test works'],['live','Live grid'],['proto','Simulation'],['results','Results']]}};
-const ORDER=['test','live','proto','results'];
+const SECTIONS={prototype:{label:'Prototype',pages:[['test','How the test works'],['live','Live grid']]}};
+const ORDER=['test','live'];
 const sectionOf=name=>Object.keys(SECTIONS).find(k=>SECTIONS[k].pages.some(p=>p[0]===name));
 const lastIn={prototype:'test'};
 let current=null;
@@ -559,7 +559,6 @@ function show(name){if(window.SFX&&current)SFX.page();if(name==='cover'&&window.
   if(window.cover&&window.cover.isOpen)window.cover.close();
   if(!PAGES[name]||!sectionOf(name))name='test';
   if(current&&current.hide)current.hide();current=PAGES[name];lastIn[sectionOf(name)]=name;
-  document.body.classList.toggle('proto',name==='proto'||name==='results');
   for(const p of Object.values(PAGES))p.view.controls.enabled=false;
   current.view.controls.enabled=true;hudL.innerHTML=hudR.innerHTML=hudB.innerHTML='';panel.scrollTop=0;
   drawNav(name);current.show();resize()}
@@ -586,8 +585,6 @@ window.lab={route,PAGES};
 </script>
 <script src="sfx.js"></script>
 <script src="fullscreen.js"></script>
-<script src="prototype-geometry.js"></script>
-<script src="prototype-page.js"></script>
 <script src="arduino-link.js"></script>
 <script src="test-db.js"></script>
 <script src="test-page.js"></script>

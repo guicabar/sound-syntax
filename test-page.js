@@ -2,8 +2,7 @@
 /* Prototype > How the test works: a flat diagram of the logic of the experiment.
    sound source -> the box with the pods -> a sensor in every pod -> what we compare. */
 (()=>{
-const K=window.PROTOKIT;
-const FACE=K?K.FAC:{zigzag:{name:'Zigzag',col:'#FF4F8B'},convex:{name:'Convex',col:'#9A72FF'},spherical:{name:'Spherical',col:'#35D8D0'},concave:{name:'Concave',col:'#FFD45E'}};
+const FACE={zigzag:{name:'Zigzag',col:'#FF4F8B'},convex:{name:'Convex',col:'#9A72FF'},spherical:{name:'Spherical',col:'#35D8D0'},concave:{name:'Concave',col:'#FFD45E'}};
 const view=makeView([4.9,3.7,5.8],[0,0,0]); /* no 3D on this page: the diagram sits over an empty stage */
 const NS='http://www.w3.org/2000/svg';
 
@@ -18,17 +17,21 @@ style.textContent=`#logic{position:absolute;left:0;top:0;bottom:0;right:var(--pa
 document.head.appendChild(style);
 const host=document.createElement('div');host.id='logic';host.hidden=true;stage.appendChild(host);
 
-/* the layer of pods shown from above: the real facades of the bottom layer of our model */
-const layer=[0,1,2].map(i=>[0,1,2].map(j=>{const p=K&&K.P.pods.find(q=>q.ijk[0]===i&&q.ijk[1]===j&&q.ijk[2]===0);return p?p.facade:'zigzag'}));
 const W=1000,H=650,BX=250,BY=104,BW=480,BH=320,CELL=70,GAP=34,X0=BX+(BW-(3*CELL+2*GAP))/2,Y0=BY+(BH-(3*CELL+2*GAP))/2;
 const num=(n,x,y)=>`<circle cx="${x}" cy="${y}" r="11" fill="#F2F1EC"/><text class="n" x="${x}" y="${y+4}">${n}</text>`;
 const pods='<g id="podsg" style="pointer-events:auto"></g>';
-const api=()=>PAGES.proto&&PAGES.proto.api;
+/* what is in each pod of the layer (a façade type, 'bare', or nothing), remembered in this browser */
+const FKEY='sound-syntax-test-facades',KINDS=['zigzag','convex','spherical','concave'];
+let fac={};try{fac=JSON.parse(localStorage.getItem(FKEY)||'{}')||{}}catch(e){fac={}}
+const saveFac=()=>{try{localStorage.setItem(FKEY,JSON.stringify(fac))}catch(e){}};
+const typeOf=id=>fac[id]||null;
+const setFacade=(id,t)=>{if(t)fac[id]=t;else delete fac[id];saveFac()};
+const allIds=()=>[0,1,2].flatMap(i=>[0,1,2].map(j=>'P'+i+j+'0'));
 const tcol=t=>t==='bare'?'#C9C4B8':FACE[t].col;
 const tname=t=>t==='bare'?'Bare pod':t?FACE[t].name:'Empty';
 let selId=null,halos=[];
-function drawPods(){const a=api(),g=host.querySelector('#podsg');let h='';
-  for(let i=0;i<3;i++)for(let j=0;j<3;j++){const id='P'+i+j+'0',type=a?a.typeOf(i*9+j*3):null,x=X0+i*(CELL+GAP),y=Y0+j*(CELL+GAP),cx=x+CELL/2,cy=y+CELL/2,on=selId===id;
+function drawPods(){const g=host.querySelector('#podsg');let h='';
+  for(let i=0;i<3;i++)for(let j=0;j<3;j++){const id='P'+i+j+'0',type=typeOf(id),x=X0+i*(CELL+GAP),y=Y0+j*(CELL+GAP),cx=x+CELL/2,cy=y+CELL/2,on=selId===id;
     const c=type?tcol(type):'#8FA3B8';
     h+=`<g class="pp" data-id="${id}" tabindex="0" role="button" aria-label="Pod ${id}: ${tname(type)}" style="cursor:pointer"><rect x="${x-6}" y="${y-6}" width="${CELL+12}" height="${CELL+12}" fill="transparent"/>`+
     (type?`<rect x="${x}" y="${y}" width="${CELL}" height="${CELL}" fill="${c}" fill-opacity=".13" stroke="${c}" stroke-width="1.6"/><rect x="${x+16}" y="${y+16}" width="${CELL-32}" height="${CELL-32}" fill="none" stroke="${c}" stroke-opacity=".5"/><circle class="halo" cx="${cx}" cy="${cy}" r="10" fill="none" stroke="#fff" stroke-opacity=".4"/><circle cx="${cx}" cy="${cy}" r="4.5" fill="#FFF4B8"/>`
@@ -88,29 +91,27 @@ function text(){
   ${arduinoPanel()}
   ${dbPanel()}
   <h3>Choose the pods</h3>
-  <p>${selId?`Pod <b>${selId}</b> is selected. Pick what goes in it:`:'Click a pod in the diagram, then pick what goes in it. The choice is shared with the simulation.'}</p>
+  <p>${selId?`Pod <b>${selId}</b> is selected. Pick what goes in it:`:'Click a pod in the diagram, then pick what goes in it.'}</p>
   <div class="row">${selId?['zigzag','convex','spherical','concave','bare',''].map(t=>`<button data-put="${t}" style="${t?`border-color:${tcol(t)}`:''}">${tname(t||null)}</button>`).join(''):''}</div>
-  <div class="row"><button id="t-shuf">Shuffle all 27</button><button id="t-clr">Clear</button></div>
+  <div class="row"><button id="t-shuf">Shuffle all 9</button><button id="t-clr">Clear</button></div>
   <p>Our Rhino model also gives the centre pod, P111, a buzzer. Which sound source the real test uses is still to be confirmed, so the source here is only a symbol.</p>
-  <div class="row"><button id="t-sim">Fill the grid in the simulation →</button><button id="t-res">Open the results →</button></div>
-  <div class="note">Pods and façade colours: our Rhino model, bottom layer of 22_Matrix_In_Box. The dots at the speaker follow the tone the Arduino is playing when it is connected; the rest of the dots are an illustration, not an acoustic simulation. Visual direction inspired by DAO’s Pandora (be-of-dao.com).</div>`;
+  <div class="note">Façade colours match our Rhino model. The dots at the speaker follow the tone the Arduino is playing when it is connected; the rest of the dots are an illustration, not an acoustic simulation. Visual direction inspired by DAO’s Pandora (be-of-dao.com).</div>`;
   panel.querySelectorAll('[data-hl]').forEach(r=>{const f=()=>{hl=hl===+r.dataset.hl?-1:+r.dataset.hl;mark();text()};r.onclick=f;r.onkeydown=e=>{if(e.key==='Enter')f()}});
-  panel.querySelectorAll('[data-put]').forEach(b=>b.onclick=()=>{const a=api();if(a)a.setFacade([selId],b.dataset.put||null);drawPods();text()});
-  $('t-shuf').onclick=()=>{const a=api();if(a&&a.shuffle)a.shuffle();drawPods();text()};
-  $('t-clr').onclick=()=>{const a=api();if(a)a.setFacade(a.pods().map(p=>p.id),null);selId=null;drawPods();text()};
+  panel.querySelectorAll('[data-put]').forEach(b=>b.onclick=()=>{setFacade(selId,b.dataset.put||null);drawPods();text()});
+  $('t-shuf').onclick=()=>{allIds().forEach(id=>setFacade(id,KINDS[Math.floor(Math.random()*KINDS.length)]));drawPods();text()};
+  $('t-clr').onclick=()=>{allIds().forEach(id=>setFacade(id,null));selId=null;drawPods();text()};
   $('t-all').onclick=()=>{hl=-1;mark();text()};
   if(ARD){$('t-ard-con').onclick=()=>ARD.state.connected?ARD.disconnect():ARD.connect();$('t-ard-run').onclick=()=>ARD.start()}
   if(DB){panel.querySelectorAll('[data-cmic]').forEach(b=>b.onclick=()=>{chartMic=b.dataset.cmic;text()});
     panel.querySelectorAll('[data-cpod]').forEach(b=>b.onclick=()=>{chartPod=b.dataset.cpod;text()});
     panel.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{await DB.remove(+b.dataset.del);await loadDb();text()});
-    $('t-db-csv').onclick=()=>DB.exportCsv();$('t-db-json').onclick=()=>DB.exportJson()}$('t-sim').onclick=()=>route('proto');$('t-res').onclick=()=>route('results')}
+    $('t-db-csv').onclick=()=>DB.exportCsv();$('t-db-json').onclick=()=>DB.exportJson()}}
 function go(i){hl=clamp(i,-1,3);mark();text()}
 
 /* ------------------------------------------------------------ live Arduino */
 const DB=window.TESTDB;
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const podIndex=id=>{const i=+id[1],j=+id[2];return i*9+j*3};   /* bottom-layer pod id P ij 0 -> simulation index */
-const podFacade=id=>{const a=api(),t=a&&id?a.typeOf(podIndex(id)):null;return t||'empty'};
+const podFacade=id=>(id&&typeOf(id))||'empty';
 const fname=t=>t==='unassigned'?'Unassigned':t==='empty'?'Empty':tname(t);
 const fcol=t=>FACE[t]?FACE[t].col:t==='bare'?'#C9C4B8':'#8FA3B8';
 

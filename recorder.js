@@ -122,7 +122,7 @@ function begin(){
   if(R.mode==='loop')loop()}
 async function loop(){ /* one full turn of the camera, drawn frame by frame, so it loops smoothly */
   window.recorderBusy=true;const view=currentPage().view,cam=view.camera,target=view.controls.target,start=cam.position.clone(),n=Math.round((R.seconds||6)*R.fps),up=new THREE.Vector3(0,1,0),t0=performance.now();
-  const spin=window.PAGES&&PAGES.proto&&PAGES.proto.api.st.spin;if(spin)PAGES.proto.api.st.spin=false;
+  const spin=window.PAGES&&PAGES.proto&&PAGES.proto.api&&PAGES.proto.api.st.spin;if(spin)PAGES.proto.api.st.spin=false;
   for(let i=0;i<n&&R.on;i++){cam.position.copy(start).sub(target).applyAxisAngle(up,i/n*Math.PI*2).add(target);renderOnce(t0+i*1000/R.fps);addFrame(1000/R.fps);badge.textContent='■ Stop · '+Math.round((i+1)/n*100)+'%';await new Promise(r=>setTimeout(r,0))}
   cam.position.copy(start);if(spin)PAGES.proto.api.st.spin=true;window.recorderBusy=false;if(R.on)finish()}
 async function finish(){
