@@ -172,7 +172,7 @@ function text(){
   <h3>Source</h3>
   <p>${badge()}</p>
   <p id="g-status" style="color:var(--mute)">${esc(S.status)}</p>
-  <div class="row"><button id="g-con" aria-pressed="${live}">${live?'Disconnect':'Connect Arduino'}</button><button id="g-sim" aria-pressed="${sim}" ${live?'disabled':''}>${sim?'Stop simulation':'Simulate'}</button></div>
+  <div class="row"><button id="g-con" aria-pressed="${live}">${live?'Disconnect':'Connect Arduino'}</button>${live?`<button id="g-add" title="Two Unos (grid_direct.ino): connect the second one here">Add ${S.boards>1?'another':'second'} board</button>`:''}<button id="g-sim" aria-pressed="${sim}" ${live?'disabled':''}>${sim?'Stop simulation':'Simulate'}</button></div>
   <p id="g-stats" style="font-size:12px;color:var(--mute)">${stats()}</p>
   ${gainRunning()?gainPanel():calPanel()+gainIntro()}
   ${busy()?'':`<h3>Processing</h3>`}
@@ -187,6 +187,7 @@ function text(){
   <div class="row"><button id="g-csv" ${D.history.length?'':'disabled'}>Export CSV</button><button id="g-clr" ${D.history.length?'':'disabled'}>Clear history</button></div>`}
   <div class="note">Firmware: Acoustic_Tests/grid_monitor/grid_monitor.ino (Arduino Uno, CD74HC4067, GY-MAX4466 mics, 115200 baud). Values are relative ADC counts, read in turn, not calibrated dB. Calibrate once to tell the page which mic sits in which cube; it is saved in this browser. Chrome or Edge only; close the Arduino IDE Serial Monitor first. Simulated data is drawn with dashed lines and an orange badge.</div>`;
   $('g-con').onclick=()=>live?SER.disconnect():SER.connect();
+  if($('g-add'))$('g-add').onclick=()=>SER.connect();
   $('g-sim').onclick=()=>sim?SER.disconnect():SER.startSim();
   bindCal();bindGain();if(busy())return;
   $('g-smooth').oninput=e=>{DATA.setSmoothing(e.target.value);$('g-smooth-o').textContent=(+e.target.value).toFixed(2)};
@@ -196,7 +197,7 @@ function text(){
 
 /* rebuild the panel only when its buttons change; numbers are updated in place */
 let key='';
-const panelKey=()=>[CAL?[CAL.state.phase,CAL.state.pos,CAL.state.msg,Math.round(CAL.state.progress*20),CAL.gain.phase,CAL.gain.ch,CAL.gain.refs.join('/'),CAL.gain.measuring,CAL.gain.msg,Math.round(CAL.gain.progress*20)].join():'',D.gains&&D.gains.time,D.layout&&D.layout.time,S.source,S.status,!!D.calib,D.sensors.some(s=>s.baseline),D.history.length>0,D.source].join('|');
+const panelKey=()=>[CAL?[CAL.state.phase,CAL.state.pos,CAL.state.msg,Math.round(CAL.state.progress*20),CAL.gain.phase,CAL.gain.ch,CAL.gain.refs.join('/'),CAL.gain.measuring,CAL.gain.msg,Math.round(CAL.gain.progress*20)].join():'',D.gains&&D.gains.time,D.layout&&D.layout.time,S.source,S.status,S.boards,!!D.calib,D.sensors.some(s=>s.baseline),D.history.length>0,D.source].join('|');
 function refresh(){if(host.hidden)return;
   const k=panelKey();if(k!==key){key=k;text()}
   else{const r=$('g-rows');if(r)r.innerHTML=readRows();const st=$('g-stats');if(st)st.textContent=stats()}
