@@ -1,8 +1,8 @@
 "use strict";
 /* City sounds for the speaker (a Bluetooth speaker such as the JBL Clip 5: whatever the computer's sound output is).
-   Birds (site recording) and Train are real recordings from the site. People talking is a public-domain recording
-   (Restaurant ambience, by stephan, pdsounds.org, via Wikimedia Commons). The others are generated stand-ins, synthesised
-   here with Web Audio and labelled that way, until real recordings replace them. Your own files can be added; they are kept
+   Birds (site recording) and Train are real recordings from the site. The 'online' ones are free-licence recordings from
+   Wikimedia Commons, credited in AUDIO-CREDITS.md and in each sound's tooltip. The rest are generated stand-ins,
+   synthesised here with Web Audio and labelled that way, until real recordings replace them. Your own files can be added; they are kept
    in this browser (IndexedDB 'sound-syntax-sounds').
    window.CITYSOUNDS: list(), play(id,{loop}), stop(id) (no id = all), isPlaying(id), playing (ids), volume, setVolume(v),
    add(file), remove(id), on(fn). Several sounds can play at once. */
@@ -14,9 +14,11 @@ const BUILTIN=[
   {id:'talking',name:'People talking',kind:'online',src:'audio-talking.ogg',credit:'Restaurant ambience, by stephan (pdsounds.org), public domain, via Wikimedia Commons'},
   {id:'machinery',name:'Industrial machinery',kind:'generated'},
   {id:'datacenter',name:'Data center',kind:'generated'},
-  {id:'leaves',name:'Leaves rustling',kind:'generated'},
-  {id:'water',name:'Water · calm shore',kind:'generated'},
-  {id:'lake',name:'Water · calm lake',kind:'generated'}];
+  {id:'leaves',name:'Leaves rustling',kind:'online',src:'audio-leaves.ogg',credit:'Rustling leaves, by Gravity Sound, CC BY 4.0, via Wikimedia Commons (converted to Ogg)'},
+  {id:'water',name:'Water · calm shore',kind:'online',src:'audio-shore.ogg',credit:'Oceanwavescrushing, by Luftrum, CC BY 3.0, via Wikimedia Commons'},
+  {id:'lake',name:'Water · calm lake',kind:'online',src:'audio-lake.ogg',credit:'Waves (Lake Ontario), by Dsw4, public domain, via Wikimedia Commons (re-encoded)'},
+  {id:'kids',name:'Kids playing in a park',kind:'online',src:'audio-kids.ogg',credit:'Ambient sound children playing in a park, by Panjamo, CC BY-SA 4.0, via Wikimedia Commons'},
+  {id:'traffic',name:'City traffic',kind:'online',src:'audio-traffic.ogg',credit:'Ambient sound street traffic Berlin, by Panjamo, CC BY-SA 4.0, via Wikimedia Commons'}];
 let custom=[];             /* {id, name, kind:'custom', blob} */
 const listeners=new Set();
 const emit=()=>listeners.forEach(f=>{try{f()}catch(e){console.error(e)}});
@@ -53,31 +55,9 @@ const GEN={
     return t},
   datacenter(out){   /* fans (broad noise), an electrical hum and a faint high whine */
     chain(noiseSrc(),filt('lowpass',1400),gain(.5),out);chain(noiseSrc(),filt('bandpass',260,1),gain(.35),out);
-    chain(osc('sine',120),gain(.06),out);chain(osc('sine',7400),gain(.012),out);return[]},
-  leaves(out){const t=[];   /* high hiss in gusts, with small crackles */
-    const g=gain(.1);chain(noiseSrc(),filt('highpass',2600),g,out);
-    t.push(setInterval(()=>g.gain.setTargetAtTime(rand(.04,.45),ctx.currentTime,.35),700));
-    t.push(setInterval(()=>{if(Math.random()<.5)return;const now=ctx.currentTime,c=gain(0);chain(noiseSrc(),filt('bandpass',rand(3000,6000),3),c,out);
-      c.gain.setValueAtTime(rand(.2,.6),now);c.gain.exponentialRampToValueAtTime(.001,now+.04);setTimeout(()=>c.disconnect(),150)},60));
-    return t},
-  lake(out){const t=[];   /* a still lake: a very low murmur and small, soft laps against the edge */
-    const bed=gain(.05);chain(noiseSrc(),filt('lowpass',300),bed,out);
-    t.push(setInterval(()=>bed.gain.setTargetAtTime(rand(.03,.07),ctx.currentTime,1.2),2500));
-    const lap=at=>{const g=gain(0);chain(noiseSrc(),filt('bandpass',rand(450,850),1.2),g,out);
-      g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(rand(.04,.1),at+.04);g.gain.exponentialRampToValueAtTime(.001,at+rand(.3,.6));setTimeout(()=>g.disconnect(),1200)};
-    const next=()=>{const now=ctx.currentTime;lap(now);if(Math.random()<.25)lap(now+rand(.15,.3));t.push(setTimeout(next,rand(400,1300)))};
-    next();return t},
-  water(out){const t=[];   /* a calm lake or sea shore: slow swells that wash up with a soft hiss, and quiet lapping between them */
-    const swell=gain(.06),wash=gain(0);
-    chain(noiseSrc(),filt('lowpass',420),swell,out);chain(noiseSrc(),filt('bandpass',1700,.6),wash,out);
-    const wave=()=>{const now=ctx.currentTime,up=rand(2.2,3.2),down=rand(3,4.5),peak=rand(.32,.5);
-      swell.gain.cancelScheduledValues(now);swell.gain.setValueAtTime(swell.gain.value,now);swell.gain.linearRampToValueAtTime(peak,now+up);swell.gain.linearRampToValueAtTime(.06,now+up+down);
-      wash.gain.cancelScheduledValues(now);wash.gain.setValueAtTime(0,now);wash.gain.setValueAtTime(0,now+up*.7);wash.gain.linearRampToValueAtTime(peak*.35,now+up+.4);wash.gain.linearRampToValueAtTime(0,now+up+down*.8);
-      t.push(setTimeout(wave,(up+down+rand(-.5,1.5))*1000))};
-    wave();
-    t.push(setInterval(()=>{if(Math.random()<.5)return;const now=ctx.currentTime,g=gain(0);chain(noiseSrc(),filt('lowpass',rand(500,900)),g,out);
-      g.gain.setValueAtTime(0,now);g.gain.linearRampToValueAtTime(rand(.05,.12),now+.05);g.gain.exponentialRampToValueAtTime(.001,now+rand(.25,.45));setTimeout(()=>g.disconnect(),700)},900));
-    return t}};
+    chain(osc('sine',120),gain(.06),out);chain(osc('sine',7400),gain(.012),out);return[]}
+
+};
 
 function list(){return[...BUILTIN,...custom].map(({id,name,kind,credit})=>({id,name,kind,credit}))}
 const find=id=>BUILTIN.find(s=>s.id===id)||custom.find(s=>s.id===id);
