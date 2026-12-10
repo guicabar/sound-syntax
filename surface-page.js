@@ -151,6 +151,8 @@ const VERT=`attribute vec3 pa;attribute vec3 pb;attribute vec3 ca;attribute vec3
 uniform float uMix;uniform float uT;uniform float uLam;uniform float uRate;uniform float uPx;uniform float uMove;uniform float uHw;uniform float uRef;uniform vec2 uSpk;uniform vec2 uMouse;
 varying vec3 vC;varying float vA;
 float ease(float x){return x*x*(3.0-2.0*x);}
+/* sound goes out in slow pulses: a ring at radius r left the speaker r/speed seconds ago; only rings sent during a short burst every few seconds are lit */
+float pulse(float r){float te=uT-r/(uLam*uRate);float k=fract(te/3.2)*3.2;return exp(-k*k/0.35);}
 void main(){
  float e=ease(clamp(uMix,0.0,1.0));
  vec3 p=mix(pa,pb,e);vec3 f=mix(fa,fb,e);vec3 c=mix(ca,cb,e);
@@ -158,13 +160,14 @@ void main(){
  p.xy+=sw2*vec2(sin(rs.x*40.0+uT*0.7),cos(rs.y*40.0+uT*0.6))*36.0*rs.y;
  p.xy+=uMove*1.8*vec2(sin(uT*1.3+rs.x*40.0),cos(uT*1.1+rs.y*35.0));
  float a=1.0;
- if(f.x>0.01){vec2 d=p.xy-uSpk;float r=length(d);float ph=r/uLam-uT*uRate;float w=pow(max(0.0,cos(6.2832*ph)),3.0);
-   p.xy+=d/(r+0.001)*w*3.5*uMove;a=mix(a,(0.05+0.95*w)*exp(-r/900.0),f.x);}
+ if(f.x>0.01){vec2 d=p.xy-uSpk;float r=length(d);float ph=r/uLam-uT*uRate;float w=pow(max(0.0,cos(6.2832*ph)),3.0)*pulse(r);
+   p.xy+=d/(r+0.001)*w*3.5*uMove;a=mix(a,(0.04+0.7*w)*exp(-r/900.0),f.x);}
  if(f.z>0.01){vec2 d=p.xy-uSpk;float r=length(d);float ph=uT*uRate;
-   float w0=pow(max(0.0,cos(6.2832*(r/uLam-ph))),3.0);
-   float w1=pow(max(0.0,cos(6.2832*(length(p.xy-uSpk-vec2(0.0,2.0*uHw))/uLam-ph))),3.0);
-   float w2=pow(max(0.0,cos(6.2832*(length(p.xy-uSpk+vec2(0.0,2.0*uHw))/uLam-ph))),3.0);
-   p.xy+=d/(r+0.001)*w0*3.5*uMove*f.z;a=mix(a,(0.03+0.5*max(w0,uRef*max(w1,w2)))*exp(-r/1100.0),f.z);}
+   float r1=length(p.xy-uSpk-vec2(0.0,2.0*uHw)),r2=length(p.xy-uSpk+vec2(0.0,2.0*uHw));
+   float w0=pow(max(0.0,cos(6.2832*(r/uLam-ph))),3.0)*pulse(r);
+   float w1=pow(max(0.0,cos(6.2832*(r1/uLam-ph))),3.0)*pulse(r1);
+   float w2=pow(max(0.0,cos(6.2832*(r2/uLam-ph))),3.0)*pulse(r2);
+   p.xy+=d/(r+0.001)*w0*3.5*uMove*f.z;a=mix(a,(0.025+0.38*max(w0,uRef*max(w1,w2)))*exp(-r/1100.0),f.z);}
  if(f.y>0.01)a+=f.y*(0.35+0.45*sin(uT*3.0+rs.x*6.2832));
  if(rs.x>0.93&&f.x<0.5&&f.y<0.5&&f.z<0.5){float l=fract(uT*uMove*(0.04+0.07*rs.y)+rs.y*7.0);p.x+=l*l*80.0;p.y+=sin(l*6.0+rs.y*20.0)*8.0*l;a*=(1.0-l)*smoothstep(0.0,0.08,l);}
  vec2 dm=p.xy-uMouse;float m=exp(-dot(dm,dm)/4900.0);p.xy+=dm/(length(dm)+0.001)*m*36.0*(0.5+rs.y);a*=1.0-0.3*m;
@@ -255,7 +258,7 @@ new ResizeObserver(fit).observe(frEl);
 addEventListener('pointermove',e=>{if(host.hidden)return;const r=frEl.getBoundingClientRect();mouse.tx=(e.clientX-r.left-VIEW.ox)/VIEW.k;mouse.ty=(e.clientY-r.top-VIEW.oy)/VIEW.k});
 
 /* the tone: cycles in the story (like How the test works), chosen on the live page */
-const tone=()=>mode==='surflive'?freq:FREQS[Math.floor((reduceMotion?0:performance.now()*.001)/(step===0||step===2||step===3?2.4:5.4))%FREQS.length];
+const tone=()=>mode==='surflive'?freq:FREQS[Math.floor((reduceMotion?0:performance.now()*.001)/6.4)%FREQS.length];
 const usesSim=()=>mode==='surflive'||step===1||step>=4;
 
 /* ---------------------------------------------------------------- crisp labels (SVG) */
@@ -417,7 +420,7 @@ function page(m){return{view,drag:null,
     const f=tone(),corr=usesSim();
     /* rings from the speaker, or from far off to the left for the façade and material rows */
     const sp=mode==='surface'&&(step===2||step===3)?[-500,300]:[SPK.x+14,SPK.y];
-    lam+=(clamp(26000/f,16,80)-lam)*.05;rate+=(clamp(f/700,.8,5)-rate)*.05;u.uLam.value=lam;u.uRate.value=rate;
+    lam+=(clamp(26000/f,16,80)-lam)*.05;rate+=(clamp(f/700,.8,5)*.3-rate)*.05;u.uLam.value=lam;u.uRate.value=rate;
     u.uSpk.value.x+=(sp[0]-u.uSpk.value.x)*.06;u.uSpk.value.y+=(-sp[1]-u.uSpk.value.y)*.06;
     /* reflections off the façade line: its average position across the corridor */
     if(corr){const su=drawnSetup();let m=0;for(let x=0;x<=FAR;x+=5)m+=surf(su,x);u.uHw.value+=(m/(FAR/5+1)*MMU-u.uHw.value)*.08}
