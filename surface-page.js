@@ -1,27 +1,29 @@
 "use strict";
-/* Phase 1 > Surface test: a corridor with the speaker at one end, a receiver in the middle (A2, 20.5 cm) and one at the
-   far end (A0, 41.5 cm), lined on both sides by the façade being tested. Two pages share one drawing:
-     surface   the method (static drawing)
-     surflive  the live test: connect Arduino 2 (surface_test.ino), choose the setup, run, save, and see the sound
-               travel down the corridor from the saved readings.
-   Serial: arduino-link.js. Tests are kept in this browser (IndexedDB 'sound-syntax-surface'); export them as CSV. */
+/* Phase 1 > Surface test: a corridor between two pods, the speaker at one end, a receiver in the middle (A2, 20.5 cm)
+   and one at the far end (A0, 41.5 cm), the tested façade lining both sides. Built like Phase 2 > How the test works:
+   full-screen soft particles that flow from one drawing to the next, a caption card, crisp SVG labels on top.
+     surface   the method told in six steps
+     surflive  the live test: connect Arduino 2 (surface_test.ino), choose the setup, run, save; results in a window.
+   In the corridor the rings of light come from a 2D wave simulation at the real speed of sound and wavelength, so
+   they bounce off the façade shapes. Serial: arduino-link.js. Tests are kept in this browser (IndexedDB). */
 (()=>{
 const AR=window.ARDUINO;
 if(!AR){console.error('surface-page: arduino-link.js did not load');return}
-const view=makeView([4.9,3.7,5.8],[0,0,0]);   /* no 3D on these pages */
+const view=makeView([4.9,3.7,5.8],[0,0,0]);   /* no 3D in the main scene on these pages */
 const S=AR.state,MIN_SNR=AR.MIN_SNR;
 const MID=205,FAR=415;                          /* receiver positions along the corridor, mm from the speaker */
 const FREQS=[500,1000,2000,3000,4000];
-const GEOMS=[['bare','Bare'],['straight','Straight'],['zigzag','Zigzag'],['concave','Concave'],['convex','Convex'],['wave','Wave']];
+const GEOMS=[['bare','Bare','#C9C4B8'],['straight','Straight','#F2F1EC'],['zigzag','Zigzag','#FF4F8B'],['concave','Concave','#FFD45E'],['convex','Convex','#9A72FF'],['wave','Wave','#35D8D0']];
 const MATS=[['plastic','Plastic'],['foam','Foam'],['fabric','Fabric']];
 const GAPS=[[120,'120'],[90,'90'],[60,'60'],[30,'30'],[0,'Touching']];
 const ANGLES=[0,45,90];
 const COL={mid:'#35D8D0',far:'#FF4F8B'};
-const MIC_TXT={mid:'Middle · A2 · 20.5 cm',far:'Far · A0 · 41.5 cm'},MIC_SHORT={mid:'A2 · 20.5',far:'A0 · 41.5'};
-const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const name=(list,k)=>(list.find(x=>x[0]===k)||[k,k])[1];
+const gcol=k=>(GEOMS.find(g=>g[0]===k)||GEOMS[0])[2];
 const gapTxt=g=>g===0?'touching':g+' mm';
 const setupTxt=s=>s.geometry==='bare'?`Bare · ${gapTxt(s.gap)}`:`${name(GEOMS,s.geometry)} · ${name(MATS,s.material)} · ${gapTxt(s.gap)} · ${s.orientation}°`;
+const tip=t=>`<span class="tip" tabindex="0" aria-label="${esc(t)}" data-tip="${esc(t)}">i</span>`;
 
 /* ---------------------------------------------------------------- storage */
 const DBNAME='sound-syntax-surface';let dbp=null;
@@ -36,69 +38,110 @@ async function dbAdd(t){return rq((await db()).transaction('tests','readwrite').
 async function dbDel(id){return rq((await db()).transaction('tests','readwrite').objectStore('tests').delete(id))}
 
 let tests=[];              /* saved tests, newest last: {id, time, board, setup, rows:[{freq, round, mic, level, noise}]} */
-let selId=null;            /* test shown in the drawing; 'live' = the one running now */
-let freq=1000,measure='level',locked=null,wasRunning=false,msg='';
+let selId='next';          /* what the live drawing shows: 'next' = the setup chosen below, 'live' = the test running now, or a saved id */
+let freq=4000,measure='level',locked=null,wasRunning=false,msg='';
 let setup={geometry:'bare',material:'plastic',gap:120,orientation:0};
 try{const s=JSON.parse(localStorage.getItem('surface-setup')||'null');if(s)setup=Object.assign(setup,s)}catch(e){}
 const saveSetup=()=>{try{localStorage.setItem('surface-setup',JSON.stringify(setup))}catch(e){}};
-async function load(){tests=(await dbAll()).sort((a,b)=>a.id-b.id);if(selId==null&&tests.length)selId=tests[tests.length-1].id;text()}
+async function load(){tests=(await dbAll()).sort((a,b)=>a.id-b.id);refreshUi()}
 
 /* average over the rounds: {freq:{mic:{level, noise, snr}}} */
 function summary(rows){const out={};
   for(const f of FREQS)for(const m of['mid','far']){const rs=rows.filter(r=>r.freq===f&&r.mic===m);if(!rs.length)continue;
     const a=k=>rs.reduce((s,r)=>s+r[k],0)/rs.length;(out[f]=out[f]||{})[m]={level:a('level'),noise:a('noise'),snr:rs.reduce((s,r)=>s+r.level-r.noise,0)/rs.length,n:rs.length}}
   return out}
-const shown=()=>selId==='live'?(S.running||S.rows.length>S.runStart?{live:true,setup:locked||setup,rows:S.rows.slice(S.runStart).filter(r=>r.test===S.test)}:null):tests.find(t=>t.id===selId)||null;
+const shown=()=>selId==='live'?(S.running||S.rows.length>S.runStart?{live:true,setup:locked||setup,rows:S.rows.slice(S.runStart).filter(r=>r.test===S.test)}:null):selId==='next'?null:tests.find(t=>t.id===selId)||null;
 /* the bare reference for a test: the latest saved bare test at the same gap */
 const bareFor=t=>t&&t.setup.geometry!=='bare'?[...tests].reverse().find(b=>b.setup.geometry==='bare'&&b.setup.gap===t.setup.gap)||null:null;
 /* reduction = bare level − tested level (dB); positive = less sound reaches the receiver */
 function reduction(t,f,m){const b=bareFor(t);if(!b)return null;const A=summary(b.rows)[f],B=summary(t.rows)[f];
   if(!A||!B||!A[m]||!B[m])return null;return{db:A[m].level-B[m].level,ok:A[m].snr>=MIN_SNR&&B[m].snr>=MIN_SNR}}
 
-/* ---------------------------------------------------------------- stage */
+/* ---------------------------------------------------------------- the story */
+const STEPS=[
+ {t:'A sound',lead:'A small speaker plays one pure tone at a time.',
+  body:'Five tones, from low to high: 500, 1000, 2000, 3000 and 4000 Hz, five times each.',
+  tip:'Each receiver measures the level at exactly the tone played, and the background at the same tone with the speaker off.'},
+ {t:'The corridor',lead:'Two pods face each other across a gap, like a corridor.',
+  body:'The speaker sits at one end. The corridor is 41.5 cm long.',
+  tip:'How do surface geometry, texture and separation influence sound transmission between two disconnected pods?'},
+ {t:'Five façades',lead:'Both sides of the corridor wear the same façade.',
+  body:'Straight, zigzag, concave, convex and wave.',tip:'Drawn here as simplified plans, with the sound running along them from the left.'},
+ {t:'Three materials',lead:'Each façade can be plastic, foam or fabric.',body:'Same shape, different surface.',tip:''},
+ {t:'Listening',lead:'Two receivers listen along the corridor.',
+  body:'One in the middle, 20.5 cm from the speaker (A2), and one at the far end, 41.5 cm (A0).',
+  tip:'The rings in the corridor are a wave simulation at the real wavelength, so they bounce off the façades. The measured levels come from the receivers.'},
+ {t:'Gap and angle',lead:'Then the corridor changes.',
+  body:'Gap between the façades: 120, 90, 60 and 30 mm, and touching. Angle between them: 0°, 45° and 90°. Result: how much quieter than bare pods at the same gap.',
+  tip:'Positive values mean less sound reaches the receiver. Readings less than 6 dB above the background are treated as unreliable.'}];
+let step=0,mode='surface';
+const DEMO={geometry:'zigzag',material:'plastic',gap:90,orientation:0};
+const GAP_CYCLE=[120,90,60,30,0];
+const gapNow=()=>GAP_CYCLE[Math.floor((reduceMotion?0:performance.now()*.001)/5)%GAP_CYCLE.length];
+/* the setup drawn: per step in the story, the chosen / saved / running one on the live page */
+function drawnSetup(){
+  if(mode==='surflive')return selId==='next'?setup:(shown()||{setup}).setup;
+  if(step===1)return{geometry:'bare',material:'plastic',gap:90,orientation:0};
+  if(step===5)return{...DEMO,gap:gapNow()};
+  return DEMO}
+const viewKey=()=>{const su=drawnSetup();return mode==='surflive'?'live|'+[su.geometry,su.material,su.gap].join('|'):'s'+step+(step===1||step>=4?'|'+su.gap:'')};
+
+/* ---------------------------------------------------------------- stage: the same layers as How the test works */
+const ref=[...document.querySelectorAll('style')].find(s=>s.textContent.includes('#tcap{'));
 const style=document.createElement('style');
-style.textContent=`#sfc{position:absolute;left:0;top:0;bottom:0;right:var(--panelw)}#sfc[hidden]{display:none}#sfc canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+style.textContent=(ref?ref.textContent.replace(/#tcap/g,'#scap').replace(/html\.pg-test/g,'html.pg-surf').replace(/#tw\b/g,'#sw'):'')+`
+#sw svg .lab{animation:sfin .7s ease both}@keyframes sfin{from{opacity:0}to{opacity:1}}
+#sw svg .v{font:700 19px 'Space Grotesk',sans-serif;fill:#fff}
+#scap .sgrid{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 14px;align-items:center;margin:6px 0 2px}
+#scap .sgrid>span{font:700 9.5px/1.4 var(--wide);letter-spacing:.18em;text-transform:uppercase;color:#8d8c92}
+#scap .chips{display:flex;flex-wrap:wrap;gap:0 2px}#scap .chips button{padding:5px 7px;font-size:11.5px;letter-spacing:.1em}
+#scap .chips button:disabled{opacity:.35}
+#scap .msg{color:var(--fg);font-size:13px;margin:6px 0 0}
+#scap .tnav .acts{display:flex;gap:6px;flex-wrap:wrap}
+#sres{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:24px}#sres[hidden]{display:none}
+#sres .gm-back{position:absolute;inset:0;background:rgba(0,0,0,.66);backdrop-filter:blur(3px)}
+#sres .gm-box{position:relative;width:min(1080px,100%);max-height:calc(100vh - 48px);overflow:auto;background:#08080a;border:1px solid #3a3a40;padding:20px 26px 26px;box-shadow:0 20px 70px rgba(0,0,0,.8);scrollbar-width:thin;scrollbar-color:#333 transparent}
+#sres .gm-head{display:flex;justify-content:space-between;align-items:center;gap:12px;position:sticky;top:-20px;background:#08080a;padding:4px 0 12px;margin-bottom:6px;border-bottom:1px solid var(--line);z-index:1}
+#sres .gm-head h2{font:700 15px/1.4 var(--wide);letter-spacing:.12em;text-transform:uppercase;margin:0}
+#sres .gm-x{font-size:13px;white-space:nowrap;flex:none;border:1px solid #3a3a40;padding:6px 11px}
+#sres .gm-grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:8px 40px}
+#sres h3{font:700 10px/1.4 var(--wide);letter-spacing:.2em;text-transform:uppercase;color:var(--fg);margin:8px 0 10px}
+#sres p{margin:0 0 10px;color:var(--mute);font-size:13.5px}#sres canvas{width:100%;height:320px;display:block}
 .sf-list{list-style:none;margin:0 0 10px;padding:0;font-size:13px}.sf-list li{display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--line)}
 .sf-list li button{border:0;padding:7px 2px;text-align:left;flex:1;min-width:0;color:var(--mute)}.sf-list li button[aria-pressed="true"]{color:#fff}
-.sf-list li button.x{flex:none;color:#77767A;padding:7px 6px}.sf-list li button.x:hover{color:#ff3b30}
-.sf-list small{color:#77767A;margin-left:6px}.sf-note{font-size:12px;color:var(--mute)}
-.sf-txt p{font-size:13.5px}.sf-txt ul{margin:0 0 10px;padding-left:18px;color:var(--mute);font-size:13.5px}.sf-txt li{margin:3px 0}
-.sf-txt b{color:var(--fg);font-weight:600}
-body.pg-surf #frame{display:none}
-@media (max-width:600px){body.pg-surf .stage{height:min(165vw,780px);max-height:none}}
-@media (max-width:860px){#sfc{right:0}}`;
+.sf-list li button.x{flex:none;color:#77767A;padding:7px 6px}.sf-list li button.x:hover{color:#ff3b30}.sf-list small{color:#77767A;margin-left:6px}
+@media (max-width:760px){#sres{padding:0}#sres .gm-box{max-height:100%;height:100%;border:0;padding:16px max(16px,env(safe-area-inset-right,0px)) calc(24px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
+  #sres .gm-head{top:-16px}#sres .gm-grid{grid-template-columns:minmax(0,1fr)}#sres canvas{height:260px}}`;
 document.head.appendChild(style);
-const host=document.createElement('div');host.id='sfc';host.hidden=true;
-const gcv=document.createElement('canvas'),cv=document.createElement('canvas');host.append(gcv,cv);stage.appendChild(host);
-const ctx=cv.getContext('2d');
-let W=0,H=0,mode='surface',hits=[];
-function size(){const r=host.getBoundingClientRect(),d=Math.min(2,devicePixelRatio||1);W=r.width;H=r.height;cv.width=Math.round(W*d);cv.height=Math.round(H*d);ctx.setTransform(d,0,0,d,0,0);
-  if(gl){gl.renderer.setPixelRatio(d);gl.renderer.setSize(W,H,false);Object.assign(gl.camera,{left:0,right:W,top:0,bottom:-H});gl.camera.updateProjectionMatrix()}}
-new ResizeObserver(()=>{if(!host.hidden)size()}).observe(host);
+const host=document.createElement('div');host.id='sw';host.hidden=true;
+host.innerHTML='<div class="fr"><canvas></canvas><svg viewBox="0 0 1000 625" preserveAspectRatio="none"></svg></div>';
+stage.appendChild(host);
+const cap=document.createElement('section');cap.id='scap';cap.hidden=true;cap.setAttribute('aria-live','polite');stage.parentNode.appendChild(cap);
+new ResizeObserver(()=>fit()).observe(cap);
+const frEl=host.querySelector('.fr'),cv=host.querySelector('canvas'),svg=host.querySelector('svg');
 
-/* ---------------------------------------------------------------- the corridor
-   Plan in mm: the speaker faces +x at x = 0, the façades run from 0 to 41.5 cm on both sides. The gap is the narrowest
-   distance between the two façades; recess() is how far the surface sits back from that line. Profiles are schematic. */
+/* ---------------------------------------------------------------- layout, in a 1000 × 625 frame; the corridor in mm */
+const MMU=1.55,X0=215,CY=300;                      /* frame units per mm, the speaker's face, the corridor's axis */
+const fx=x=>X0+x*MMU,fy=y=>CY+y*MMU;
+const SPK={x:X0-18,y:CY};
+const DEPTH=24,POD=26;                             /* façade thickness and the pod drawn behind it, mm (schematic) */
+/* The gap is the narrowest distance between the two façades; recess() is how far the surface sits back from that
+   line, in mm. Profiles are schematic until the real dimensions are in. */
 function recess(g,x){if(x<0||x>FAR)return 0;const t=x/FAR;
   switch(g){case'zigzag':{const p=((x/30)%1+1)%1;return 9*Math.abs(2*p-1)}
     case'wave':return 4.5+4.5*Math.sin(2*Math.PI*x/40);
     case'convex':return 12*(1-Math.sin(Math.PI*t));    /* bulges into the corridor in the middle */
     case'concave':return 12*Math.sin(Math.PI*t);       /* dishes away from it */
     default:return 0}}
-const DEPTH=24;   /* façade thickness drawn, mm (schematic) */
-const ILLUS={geometry:'zigzag',material:'plastic',gap:90,orientation:0};   /* method page picture */
-const curSetup=()=>mode==='surface'?ILLUS:selId==='next'?setup:(shown()||{setup}).setup;
 const surf=(su,x)=>su.gap/2+(su.geometry==='bare'?0:recess(su.geometry,x));
-const MATCOL={plastic:[.86,.88,.95],foam:[1,.83,.37],fabric:[.6,.45,1]};
-function layout(){const showChart=mode==='surflive',narrow=W<560,top=narrow?20:56,plotH=showChart?(H-top)*(narrow?.5:.56):H-top-40;
-  const s=Math.min((W-(narrow?24:80))/540,(plotH-60)/(120+2*DEPTH+60)),ox=(W-540*s)/2+70*s,oy=top+plotH/2;return{showChart,narrow,top,plotH,s,ox,oy}}
+const ROWS=[['straight',150],['zigzag',225],['concave',300],['convex',375],['wave',450]];   /* step 3: façades side by side */
+const MROWS=[['plastic',190],['foam',300],['fabric',410]];                                     /* step 4: materials */
 
-/* ---------------------------------------------------------------- sound: a 2D wave simulation of the corridor
-   Finite differences on a 2 mm grid at the real speed of sound and the real tone frequency. Every surface reflects
-   fully (no material absorption yet), the two open ends of the corridor absorb. It shows how the waves bounce off
-   the façade shapes; the numbers at the receivers are the measured ones. */
-const DX=2,CFL=.6,C2=CFL*CFL,DT=CFL*DX/343000;   /* s per step */
-let sim=null;
+/* ---------------------------------------------------------------- sound in the corridor: a 2D wave simulation
+   Finite differences on a 2 mm grid at the real speed of sound and tone frequency (slowed down to be seen). Every
+   surface reflects fully (no material absorption yet); both open ends of the corridor absorb. */
+const DX=2,CFL=.6,C2=CFL*CFL,DT=CFL*DX/343000,SIM_RATE=200;   /* s per step; steps per second of animation */
+let sim=null,simKey='',simAcc=0;
 function buildSim(su,f){
   if(su.gap<=0)return null;
   const x0=-40,x1=FAR+40,yh=su.gap/2+14,nx=Math.round((x1-x0)/DX)+1,ny=Math.round(2*yh/DX)+1,n=nx*ny;
@@ -107,118 +150,245 @@ function buildSim(su,f){
     solid[k]=j===0||j===ny-1||Math.abs(y)>=surf(su,x)?1:0;
     if(!solid[k]&&Math.abs(x+2)<DX*.6&&Math.abs(y)<Math.max(1,Math.min(6,su.gap/2-1)))src.push(k)}
   for(let i=0;i<nx;i++){const x=x0+i*DX,e=Math.max(0,(x0+26-x)/26,(x-(FAR+12))/28);sig[i]=.35*e*e}
-  return{su,f,x0,yh,nx,ny,solid,sig,src,u0:new Float32Array(n),u1:new Float32Array(n),u2:new Float32Array(n),t:0,max:1e-6}}
+  return{f,x0,yh,nx,ny,solid,sig,src,u0:new Float32Array(n),u1:new Float32Array(n),u2:new Float32Array(n),t:0,max:1e-6,exit:0}}
 function simStep(){const{nx,ny,solid,sig}=sim,a=sim.u0,b=sim.u1,c=sim.u2;
   for(let j=1;j<ny-1;j++)for(let i=1;i<nx-1;i++){const k=j*nx+i;if(solid[k])continue;const v=b[k];
     const l=(solid[k-1]?v:b[k-1])+(solid[k+1]?v:b[k+1])+(solid[k-nx]?v:b[k-nx])+(solid[k+nx]?v:b[k+nx])-4*v,g=sig[i];
     c[k]=(2*v-(1-g)*a[k]+C2*l)/(1+g)}
-  const ramp=Math.min(1,sim.t*sim.f/3),drive=.3*ramp*Math.sin(2*Math.PI*sim.f*sim.t);
+  const drive=.3*Math.min(1,sim.t*sim.f/3)*Math.sin(2*Math.PI*sim.f*sim.t);
   for(const k of sim.src)c[k]+=drive;
   sim.u0=b;sim.u1=c;sim.u2=a;sim.t+=DT}
-const fieldAt=(x,y)=>{if(!sim)return-1;const i=Math.round((x-sim.x0)/DX),j=Math.round((y+sim.yh)/DX);
+const cellAt=(x,y)=>{if(!sim)return-1;const i=Math.round((x-sim.x0)/DX),j=Math.round((y+sim.yh)/DX);
   if(i<0||j<0||i>=sim.nx||j>=sim.ny)return-1;const k=j*sim.nx+i;return sim.solid[k]?-1:k};
 
-/* ---------------------------------------------------------------- particles: the same soft mist as the cover and the test page */
-let gl=null,glKey='',simKey='';
+/* ---------------------------------------------------------------- particles (own WebGL canvas, orthographic, frame units)
+   Same shader as How the test works, plus a third flag: lit by the simulation instead of by rings from one point. */
+const N=innerWidth<700?16000:32000;
+const WHITE=[1,.975,.93],WARM=[1,.86,.62],DIM=[.62,.68,.8];
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);
+const sc=(c,k)=>[c[0]*k,c[1]*k,c[2]*k];
+let renderer=null,camera,scene,mat,geo,A={},mixT=1,lam=40,rate=1.4,curKey='',simPart=[],simCell=null;
+const mouse={x:-999,y:-999,tx:-999,ty:-999};
+const VERT=`attribute vec3 pa;attribute vec3 pb;attribute vec3 ca;attribute vec3 cb;attribute vec3 fa;attribute vec3 fb;attribute vec2 rs;attribute float sw;
+uniform float uMix;uniform float uT;uniform float uLam;uniform float uRate;uniform float uPx;uniform float uMove;uniform float uFx;uniform float uDecay;uniform vec2 uSpk;uniform vec2 uMouse;
+varying vec3 vC;varying float vA;
+float ease(float x){return x*x*(3.0-2.0*x);}
+void main(){
+ float e=ease(clamp(uMix,0.0,1.0));
+ vec3 p=mix(pa,pb,e);vec3 f=mix(fa,fb,e);vec3 c=mix(ca,cb,e);
+ float sw2=sin(e*3.14159);
+ p.xy+=sw2*vec2(sin(rs.x*40.0+uT*0.7),cos(rs.y*40.0+uT*0.6))*36.0*rs.y;
+ p.xy+=uMove*1.8*vec2(sin(uT*1.3+rs.x*40.0),cos(uT*1.1+rs.y*35.0));
+ float a=1.0;
+ if(f.x>0.01){vec2 d=p.xy-uSpk;float r=length(d);float ph=r/uLam-uT*uRate;float w=pow(max(0.0,cos(6.2832*ph)),3.0);
+   p.xy+=d/(r+0.001)*w*3.5*uMove;a=mix(a,(0.05+0.95*w*uFx)*exp(-r/uDecay),f.x);}
+ if(f.z>0.01){float v=clamp(sw,-1.0,1.0);float w=pow(max(0.0,v),5.0);p.x+=w*3.5*uMove*f.z;a=mix(a,0.05+2.0*w,f.z);}
+ if(f.y>0.01)a+=f.y*(0.35+0.45*sin(uT*3.0+rs.x*6.2832));
+ if(rs.x>0.93&&f.x<0.5&&f.z<0.5){float l=fract(uT*uMove*(0.04+0.07*rs.y)+rs.y*7.0);p.x+=l*l*80.0;p.y+=sin(l*6.0+rs.y*20.0)*8.0*l;a*=(1.0-l)*smoothstep(0.0,0.08,l);}
+ vec2 dm=p.xy-uMouse;float m=exp(-dot(dm,dm)/4900.0);p.xy+=dm/(length(dm)+0.001)*m*36.0*(0.5+rs.y);a*=1.0-0.3*m;
+ gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0);
+ gl_PointSize=uPx*(0.65+0.7*rs.y)*(1.0+0.7*f.y);vC=c;vA=a;}`;
+const FRAG=`varying vec3 vC;varying float vA;void main(){vec2 c=gl_PointCoord-0.5;float d=length(c);if(d>0.5)discard;gl_FragColor=vec4(vC,smoothstep(0.5,0.08,d)*vA*0.62);}`;
+
+/* samplers return [x, y] in frame units (y down) */
 const R=rng(415);
 const gauss=()=>(R()+R()+R()-1.5)*.9;
-const PVERT=`attribute vec3 col;attribute vec2 rs;attribute float kind;attribute float w;
-uniform vec2 uO;uniform float uS;uniform float uT;uniform float uPx;uniform float uMove;uniform float uPlay;
-varying vec3 vC;varying float vA;
-void main(){vec3 p=position;float a=1.0;vec3 c=col;
- p.xy+=uMove*0.9*vec2(sin(uT*1.3+rs.x*40.0),cos(uT*1.1+rs.y*35.0))/max(uS,0.4);
- if(kind>0.5&&kind<1.5){float v=clamp(w,-1.0,1.0);a=0.05+1.25*pow(max(0.0,v),0.85)+0.10*max(0.0,-v);p.x+=v*1.4;}
- else if(kind>1.5&&kind<2.5){a=0.10+0.06*sin(uT*0.8+rs.x*30.0);}
- else if(kind>2.5){c=mix(c,vec3(1.0,0.83,0.45),uPlay);a=0.7+0.3*uPlay;}
- gl_Position=projectionMatrix*modelViewMatrix*vec4(uO.x+p.x*uS,-(uO.y+p.y*uS),0.0,1.0);
- gl_PointSize=uPx*(0.65+0.7*rs.y);vC=c;vA=a;}`;
-const PFRAG=`varying vec3 vC;varying float vA;void main(){vec2 c=gl_PointCoord-0.5;float d=length(c);if(d>0.5)discard;gl_FragColor=vec4(vC,smoothstep(0.5,0.08,d)*vA*0.62);}`;
-function glInit(){
-  try{const renderer=new THREE.WebGLRenderer({canvas:gcv,antialias:false,alpha:true});renderer.setClearColor(0,0);
-    const scene=new THREE.Scene(),camera=new THREE.OrthographicCamera(0,1,0,-1,-10,10);
-    const mat=new THREE.ShaderMaterial({vertexShader:PVERT,fragmentShader:PFRAG,transparent:true,depthWrite:false,depthTest:false,blending:THREE.AdditiveBlending,
-      uniforms:{uO:{value:new THREE.Vector2()},uS:{value:1},uT:{value:0},uPx:{value:2},uMove:{value:reduceMotion?0:1},uPlay:{value:0}}});
-    gl={renderer,scene,camera,mat,pts:null,air:null,wAttr:null};size()}
-  catch(e){console.warn('surface page: no WebGL',e);gl=false}}
-/* rebuild the particle picture for a setup: air in the corridor (lit by the simulated waves), façades, walls, speaker, receivers */
-function glBuild(su,L){
-  const P=[],add=(n,fn,c,kind=0)=>{for(let i=0;i<n;i++){const[x,y]=fn();P.push(x,y,c,kind)}};
-  const big=innerWidth>=700,k=big?1:.55,gh=su.gap/2,mat=MATCOL[su.material]||MATCOL.plastic;
-  /* faint air across the drawing, outside the corridor */
-  const vx0=-L.ox/L.s,vx1=(W-L.ox)/L.s,vy0=(L.top-L.oy)/L.s,vy1=(L.top+L.plotH-L.oy)/L.s;
-  add(Math.round(5000*k),()=>{for(let t=0;t<20;t++){const x=vx0+R()*(vx1-vx0),y=vy0+R()*(vy1-vy0);if(Math.abs(y)>gh+DEPTH+3||x<-44||x>FAR+44)return[x,y]}return[vx0,vy0]},[1,.86,.62],2);
-  /* air in the corridor */
-  if(su.gap>0)add(Math.round(22000*k*clamp(su.gap/90,.45,1.15)),()=>{for(let t=0;t<30;t++){const x=-38+R()*(FAR+76),y=(R()*2-1)*(surf(su,x));if(Math.abs(y)<surf(su,x)-.5)return[x,y]}return[0,0]},[1,.86,.62],1);
-  for(const side of[-1,1]){
-    /* the box wall behind each façade */
-    add(Math.round(500*k),()=>[-40+R()*(FAR+80),side*(gh+DEPTH)+gauss()*.5],[.42,.42,.46]);
-    if(su.geometry==='bare')add(Math.round(1300*k),()=>[-40+R()*(FAR+80),side*gh+gauss()*.5],[.8,.78,.73]);
-    else{
-      add(Math.round(260*k),()=>{const x=-40+R()*40;return[R()<.5?x:FAR+40-x+0,side*gh+gauss()*.5]},[.8,.78,.73]);
-      add(Math.round(1800*k),()=>{const x=R()*FAR,s0=surf(su,x),y=s0+Math.pow(R(),1.7)*(gh+DEPTH-s0);return[x,side*y]},mat.map(v=>v*.32));
-      add(Math.round(1300*k),()=>{const x=R()*FAR;return[x,side*surf(su,x)+gauss()*.45]},mat)}}
-  /* speaker: a box and a cone, facing the corridor */
-  const segs=[[-34,-12,-10,-12],[-10,-12,-10,12],[-10,12,-34,12],[-34,12,-34,-12],[-10,-12,0,-20],[0,-20,0,20],[0,20,-10,12]],lens=segs.map(q=>Math.hypot(q[2]-q[0],q[3]-q[1])),tot=lens.reduce((a,b)=>a+b);
-  add(Math.round(900*k),()=>{let r=R()*tot,i=0;while(r>lens[i]){r-=lens[i];i++}const q=segs[i],u=r/lens[i];return[q[0]+(q[2]-q[0])*u+gauss()*.5,q[1]+(q[3]-q[1])*u+gauss()*.5]},[.98,.96,.92],3);
-  /* receivers */
-  [[MID,'mid'],[FAR,'far']].forEach(([x,m])=>add(Math.round(420*k),()=>[x+gauss()*2.4,gauss()*2.4],rgb(COL[m])));
-  const n=P.length/4,pos=new Float32Array(n*3),col=new Float32Array(n*3),rs=new Float32Array(n*2),kind=new Float32Array(n),w=new Float32Array(n),air=[];
-  for(let i=0;i<n;i++){const[x,y,c,kd]=P.slice(i*4,i*4+4);pos[3*i]=x;pos[3*i+1]=y;col.set(c,3*i);rs[2*i]=R();rs[2*i+1]=R();kind[i]=kd;if(kd===1)air.push(i,x,y)}
-  if(gl.pts){gl.scene.remove(gl.pts);gl.pts.geometry.dispose()}
-  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.setAttribute('col',new THREE.BufferAttribute(col,3));
-  geo.setAttribute('rs',new THREE.BufferAttribute(rs,2));geo.setAttribute('kind',new THREE.BufferAttribute(kind,1));geo.setAttribute('w',gl.wAttr=new THREE.BufferAttribute(w,1));
-  gl.pts=new THREE.Points(geo,gl.mat);gl.pts.frustumCulled=false;gl.scene.add(gl.pts);gl.air=air;gl.cell=null}
-const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);
-function glFrame(t,L,su,f){
-  if(gl===null)glInit();if(!gl)return;
-  const key=[su.geometry,su.material,su.gap,W,H,mode].join('|');if(key!==glKey){glKey=key;glBuild(su,L)}
-  const sk=[su.geometry,su.gap,f].join('|');if(sk!==simKey){simKey=sk;sim=buildSim({...su},f);gl.cell=null}
-  if(sim){for(let i=0;i<(reduceMotion?1:3);i++)simStep();
-    let m=0;const u=sim.u1,i0=Math.round(30/DX);for(let j=0;j<sim.ny;j++)for(let i=i0;i<sim.nx;i++){const a=Math.abs(u[j*sim.nx+i]);if(a>m)m=a}sim.max=Math.max(m,sim.max*.985,1e-6);
-    if(!gl.cell){gl.cell=new Int32Array(gl.air.length/3);for(let q=0;q<gl.cell.length;q++)gl.cell[q]=fieldAt(gl.air[3*q+1],gl.air[3*q+2])}
-    const w=gl.wAttr.array,inv=1/sim.max;for(let q=0;q<gl.cell.length;q++){const c=gl.cell[q];w[gl.air[3*q]]=c<0?0:u[c]*inv}gl.wAttr.needsUpdate=true}
-  const U=gl.mat.uniforms,d=Math.min(2,devicePixelRatio||1);U.uO.value.set(L.ox,L.oy);U.uS.value=L.s;U.uT.value=reduceMotion?0:t*.001;U.uPx.value=2.2*d*clamp(L.s/1.3,.7,1.5);
-  U.uPlay.value+=((mode==='surflive'&&S.playing?1:0)-U.uPlay.value)*.15;
-  gl.renderer.render(gl.scene,gl.camera)}
+const rectEdge=(x,y,w,h,t=3)=>()=>{const L=2*(w+h),s=R()*L;let px,py;
+  if(s<w){px=x+s;py=y}else if(s<w+h){px=x+w;py=y+s-w}else if(s<2*w+h){px=x+w-(s-w-h);py=y+h}else{px=x;py=y+h-(s-2*w-h)}return[px+gauss()*t,py+gauss()*t]};
+const blob=(x,y,r)=>()=>[x+gauss()*r,y+gauss()*r];
+const seg=(x0,y0,x1,y1,t=2.5)=>()=>{const u=R();return[x0+(x1-x0)*u+gauss()*t,y0+(y1-y0)*u+gauss()*t]};
+const fan=(sx,sy,maxR,xMax,yMin=0,yMax=625)=>()=>{for(let k=0;k<20;k++){const a=(R()-.5)*2.3,r=18+Math.sqrt(R())*maxR,x=sx+Math.cos(a)*r,y=sy+Math.sin(a)*r;if(x<=xMax&&y>=yMin&&y<=yMax)return[x,y]}return[sx+20,sy]};
+const band=(x0,x1,y0,y1)=>()=>[x0+R()*(x1-x0),y0+R()*(y1-y0)];
+function speaker(){const x=SPK.x,y=SPK.y,e=[[x-34,y-22,x-8,y-22],[x-8,y-22,x-8,y+22],[x-8,y+22,x-34,y+22],[x-34,y+22,x-34,y-22],[x-8,y-22,x+18,y-44],[x+18,y-44,x+18,y+44],[x+18,y+44,x-8,y+22]];
+  const L=e.map(s=>Math.hypot(s[2]-s[0],s[3]-s[1])),T=L.reduce((a,b)=>a+b);return()=>{let r=R()*T,k=0;while(r>L[k]){r-=L[k];k++}return seg(...e[k],1.6)()}}
+/* a façade seen in plan: its surface line and its body, textured by material. side = -1 above the axis, +1 below.
+   surfY(x frame) gives the surface's frame y; the body runs DEPTH mm away from the corridor. */
+function facadeBody(mat,x0,x1,surfY,side){const d=DEPTH*MMU;return()=>{const x=x0+R()*(x1-x0),s=surfY(x);
+  if(mat==='foam')return[x+gauss()*1.4,s+side*R()*d+gauss()*1.4];                                  /* loose, porous */
+  if(mat==='fabric'){const layer=(Math.floor(R()*6)+.5)/6;return[x,s+side*layer*d+gauss()*.5]}       /* woven layers */
+  return[x,s+side*Math.pow(R(),1.7)*d]}}                                                             /* dense at the face */
+const facadeLine=(x0,x1,surfY)=>()=>{const x=x0+R()*(x1-x0);return[x+gauss()*.5,surfY(x)+gauss()*.5]};
 
-function draw(t){
-  if(!W)size();ctx.clearRect(0,0,W,H);hits=[];
-  const T=shown(),sum=T?summary(T.rows):{},su=curSetup(),L=layout(),{showChart,narrow,top,plotH,s,ox,oy}=L;
-  const f=mode==='surface'?2000:freq;
-  glFrame(t,L,su,f);
-  const X=x=>ox+x*s,Y=y=>oy+y*s,g=su.gap/2;
-  /* title */
-  ctx.font='700 11px Syncopate, Space Grotesk, sans-serif';ctx.fillStyle='#F2F1EC';ctx.textAlign='left';
-  ctx.fillText((mode==='surface'?'PLAN · CORRIDOR TEST':selId==='next'||!T?'NEXT TEST · '+setupTxt(su).toUpperCase():(T.live?'RUNNING NOW · ':'TEST '+T.id+' · ')+setupTxt(T.setup).toUpperCase()),narrow?12:40,top-(narrow?2:18));
-  const d=sum[f];
-  if(su.gap<=0){ctx.font='12.5px Space Grotesk, sans-serif';ctx.fillStyle='#8d8c92';ctx.textAlign='center';ctx.fillText('touching: no air gap, so no waves to simulate',X(FAR/2),Y(0)+4)}
-  /* speaker */
-  const play=mode==='surflive'&&S.playing;
-  ctx.font='12.5px Space Grotesk, sans-serif';ctx.textAlign='center';ctx.fillStyle='#bdbcc0';
-  const below=Y(g+DEPTH)+22;
-  ctx.fillText(play?`${play} Hz`:(narrow?'D7':'speaker · D7'),X(-20),below);
-  /* receivers */
-  for(const[m,x]of[['mid',MID],['far',FAR]]){const v=d&&d[m];
-    ctx.beginPath();ctx.arc(X(x),Y(0),8,0,7);ctx.strokeStyle=COL[m];ctx.lineWidth=1.2;ctx.stroke();
-    ctx.fillStyle='#bdbcc0';ctx.font='12.5px Space Grotesk, sans-serif';ctx.fillText((narrow?MIC_SHORT:MIC_TXT)[m],X(x),below);
-    if(mode==='surflive'&&v){let txt,ok=v.snr>=MIN_SNR;
-      if(measure==='red'){const rd=reduction(T,f,m);txt=rd?Math.abs(rd.db).toFixed(1)+' dB '+(rd.db>=0?'quieter':'louder')+(narrow?'':' than bare'):(narrow?'no bare':'no bare reference');if(rd)ok=rd.ok}
-      else txt='+'+v.snr.toFixed(1)+(narrow?' dB':' dB above bkgd');
-      ctx.font=(narrow?'700 13px':'700 16px')+' Space Grotesk, sans-serif';ctx.fillStyle=ok?'#fff':'#8d8c92';ctx.fillText(txt+(ok?'':' *'),X(x),Y(-(g+DEPTH))-14)}}
-  /* dimensions */
-  ctx.strokeStyle='#3a3a40';ctx.fillStyle='#8d8c92';ctx.font='11.5px Space Grotesk, sans-serif';ctx.lineWidth=1;
-  const dimY=below+20;[[0,MID,'20.5 cm'],[MID,FAR,'21 cm']].forEach(([a,b,l])=>{ctx.beginPath();ctx.moveTo(X(a),dimY-4);ctx.lineTo(X(a),dimY+4);ctx.moveTo(X(a),dimY);ctx.lineTo(X(b),dimY);ctx.moveTo(X(b),dimY-4);ctx.lineTo(X(b),dimY+4);ctx.stroke();ctx.fillText(l,X((a+b)/2),dimY-5)});
-  ctx.textAlign='left';
-  const gx=X(FAR+30);if(!narrow||mode==='surface'){ctx.beginPath();ctx.moveTo(gx,Y(-g));ctx.lineTo(gx,Y(g));ctx.stroke();ctx.fillText(mode==='surface'?'gap':gapTxt(su.gap),gx+6,Y(0)+4)}
-  if(mode==='surface'){ctx.fillStyle='#8d8c92';ctx.fillText('façade (both sides)',X(150),Y(-(g+DEPTH))-10)}
-  if(!narrow){ctx.fillStyle='#77767A';ctx.fillText(`simulated ${f} Hz waves, 2D plan, surfaces fully reflective${mode==='surflive'?' · numbers above the receivers are measured':''} · façade profiles schematic, gap to scale`,40,Y(g+DEPTH)+66)}
-  if(showChart)chart(T,sum,narrow?12:40,top+plotH+18,W-(narrow?24:80),H-(top+plotH+18)-(narrow?14:34),narrow);}
+function parts(){
+  const P=[],add=(w,f,c,flags=[0,0,0])=>P.push({w,f,c,flags});
+  /* faint air across the whole screen: rings run through it, so the sound reaches the edges */
+  const m=40;add(.22,band(VIEW.x0-m,VIEW.x1+m,VIEW.y0-m,VIEW.y1+m),sc(WARM,.8),[1,0,0]);
+  const sx=SPK.x+14,sy=SPK.y;
+  if(mode==='surface'&&step===0){add(.1,speaker(),sc(WHITE,.9));add(.9,fan(sx,sy,860,985),WARM,[1,0,0])}
+  else if(mode==='surface'&&step===2){
+    ROWS.forEach(([g,y])=>{const c=rgb(gcol(g)),sy2=x=>y-recess(g,(x-X0)/MMU)*MMU*1.6;
+      add(.07,facadeLine(X0,fx(FAR),sy2),sc(c,.95));add(.07,facadeBody('plastic',X0,fx(FAR),sy2,-1),sc(c,.4))});
+    add(.4,band(VIEW.x0-m,VIEW.x1+m,110,480),WARM,[1,0,0])}
+  else if(mode==='surface'&&step===3){
+    MROWS.forEach(([mt,y])=>{const sy2=()=>y;add(.04,facadeLine(X0,fx(FAR),sy2),sc(WHITE,.85));add(.14,facadeBody(mt,X0,fx(FAR),sy2,-1),sc(WHITE,mt==='plastic'?.38:.5))});
+    add(.4,band(VIEW.x0-m,VIEW.x1+m,130,440),WARM,[1,0,0])}
+  else corridor(add,drawnSetup(),mode==='surflive'||step>=4);
+  const T=P.reduce((a,p)=>a+p.w,0);P.forEach(p=>p.w/=T);return P}
+function corridor(add,su,mics){
+  const gh=su.gap/2,c=rgb(gcol(su.geometry)),xa=fx(-40),xb=fx(FAR+40);
+  add(.05,speaker(),sc(WHITE,.85));
+  for(const side of[-1,1]){
+    const back=fy(side*(gh+DEPTH)),podEdge=fy(side*(gh+DEPTH+POD));
+    add(.035,rectEdge(xa,Math.min(back,podEdge),xb-xa,Math.abs(podEdge-back),2),sc(DIM,.6));   /* the pod behind */
+    if(su.geometry==='bare')add(.05,facadeLine(xa,xb,()=>fy(side*gh)),sc(c,.9));
+    else{const sy2=x=>fy(side*surf(su,(x-X0)/MMU));
+      add(.012,facadeLine(xa,fx(0),()=>fy(side*gh)),sc(DIM,.8));add(.012,facadeLine(fx(FAR),xb,()=>fy(side*gh)),sc(DIM,.8));
+      add(.05,facadeLine(X0,fx(FAR),sy2),sc(c,.95));add(.09,facadeBody(su.material,X0,fx(FAR),sy2,side),sc(c,su.material==='plastic'?.32:.42))}}
+  /* the air in the corridor: lit by the simulation */
+  if(su.gap>0)add(.55*clamp(su.gap/90,.4,1.2),()=>{for(let k=0;k<30;k++){const x=-38+R()*(FAR+76),y=(R()*2-1)*surf(su,x);if(Math.abs(y)<surf(su,x)-.6)return[fx(x),fy(y)]}return[fx(0),fy(0)]},WARM,[0,0,1]);
+  if(mics)[[MID,'mid'],[FAR,'far']].forEach(([x,k])=>add(.016,blob(fx(x),CY,3.5),sc(rgb(COL[k]),1),[0,1,0]))}
+
+function build(){
+  try{renderer=new THREE.WebGLRenderer({canvas:cv,antialias:false,alpha:true})}catch(e){console.warn('surface page: no WebGL',e);return}
+  renderer.setClearColor(0x000000,0);
+  scene=new THREE.Scene();camera=new THREE.OrthographicCamera(0,1000,0,-625,-10,10);
+  geo=new THREE.BufferGeometry();
+  ['pa','pb','ca','cb','fa','fb'].forEach(n=>{A[n]=new Float32Array(N*3);geo.setAttribute(n,new THREE.BufferAttribute(A[n],3))});
+  A.rs=new Float32Array(N*2);for(let i=0;i<N*2;i++)A.rs[i]=R();geo.setAttribute('rs',new THREE.BufferAttribute(A.rs,2));
+  A.sw=new Float32Array(N);geo.setAttribute('sw',new THREE.BufferAttribute(A.sw,1));
+  geo.setAttribute('position',geo.getAttribute('pa'));
+  mat=new THREE.ShaderMaterial({vertexShader:VERT,fragmentShader:FRAG,transparent:true,depthWrite:false,depthTest:false,blending:THREE.AdditiveBlending,
+    uniforms:{uMix:{value:1},uT:{value:0},uLam:{value:40},uRate:{value:1.4},uPx:{value:2},uMove:{value:reduceMotion?0:1},uFx:{value:1},uDecay:{value:900},
+      uSpk:{value:new THREE.Vector2(SPK.x+14,-SPK.y)},uMouse:{value:new THREE.Vector2(-999,999)}}});
+  const pts=new THREE.Points(geo,mat);pts.frustumCulled=false;scene.add(pts);
+  curKey=viewKey();fill();A.pa.set(A.pb);A.ca.set(A.cb);A.fa.set(A.fb);markDirty();fit()}
+function fill(){const P=parts(),p=A.pb,c=A.cb,f=A.fb;let k=0,acc=0;simPart=[];
+  P.forEach((part,pi)=>{acc+=part.w;const end=pi===P.length-1?N:Math.round(acc*N);for(;k<end;k++){const[x,y]=part.f();p[3*k]=x;p[3*k+1]=-y;p[3*k+2]=0;c.set(part.c,3*k);f.set(part.flags,3*k);
+    if(part.flags[2])simPart.push(k,(x-X0)/MMU,(y-CY)/MMU)}});
+  simCell=null}
+function markDirty(){['pa','pb','ca','cb','fa','fb'].forEach(n=>geo.getAttribute(n).needsUpdate=true)}
+/* morph from wherever the particles are now to the drawing of the current view */
+function retarget(){if(!renderer)return;const t=(x=>x*x*(3-2*x))(clamp(mixT,0,1));
+  for(let i=0;i<N*3;i++){A.pa[i]+=(A.pb[i]-A.pa[i])*t;A.ca[i]+=(A.cb[i]-A.ca[i])*t;A.fa[i]+=(A.fb[i]-A.fa[i])*t}
+  curKey=viewKey();fill();markDirty();mixT=0;drawLabels()}
+/* The drawing (CONTENT, in frame units) is scaled to fill the space between the title and the caption. */
+const CONTENT={x0:95,x1:965,y0:95,y1:520};
+const VIEW={k:1,ox:0,oy:0,x0:0,x1:1000,y0:0,y1:625};
+function fit(){const r=frEl.getBoundingClientRect();if(!r.width||!r.height)return;
+  const wide=innerWidth>860,top=wide?92:52,bottom=wide?cap.offsetHeight+30:6,side=wide?40:6;
+  const cw=CONTENT.x1-CONTENT.x0,ch=CONTENT.y1-CONTENT.y0,aw=Math.max(10,r.width-2*side),ah=Math.max(10,r.height-top-bottom);
+  const k=Math.min(aw/cw,ah/ch),ox=side+(aw-cw*k)/2-CONTENT.x0*k,oy=top+(ah-ch*k)/2-CONTENT.y0*k;
+  const grew=-ox/k<VIEW.x0-60||(r.width-ox)/k>VIEW.x1+60||-oy/k<VIEW.y0-60||(r.height-oy)/k>VIEW.y1+60;
+  Object.assign(VIEW,{k,ox,oy,x0:-ox/k,x1:(r.width-ox)/k,y0:-oy/k,y1:(r.height-oy)/k});
+  svg.setAttribute('viewBox',`${VIEW.x0} ${VIEW.y0} ${r.width/k} ${r.height/k}`);
+  if(!renderer)return;const dpr=Math.min(devicePixelRatio||1,2);
+  renderer.setPixelRatio(dpr);renderer.setSize(r.width,r.height,false);mat.uniforms.uPx.value=2.3*dpr*clamp(k,.6,1.6);
+  Object.assign(camera,{left:VIEW.x0,right:VIEW.x1,top:-VIEW.y0,bottom:-VIEW.y1});camera.updateProjectionMatrix();
+  if(grew){fill();if(mixT>=1){A.pa.set(A.pb);A.ca.set(A.cb);A.fa.set(A.fb)}markDirty()}}
+new ResizeObserver(fit).observe(frEl);
+addEventListener('pointermove',e=>{if(host.hidden)return;const r=frEl.getBoundingClientRect();mouse.tx=(e.clientX-r.left-VIEW.ox)/VIEW.k;mouse.ty=(e.clientY-r.top-VIEW.oy)/VIEW.k});
+
+/* the tone: cycles in the story (like How the test works), chosen on the live page */
+const tone=()=>mode==='surflive'?freq:FREQS[Math.floor((reduceMotion?0:performance.now()*.001)/(step===0||step===2||step===3?2.4:5.4))%FREQS.length];
+const usesSim=()=>mode==='surflive'||step===1||step>=4;
+
+/* ---------------------------------------------------------------- crisp labels (SVG) */
+function drawLabels(){
+  const su=drawnSetup(),gh=su.gap/2,yTop=fy(-(gh+DEPTH+POD))-14,yBot=fy(gh+DEPTH+POD)+30;let h='';
+  const hz=`<text id="sw-hz" class="m" x="${SPK.x-34}" y="${(usesSim()?yBot+24:SPK.y+104)}"></text>`;
+  if(mode==='surface'&&step===0)h+=`<text class="k" x="${SPK.x-34}" y="${SPK.y+82}">Speaker</text>${hz}
+    <text class="m" x="${SPK.x+80}" y="${SPK.y-170}">low tone → long waves</text><text class="m" x="${SPK.x+80}" y="${SPK.y-146}">high tone → short waves</text>
+    <text class="m" x="${SPK.x+80}" y="${SPK.y+200}">${FREQS.join(' · ')} Hz · five times each</text>`;
+  else if(mode==='surface'&&step===2)h+=ROWS.map(([g,y])=>`<text class="k" x="${X0-24}" y="${y-4}" text-anchor="end" style="fill:${gcol(g)}">${name(GEOMS,g)}</text>`).join('')+
+    `<text class="m" x="${X0}" y="520">sound →</text><text class="m" x="${fx(FAR)}" y="520" text-anchor="end">simplified plans</text>`;
+  else if(mode==='surface'&&step===3)h+=MROWS.map(([mt,y])=>`<text class="k" x="${X0-24}" y="${y-8}" text-anchor="end">${name(MATS,mt)}</text>`).join('')+
+    `<text class="m" x="${X0}" y="480">sound →</text><text class="m" x="${fx(FAR)}" y="480" text-anchor="end">same façade · three surfaces</text>`;
+  else{
+    h+=`<text class="k" x="${SPK.x-34}" y="${yBot}">Speaker</text>${hz}`;
+    h+=`<text class="m" x="${fx(-40)}" y="${yTop}">pod</text>`;
+    h+=`<text class="m" x="${fx(FAR+40)}" y="${yTop}" text-anchor="end">${mode==='surflive'?esc(setupTxt(su)):step===1?'corridor · 41.5 cm':name(GEOMS,su.geometry).toLowerCase()+' façade · both sides'}</text>`;
+    if(su.gap<=0)h+=`<text class="m" x="${fx(FAR/2)}" y="${CY+5}" text-anchor="middle">touching: no air gap</text>`;
+    else h+=`<path d="M${fx(FAR+52)} ${fy(-gh)}V${fy(gh)}" stroke="#77767A" stroke-width="1"/><text class="m" x="${fx(FAR+58)}" y="${CY+5}">${gapTxt(su.gap)}</text>`;
+    if(mode==='surflive'||step>=4){
+      const T=mode==='surflive'?shown():null,d=T&&summary(T.rows)[freq];
+      [[MID,'mid','middle · A2 · 20.5 cm'],[FAR,'far','far end · A0 · 41.5 cm']].forEach(([x,k,l])=>{
+        h+=`<text class="m" x="${fx(x)}" y="${yBot}" text-anchor="middle" style="fill:${COL[k]}">${l}</text>`;
+        const v=d&&d[k];if(!v)return;let txt,ok=v.snr>=MIN_SNR;
+        if(measure==='red'){const rd=reduction(T,freq,k);txt=rd?Math.abs(rd.db).toFixed(1)+' dB '+(rd.db>=0?'quieter':'louder'):'no bare test yet';if(rd)ok=rd.ok}
+        else txt='+'+v.snr.toFixed(1)+' dB';
+        h+=`<text class="v" x="${fx(x)}" y="${yTop-28}" text-anchor="middle" style="${ok?'':'fill:#8d8c92'}">${txt}${ok?'':' *'}</text>`})}
+    if(mode==='surface'&&step===5)h+=`<text class="m" x="${fx(FAR+58)}" y="${CY+30}">angle 0° · 45° · 90°</text>`}
+  svg.innerHTML=`<g class="lab">${h}</g>`;hzLabel()}
+function hzLabel(){const e=$('sw-hz');if(e)e.textContent=tone()+' Hz · '+(usesSim()?'simulated to scale':'animation')}
+
+/* ---------------------------------------------------------------- caption: the story, or the live controls */
+const chips=(list,cur,attr,dis)=>list.map(([k,l])=>`<button data-${attr}="${k}" aria-pressed="${String(k)===String(cur)}" ${dis?'disabled':''}>${l}</button>`).join('');
+function text(){if(cap.hidden)return;
+  if(mode==='surface'){const s=STEPS[step];
+    hudL.innerHTML='<div class="layername">Surface test</div>';hudR.innerHTML='';hudB.innerHTML='';
+    cap.innerHTML=`<div class="th"><h2>${s.t}</h2><small>${step+1} / ${STEPS.length}</small></div>
+    <p class="lead">${s.lead}${s.tip?tip(s.tip):''}</p>${s.body?`<p>${s.body}</p>`:''}
+    <div class="tnav"><button id="s-prev" ${step?'':'disabled'}>← Back</button>
+    <div class="tdots">${STEPS.map((x,i)=>`<button data-step="${i}" aria-pressed="${i===step}" aria-label="Step ${i+1}: ${x.t}"><i></i></button>`).join('')}</div>
+    <button id="s-next">${step<STEPS.length-1?'Next →':'Live surface test →'}</button></div>`;
+    cap.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>go(+b.dataset.step));
+    $('s-prev').onclick=()=>go(step-1);$('s-next').onclick=()=>step<STEPS.length-1?go(step+1):route('surflive');return}
+  const live=S.connected,bare=setup.geometry==='bare',T=shown();
+  hudL.innerHTML='<div class="layername">Live surface test</div>';hudR.innerHTML='';hudB.innerHTML='';
+  const showing=selId==='live'?'Running now: '+setupTxt(locked||setup):T?'Test #'+T.id+': '+setupTxt(T.setup):'Next test: '+setupTxt(setup);
+  cap.innerHTML=`<div class="th"><h2>Arduino 2</h2><small id="sl-status">${esc(S.supported?S.status:'Open the page in Chrome or Edge')}</small></div>
+  <p class="lead">${esc(showing)}${tip('Choose the setup, press Start test and watch the corridor. Each finished test is saved in this browser. The rings are simulated; the numbers over the receivers are measured.')}</p>
+  <div class="sgrid"><span>Geometry</span><div class="chips">${chips(GEOMS,setup.geometry,'geo')}</div>
+  <span>Material</span><div class="chips">${chips(MATS,setup.material,'mat',bare)}</div>
+  <span>Gap mm</span><div class="chips">${chips(GAPS,setup.gap,'gap')}</div>
+  <span>Angle</span><div class="chips">${chips(ANGLES.map(a=>[a,a+'°']),setup.orientation,'ang',bare)}</div>
+  <span>Tone</span><div class="chips">${chips(FREQS.map(f=>[f,f+' Hz']),freq,'freq')}</div></div>
+  ${msg?`<p class="msg">${esc(msg)}</p>`:''}
+  <div class="tnav"><div class="acts"><button id="sl-con" aria-pressed="${live}">${live?'Disconnect':'Connect Arduino'}</button><button id="sl-run" ${live&&!S.running?'':'disabled'}>${S.running?'Testing… '+(S.round?S.round+' / '+S.rounds:''):'Start test'}</button></div>
+  <button id="sl-data" aria-haspopup="dialog">Results &amp; data (${tests.length}) →</button></div>`;
+  const set=(k,v)=>{setup[k]=v;saveSetup();selId='next';text();drawLabels()};
+  cap.querySelectorAll('[data-geo]').forEach(b=>b.onclick=()=>set('geometry',b.dataset.geo));
+  cap.querySelectorAll('[data-mat]').forEach(b=>b.onclick=()=>set('material',b.dataset.mat));
+  cap.querySelectorAll('[data-gap]').forEach(b=>b.onclick=()=>set('gap',+b.dataset.gap));
+  cap.querySelectorAll('[data-ang]').forEach(b=>b.onclick=()=>set('orientation',+b.dataset.ang));
+  cap.querySelectorAll('[data-freq]').forEach(b=>b.onclick=()=>{freq=+b.dataset.freq;text();drawLabels();renderRes()});
+  $('sl-con').onclick=()=>live?AR.disconnect():AR.connect();
+  $('sl-run').onclick=()=>{locked={...setup};selId='live';msg='';AR.start()};
+  $('sl-data').onclick=openRes}
+function go(i){const n=clamp(i,0,STEPS.length-1);const changed=n!==step;step=n;if(changed)retarget();text()}
+addEventListener('keydown',e=>{if(host.hidden||mode!=='surface'||!box.hidden||e.target.tagName==='INPUT')return;
+  if(e.key==='ArrowRight')go(step+1);if(e.key==='ArrowLeft')go(step-1)});
+
+/* ---------------------------------------------------------------- results window: chart, saved tests, export */
+const box=document.createElement('div');box.id='sres';box.hidden=true;
+box.innerHTML='<div class="gm-back"></div><div class="gm-box" role="dialog" aria-modal="true" aria-labelledby="sr-title"><div class="gm-head"><h2 id="sr-title">Surface test · results &amp; data</h2><button class="gm-x" aria-label="Close">Close ✕</button></div><div id="sr-body"></div></div>';
+document.body.appendChild(box);
+const srBody=box.querySelector('#sr-body');let opener=null,ctx=null,hits=[];
+function openRes(){opener=document.activeElement;box.hidden=false;renderRes();box.querySelector('.gm-x').focus()}
+function closeRes(){if(box.hidden)return;box.hidden=true;if(opener&&opener.isConnected)opener.focus()}
+box.querySelector('.gm-back').onclick=closeRes;box.querySelector('.gm-x').onclick=closeRes;
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!box.hidden){e.stopPropagation();closeRes()}},true);
+box.addEventListener('keydown',e=>{if(e.key!=='Tab')return;const f=[...box.querySelectorAll('button:not([disabled])')];if(!f.length)return;
+  const a=f[0],z=f[f.length-1];if(e.shiftKey&&document.activeElement===a){e.preventDefault();z.focus()}else if(!e.shiftKey&&document.activeElement===z){e.preventDefault();a.focus()}});
+function renderRes(){if(box.hidden)return;const T=shown();
+  srBody.innerHTML=`<div class="gm-grid"><div>
+  <h3>${T?(T.live?'Running now':'Test #'+T.id)+' · '+esc(setupTxt(T.setup)):'No test chosen'}</h3>
+  <div class="row"><button data-meas="level" aria-pressed="${measure==='level'}">Above background</button><button data-meas="red" aria-pressed="${measure==='red'}">Reduction vs bare</button></div>
+  <canvas id="sr-chart"></canvas>
+  <p style="font-size:12px;margin-top:8px">Click a tone to show it in the corridor. Reduction = bare level at the same gap − this level (dB); positive = less sound reaches the receiver. Faded * = less than 6 dB above the background: unreliable.</p>
+  </div><div>
+  <h3>Saved tests</h3>
+  ${tests.length||selId==='live'?`<ul class="sf-list">${selId==='live'?`<li><button data-sel="live" aria-pressed="true">Running now<small>${esc(setupTxt(locked||setup))}</small></button></li>`:''}${[...tests].reverse().map(t=>`<li><button data-sel="${t.id}" aria-pressed="${selId===t.id}">#${t.id} ${esc(setupTxt(t.setup))}<small>${new Date(t.time).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</small></button><button class="x" data-del="${t.id}" aria-label="Delete test ${t.id}" title="Delete">✕</button></li>`).join('')}</ul>`:'<p>None yet. Each finished test is saved in this browser.</p>'}
+  <div class="row"><button id="sr-csv" ${tests.length?'':'disabled'}>Export CSV</button><button id="sr-next" ${selId==='next'?'disabled':''}>Show next setup</button></div>
+  <p style="font-size:12px;margin-top:14px">Firmware: Acoustic_Tests/surface_test/surface_test.ino on Arduino 2, buzzer D7, receivers A2 (middle) and A0 (far), 115200 baud. Chrome or Edge; close the Arduino IDE Serial Monitor first.</p>
+  </div></div>`;
+  srBody.querySelectorAll('[data-meas]').forEach(b=>b.onclick=()=>{measure=b.dataset.meas;renderRes();drawLabels()});
+  srBody.querySelectorAll('[data-sel]').forEach(b=>b.onclick=()=>{selId=b.dataset.sel==='live'?'live':+b.dataset.sel;refreshUi()});
+  srBody.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{const id=+b.dataset.del;if(!confirmDel(id,b))return;await dbDel(id);if(selId===id)selId='next';load()});
+  $('sr-csv').onclick=exportCsv;$('sr-next').onclick=()=>{selId='next';refreshUi()};
+  const c=$('sr-chart'),r=c.getBoundingClientRect(),d=Math.min(2,devicePixelRatio||1);c.width=Math.round(r.width*d);c.height=Math.round(r.height*d);
+  ctx=c.getContext('2d');ctx.setTransform(d,0,0,d,0,0);hits=[];const sum=T?summary(T.rows):{};
+  chart(T,sum,0,16,r.width-30,r.height-16,r.width<480);
+  c.onclick=e=>{const b=c.getBoundingClientRect(),x=e.clientX-b.left,y=e.clientY-b.top,h=hits.find(h=>x>=h.x0&&x<=h.x1&&y>=h.y0&&y<=h.y1);if(h){freq=h.f;refreshUi()}}}
+let armed=null;
+function confirmDel(id,b){if(armed===id){armed=null;return true}armed=id;b.textContent='Delete?';b.style.color='#ff3b30';setTimeout(()=>{if(armed===id){armed=null;renderRes()}},3000);return false}
+const refreshUi=()=>{if(host.hidden)return;text();drawLabels();renderRes()};
 
 /* bars per frequency: middle and far receiver, dB above background or reduction against bare */
 function chart(T,sum,x0,y0,w,h,narrow){
   ctx.font='700 10.5px Syncopate, Space Grotesk, sans-serif';ctx.fillStyle='#F2F1EC';ctx.textAlign='left';
-  ctx.fillText(measure==='red'?(narrow?'REDUCTION VS BARE (dB)':'REDUCTION VS BARE (dB, + = QUIETER)'):(narrow?'ABOVE BACKGROUND (dB)':'LEVEL ABOVE BACKGROUND (dB)'),x0,y0);
-  const top=y0+(narrow?40:16),bh=h-(narrow?60:36);if(bh<40)return;
+  ctx.fillText(measure==='red'?'REDUCTION VS BARE (dB)':'ABOVE BACKGROUND (dB)',x0,y0);
+  const top=y0+(narrow?40:22),bh=h-(narrow?62:42);if(bh<40)return;
   let vals=FREQS.map(f=>['mid','far'].map(m=>{const v=sum[f]&&sum[f][m];if(!v)return null;
     if(measure==='red'){const r=T&&reduction(T,f,m);return r&&{v:r.db,ok:r.ok}}return{v:v.snr,ok:v.snr>=MIN_SNR}}));
   const all=vals.flat().filter(Boolean).map(o=>o.v);
@@ -227,7 +397,7 @@ function chart(T,sum,x0,y0,w,h,narrow){
   ctx.strokeStyle='#26262B';ctx.fillStyle='#77767A';ctx.font='11px Space Grotesk, sans-serif';ctx.textAlign='right';
   for(let v=lo;v<=hi;v+=Math.max(5,Math.round((hi-lo)/4/5)*5)){ctx.beginPath();ctx.moveTo(x0+34,Yv(v));ctx.lineTo(x0+w,Yv(v));ctx.stroke();ctx.fillText(v,x0+28,Yv(v)+4)}
   if(measure==='level'){ctx.setLineDash([4,4]);ctx.strokeStyle='#8d8c92';ctx.beginPath();ctx.moveTo(x0+34,Yv(MIN_SNR));ctx.lineTo(x0+w,Yv(MIN_SNR));ctx.stroke();ctx.setLineDash([]);
-    if(!narrow){ctx.textAlign='left';ctx.fillText('6 dB',x0+w+4,Yv(MIN_SNR)+4)}}
+    ctx.textAlign='left';ctx.fillText('6 dB',x0+w+4,Yv(MIN_SNR)+4)}
   const gw=(w-40)/FREQS.length,bw=Math.min(28,gw*.28);
   FREQS.forEach((f,i)=>{const cx=x0+40+gw*(i+.5);
     if(f===freq){ctx.fillStyle='rgba(255,255,255,.05)';ctx.fillRect(cx-gw/2+3,top,gw-6,bh+26)}
@@ -236,73 +406,9 @@ function chart(T,sum,x0,y0,w,h,narrow){
       ctx.globalAlpha=o.ok?1:.35;ctx.fillStyle=COL[m];ctx.fillRect(bx,ya,bw,Math.max(1,yb-ya));ctx.globalAlpha=1;
       if(!o.ok){ctx.fillStyle='#8d8c92';ctx.textAlign='center';ctx.fillText('*',bx+bw/2,ya-4)}});
     ctx.fillStyle=f===freq?'#fff':'#8d8c92';ctx.textAlign='center';ctx.font=(f===freq?'700 ':'')+'12px Space Grotesk, sans-serif';ctx.fillText(f+' Hz',cx,top+bh+18)});
-  ctx.textAlign='left';ctx.font='12px Space Grotesk, sans-serif';
-  const ly=narrow?y0+20:y0;
+  ctx.textAlign='left';ctx.font='12px Space Grotesk, sans-serif';const ly=narrow?y0+20:y0;
   [['mid','Middle (A2)'],['far','Far (A0)']].forEach(([m,l],i)=>{const lx=narrow?x0+i*100:x0+w-200+i*100;ctx.fillStyle=COL[m];ctx.fillRect(lx,ly-9,10,10);ctx.fillStyle='#bdbcc0';ctx.fillText(l,lx+15,ly)});
-  if(!narrow){ctx.fillStyle='#8d8c92';ctx.textAlign='right';ctx.fillText(measure==='red'?'faded * = a reading under 6 dB above background':'faded * = under 6 dB above background, unreliable',x0+w-220,y0)}
-  if(!all.length){ctx.fillStyle='#8d8c92';ctx.textAlign='center';ctx.fillText(measure==='red'?(T?'Run a bare test at the same gap to get reductions':'No test yet'):'No readings yet',x0+w/2,top+bh/2)}}
-cv.addEventListener('click',e=>{const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,h=hits.find(h=>x>=h.x0&&x<=h.x1&&y>=h.y0&&y<=h.y1);if(h){freq=h.f;text()}});
-
-/* ---------------------------------------------------------------- panels */
-const opts=(list,cur,attr,dis)=>list.map(([k,l])=>`<button data-${attr}="${k}" aria-pressed="${String(k)===String(cur)}" ${dis?'disabled':''}>${l}</button>`).join('');
-function methodText(){
-  panel.innerHTML=`<div class="sf-txt"><h2>Phase 1 · Surface test</h2>
-  <p class="lead">How do surface geometry, texture and separation influence sound transmission between two disconnected pods?</p>
-  <h3>Objective</h3><p>Investigate acoustic interactions at a smaller scale, focusing on the relationship between two opposing surfaces rather than an entire spatial configuration.</p>
-  <h3>The rig</h3><p>A corridor between two pods. The speaker (passive buzzer, D7) sits at one end; one receiver in the middle at <b>20.5 cm</b> (A2) and one at the far end at <b>41.5 cm</b> (A0), on Arduino 2. The tested façade lines <b>both sides</b> of the corridor.</p>
-  <h3>Experimental variables</h3><ul>
-  <li><b>Distance:</b> separation between two surfaces.</li>
-  <li><b>Geometry:</b> straight, zigzag, concave, convex, wave.</li>
-  <li><b>Materiality:</b> plastic, foam, fabric.</li>
-  <li><b>Texture:</b> smooth, rough or patterned surfaces.</li>
-  <li><b>Pattern density:</b> frequency, depth and distribution of surface patterns.</li>
-  <li><b>Orientation:</b> relative angles between opposing surfaces.</li></ul>
-  <h3>Method</h3><p>For each setup the emitter plays test tones of 500, 1,000, 2,000, 3,000 and 4,000 Hz, five times each. Each receiver measures the level at exactly the emitted frequency, and the background level at the same frequency with the buzzer off.</p>
-  <h3>Measurement</h3><p>Results are expressed as sound reduction: the received level between bare pods at the same distance and frequency, minus the received level for the setup tested (dB). Positive values mean less sound reaches the receiver. Readings less than 6 dB above the background level are treated as unreliable.</p>
-  <h3>Test sequence</h3><ul>
-  <li><b>Distance:</b> bare pods at 120, 90, 60 and 30 mm, and touching.</li>
-  <li><b>Geometry:</b> at each distance, each façade.</li>
-  <li><b>Orientation:</b> the most and least effective geometries at 0°, 45° and 90°.</li>
-  <li><b>Materiality:</b> the most informative setups repeated with textiles fitted.</li></ul>
-  <div class="row"><button id="sf-go">Run the live test →</button></div></div>`;
-  $('sf-go').onclick=()=>route('surflive')}
-
-function liveText(){
-  const live=S.connected,bare=setup.geometry==='bare',T=shown();
-  panel.innerHTML=`<h2>Surface test · live</h2>
-  <p class="lead">Choose the setup in the corridor, run the test, and watch how far the sound carries.</p>
-  <h3>Arduino 2</h3>
-  <p id="sf-status" style="color:var(--mute)">${esc(S.supported?S.status:'This browser cannot talk to USB: open the page in Chrome or Edge')}</p>
-  <div class="row"><button id="sf-con" aria-pressed="${live}">${live?'Disconnect':'Connect Arduino'}</button><button id="sf-run" ${live&&!S.running?'':'disabled'}>${S.running?'Testing… '+(S.round?S.round+' / '+S.rounds:''):'Start test'}</button></div>
-  ${msg?`<p style="color:var(--fg)">${esc(msg)}</p>`:''}
-  <h3>Setup for the next test</h3>
-  <p class="sf-note">Geometry</p><div class="row">${opts(GEOMS,setup.geometry,'geo')}</div>
-  <p class="sf-note">Material</p><div class="row">${opts(MATS,setup.material,'mat',bare)}</div>
-  <p class="sf-note">Gap between the façades (mm)</p><div class="row">${opts(GAPS,setup.gap,'gap')}</div>
-  <p class="sf-note">Orientation</p><div class="row">${opts(ANGLES.map(a=>[a,a+'°']),setup.orientation,'ang',bare)}</div>
-  <p class="sf-note">Next test: <b style="color:var(--fg)">${esc(setupTxt(setup))}</b>${!bare&&!tests.some(b=>b.setup.geometry==='bare'&&b.setup.gap===setup.gap)?' · no bare test at this gap yet, so no reduction can be worked out':''}</p>
-  <h3>Show</h3>
-  <div class="row">${opts(FREQS.map(f=>[f,f+' Hz']),freq,'freq')}</div>
-  <div class="row"><button data-meas="level" aria-pressed="${measure==='level'}">Above background</button><button data-meas="red" aria-pressed="${measure==='red'}">Reduction vs bare</button></div>
-  <h3>Saved tests</h3>
-  ${tests.length||S.running?`<ul class="sf-list">${S.running||(T&&T.live)?`<li><button data-sel="live" aria-pressed="${selId==='live'}">Running now<small>${esc(setupTxt(locked||setup))}</small></button></li>`:''}${[...tests].reverse().map(t=>`<li><button data-sel="${t.id}" aria-pressed="${selId===t.id}">#${t.id} ${esc(setupTxt(t.setup))}<small>${new Date(t.time).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</small></button><button class="x" data-del="${t.id}" aria-label="Delete test ${t.id}" title="Delete">✕</button></li>`).join('')}</ul>`:'<p>None yet. Each finished test is saved in this browser.</p>'}
-  <div class="row"><button id="sf-csv" ${tests.length?'':'disabled'}>Export CSV</button></div>
-  <p class="sf-note" style="margin-top:12px">Firmware: Acoustic_Tests/surface_test/surface_test.ino, 115200 baud. Close the Arduino IDE Serial Monitor first. * = less than 6 dB above the background: too quiet to trust. Between the two receivers the drawing interpolates in a straight line; from the speaker to the middle there is no receiver.</p>`;
-  $('sf-con').onclick=()=>live?AR.disconnect():AR.connect();
-  $('sf-run').onclick=()=>{locked={...setup};selId='live';msg='';AR.start()};
-  panel.querySelectorAll('[data-geo]').forEach(b=>b.onclick=()=>{selId='next';setup.geometry=b.dataset.geo;saveSetup();text()});
-  panel.querySelectorAll('[data-mat]').forEach(b=>b.onclick=()=>{selId='next';setup.material=b.dataset.mat;saveSetup();text()});
-  panel.querySelectorAll('[data-gap]').forEach(b=>b.onclick=()=>{selId='next';setup.gap=+b.dataset.gap;saveSetup();text()});
-  panel.querySelectorAll('[data-ang]').forEach(b=>b.onclick=()=>{selId='next';setup.orientation=+b.dataset.ang;saveSetup();text()});
-  panel.querySelectorAll('[data-freq]').forEach(b=>b.onclick=()=>{freq=+b.dataset.freq;text()});
-  panel.querySelectorAll('[data-meas]').forEach(b=>b.onclick=()=>{measure=b.dataset.meas;text()});
-  panel.querySelectorAll('[data-sel]').forEach(b=>b.onclick=()=>{selId=b.dataset.sel==='live'?'live':+b.dataset.sel;text()});
-  panel.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{const id=+b.dataset.del;if(!confirmDel(id))return;await dbDel(id);if(selId===id)selId=null;load()});
-  $('sf-csv').onclick=exportCsv}
-/* two clicks to delete: the first arms the button */
-let armed=null;
-function confirmDel(id){if(armed===id){armed=null;return true}armed=id;const b=panel.querySelector(`[data-del="${id}"]`);if(b){b.textContent='Delete?';b.style.color='#ff3b30'}setTimeout(()=>{if(armed===id){armed=null;text()}},3000);return false}
-const text=()=>{if(host.hidden)return;mode==='surface'?methodText():liveText()};
+  if(!all.length){ctx.fillStyle='#8d8c92';ctx.textAlign='center';ctx.fillText(measure==='red'?(T?'Run a bare test at the same gap to get reductions':'No test chosen'):'No readings yet',x0+w/2,top+bh/2)}}
 
 function exportCsv(){if(!tests.length)return;
   const head='test_id,time,geometry,material,gap_mm,orientation_deg,freq_hz,round,receiver,distance_mm,level_db,noise_db,above_background_db';
@@ -322,14 +428,40 @@ AR.on(async()=>{
     else if(!S.connected)msg='The board disconnected before the test finished; nothing was saved.';
     locked=null}
   wasRunning=S.running;
-  const st=$('sf-status');if(st&&!host.hidden&&mode==='surflive')text()});
+  if(!host.hidden&&mode==='surflive'){text();drawLabels();renderRes()}});
 
+let lastHz=0,lastT=0;
 function page(m){return{view,drag:null,
-  show(){mode=m;host.hidden=false;document.body.classList.add('pg-surf');size();text();if(m==='surflive')load()},
-  hide(){host.hidden=true;document.body.classList.remove('pg-surf')},
+  get step(){return step},
+  show(){mode=m;host.hidden=false;cap.hidden=false;document.documentElement.classList.add('pg-surf');if(!renderer)build();fit();
+    if(viewKey()!==curKey)retarget();else drawLabels();text();if(m==='surflive')load()},
+  hide(){host.hidden=true;cap.hidden=true;document.documentElement.classList.remove('pg-surf');closeRes()},
   trackers(){return[]},
-  tick(t){if(mode===m)draw(t)}}}
+  tick(t){if(!renderer||mode!==m)return;const T=reduceMotion?0:t*.001,u=mat.uniforms;
+    const dt=lastT?clamp((t-lastT)/1000,0,.1):0;lastT=t;mixT=Math.min(1,mixT+dt/1.4);u.uMix.value=mixT;u.uT.value=T;
+    if(viewKey()!==curKey)retarget();
+    const f=tone(),corr=usesSim();
+    /* rings from one point: the speaker (first step), a far-off line source (façade rows), or the corridor's open end */
+    const sp=mode==='surface'&&(step===2||step===3)?[-500,300]:corr?[fx(FAR+40),CY]:[SPK.x+14,SPK.y];
+    const tl=corr?clamp(343000/f*MMU,60,400):clamp(26000/f,16,80),tr=corr?SIM_RATE*1.2*MMU/tl:clamp(f/700,.8,5);
+    lam+=(tl-lam)*.05;rate+=(tr-rate)*.05;u.uLam.value=lam;u.uRate.value=rate;u.uDecay.value=corr?380:900;
+    u.uSpk.value.x+=(sp[0]-u.uSpk.value.x)*.06;u.uSpk.value.y+=(-sp[1]-u.uSpk.value.y)*.06;
+    /* the corridor simulation */
+    const su=drawnSetup(),sk=corr?[su.geometry,su.gap,f].join('|'):'';
+    if(sk!==simKey){simKey=sk;sim=corr?buildSim(su,f):null;simCell=null;simAcc=0}
+    if(sim){simAcc+=reduceMotion?1:dt*SIM_RATE;let n=Math.min(6,Math.floor(simAcc));simAcc-=n;while(n--)simStep();
+      const uu=sim.u1,i0=Math.round((30-sim.x0)/DX),ie=Math.round((FAR+25-sim.x0)/DX);let mx=0,ex=0,ne=0;
+      for(let j=0;j<sim.ny;j++){const r=j*sim.nx;for(let i=i0;i<sim.nx;i++){const a=Math.abs(uu[r+i]);if(a>mx)mx=a}if(!sim.solid[r+ie]){ex+=Math.abs(uu[r+ie]);ne++}}
+      sim.max=Math.max(mx,sim.max*.985,1e-6);sim.exit+=((ne?ex/ne/sim.max*2.2:0)-sim.exit)*.05;
+      if(!simCell){simCell=new Int32Array(simPart.length/3);for(let q=0;q<simCell.length;q++)simCell[q]=cellAt(simPart[3*q+1],simPart[3*q+2])}
+      const w=A.sw,inv=1/sim.max;for(let q=0;q<simCell.length;q++){const c=simCell[q];w[simPart[3*q]]=c<0?0:uu[c]*inv}
+      geo.getAttribute('sw').needsUpdate=true}
+    u.uFx.value=corr?clamp(sim?sim.exit:0,0,1):1;
+    mouse.x+=(mouse.tx-mouse.x)*.14;mouse.y+=(mouse.ty-mouse.y)*.14;u.uMouse.value.set(mouse.x,-mouse.y);
+    renderer.render(scene,camera);
+    if(t-lastHz>400){lastHz=t;hzLabel()}}}}
 PAGES.surface=page('surface');
 PAGES.surflive=page('surflive');
 load();
+resize();
 })();
