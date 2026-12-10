@@ -164,7 +164,7 @@ void main(){
    float w0=pow(max(0.0,cos(6.2832*(r/uLam-ph))),3.0);
    float w1=pow(max(0.0,cos(6.2832*(length(p.xy-uSpk-vec2(0.0,2.0*uHw))/uLam-ph))),3.0);
    float w2=pow(max(0.0,cos(6.2832*(length(p.xy-uSpk+vec2(0.0,2.0*uHw))/uLam-ph))),3.0);
-   p.xy+=d/(r+0.001)*w0*3.5*uMove*f.z;a=mix(a,(0.06+0.94*max(w0,uRef*max(w1,w2)))*exp(-r/1100.0),f.z);}
+   p.xy+=d/(r+0.001)*w0*3.5*uMove*f.z;a=mix(a,(0.03+0.5*max(w0,uRef*max(w1,w2)))*exp(-r/1100.0),f.z);}
  if(f.y>0.01)a+=f.y*(0.35+0.45*sin(uT*3.0+rs.x*6.2832));
  if(rs.x>0.93&&f.x<0.5&&f.y<0.5&&f.z<0.5){float l=fract(uT*uMove*(0.04+0.07*rs.y)+rs.y*7.0);p.x+=l*l*80.0;p.y+=sin(l*6.0+rs.y*20.0)*8.0*l;a*=(1.0-l)*smoothstep(0.0,0.08,l);}
  vec2 dm=p.xy-uMouse;float m=exp(-dot(dm,dm)/4900.0);p.xy+=dm/(length(dm)+0.001)*m*36.0*(0.5+rs.y);a*=1.0-0.3*m;
