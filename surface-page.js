@@ -51,6 +51,7 @@ let source='tone',board=[],spkOn=false,curSound=null,sndTest=null;
 try{const o=JSON.parse(localStorage.getItem('surface-speaker')||'null');if(o){source=o.source||source;board=Array.isArray(o.board)?o.board:[]}}catch(e){}
 const saveSpk=()=>{try{localStorage.setItem('surface-speaker',JSON.stringify({source,board}))}catch(e){}};
 const mixKey=ids=>ids.join('+');
+const nAllSounds=()=>CS?CS.list().length:0;
 function applyBoard(){if(!CS)return;const ids=CS.list().map(s=>s.id);board=board.filter(id=>ids.includes(id));
   for(const id of ids){const want=spkOn&&board.includes(id);if(want&&!CS.isPlaying(id))CS.play(id,{loop:true});else if(!want&&CS.isPlaying(id))CS.stop(id)}}
 let setup={geometry:'bare',material:'plastic',spL:1,spR:1,gap:gapOf(1,1),orientation:0};
@@ -396,7 +397,7 @@ function text(){if(cap.hidden)return;
   <span>Source</span><div class="chips">${chips([['tone','Buzzer tones'],['speaker','Speaker (JBL)']],source,'src',S.running||!!sndTest)}</div>
   ${source==='tone'?`<span>Tone</span><div class="chips">${chips(FREQS.map(f=>[f,f+' Hz']),freq,'freq')}</div>`:speakerRows()}</div>
   ${msg?`<p class="msg">${esc(msg)}</p>`:''}
-  <div class="tnav"><div class="acts"><button id="sl-con" aria-pressed="${live}">${live?'Disconnect':'Connect Arduino'}</button>${S.running?`<button id="sl-stop">Stop · ${S.rows.slice(S.runStart).filter(r=>r.test===S.test).length/2} / ${FREQS.length} tones done</button>`:sndTest?`<button id="sl-sstop">Stop · ${sndTest.i+1} / ${sndTest.sounds.length} · ${sndTest.phase==='silence'?'silence':esc(sndName(sndTest.sounds[sndTest.i]))}</button>`:source==='tone'?`<button id="sl-run" ${live?'':'disabled'}>Start test · about 1 min</button>`:`<button id="sl-srun" ${live&&board.length?'':'disabled'}>${board.length?'Start sound test · '+esc(sndName(mixKey(board)))+' · 12 s':'Switch a sound on to test it'}</button>`}</div>
+  <div class="tnav"><div class="acts"><button id="sl-con" aria-pressed="${live}">${live?'Disconnect':'Connect Arduino'}</button>${S.running?`<button id="sl-stop">Stop · ${S.rows.slice(S.runStart).filter(r=>r.test===S.test).length/2} / ${FREQS.length} tones done</button>`:sndTest?`<button id="sl-sstop">Stop · ${sndTest.i+1} / ${sndTest.sounds.length} · ${sndTest.phase==='silence'?'silence':esc(sndName(sndTest.sounds[sndTest.i]))}</button>`:source==='tone'?`<button id="sl-run" ${live?'':'disabled'}>Start test · about 1 min</button>`:`<button id="sl-srun" ${live&&(board.length||nAllSounds())?'':'disabled'}>${board.length?'Start sound test · '+esc(sndName(mixKey(board)))+' · 12 s':'Test all '+nAllSounds()+' sounds · one by one · about '+Math.ceil(nAllSounds()*12/60)+' min'}</button>`}</div>
   <button id="sl-data" aria-haspopup="dialog">Results &amp; data (${tests.length}) →</button></div>`;
   const set=(k,v)=>{setup[k]=v;saveSetup();selId='next';text();drawLabels()};
   cap.querySelectorAll('[data-geo]').forEach(b=>b.onclick=()=>set('geometry',b.dataset.geo));
@@ -444,13 +445,15 @@ function speakerRows(){if(!CS)return'';const all=CS.list();
 /* ---------------------------------------------------------------- sound test: for each chosen sound, 2 s of silence (background)
    then 10 s of the sound through the speaker; both receivers' live readings are averaged (all sound, dB) */
 const avgBuf=b=>{const o={};for(const m of['mid','far']){const v=b.map(p=>allDb(p,m)).filter(x=>x!=null);o[m]=v.length?v.reduce((a,c)=>a+c,0)/v.length:null}return o};
-function sndRun(){if(!CS||sndTest||S.running||!liveNow())return;const ids=CS.list().map(s=>s.id).filter(id=>board.includes(id));if(!ids.length)return;
-  const key=mixKey(ids),names={[key]:sndName(key)};
-  sndTest={sounds:[key],mix:ids,names,setup:{...setup},display:displayInfo(),volume:CS.volume,rows:[],i:0,phase:null,t0:0,buf:[],noise:null,timer:0,
+/* with sounds switched on: one test of that mix; with none: every sound in turn, each on its own (silence, then 10 s) */
+function sndRun(){if(!CS||sndTest||S.running||!liveNow())return;const all=CS.list().map(s=>s.id),on=all.filter(id=>board.includes(id));
+  const keys=on.length?[mixKey(on)]:all,mix=on.length?on:all;if(!keys.length)return;
+  const names=Object.fromEntries(keys.map(k=>[k,sndName(k)]));
+  sndTest={sounds:keys,mix,oneByOne:!on.length,names,setup:{...setup},display:displayInfo(),volume:CS.volume,rows:[],i:0,phase:null,t0:0,buf:[],noise:null,timer:0,
     start:performance.now(),readings:[],health:healthNow()};selId='sound';msg='';sndPhase('silence')}
 function sndPhase(p){const T=sndTest;if(!T)return;T.phase=p;T.t0=performance.now();T.buf=[];
   if(p==='silence'){CS.stop();T.timer=setTimeout(()=>{T.noise=avgBuf(T.buf);sndPhase('play')},2000)}
-  else{const id=T.sounds[T.i];curSound=id;T.mix.forEach(x=>CS.play(x,{loop:true}));
+  else{const id=T.sounds[T.i];curSound=id;id.split('+').forEach(x=>CS.play(x,{loop:true}));
     T.timer=setTimeout(()=>{CS.stop();const lv=avgBuf(T.buf);
       for(const m of['mid','far'])if(lv[m]!=null&&T.noise[m]!=null)T.rows.push({sound:id,round:1,mic:m,level:lv[m],noise:T.noise[m]});
       T.i++;T.i<T.sounds.length?sndPhase('silence'):sndDone()},10000)}
@@ -460,7 +463,7 @@ function sndCollect(p){const T=sndTest;if(!T||!T.phase)return;const settle=perfo
 async function sndDone(){const T=sndTest;sndTest=null;applyBoard();
   const sounds=T.mix.map(id=>CS.list().find(s=>s.id===id)||{id,name:id,kind:''});
   try{const id=await dbAdd({time:new Date().toISOString(),started:wallTime(T.start),kind:'sound',board:'Arduino 2 · surface_test.ino + speaker',setup:T.setup,volume:T.volume,
-    sounds:T.sounds,names:T.names,mix:sounds.map(s=>({id:s.id,name:s.name,kind:s.kind,credit:s.credit||''})),display:T.display,rig:rigInfo('sound'),health:T.health,readings:T.readings,rows:T.rows});selId=id;msg='Saved as sound test #'+id+'.'}
+    sounds:T.sounds,names:T.names,oneByOne:T.oneByOne,mix:sounds.map(s=>({id:s.id,name:s.name,kind:s.kind,credit:s.credit||''})),display:T.display,rig:rigInfo('sound'),health:T.health,readings:T.readings,rows:T.rows});selId=id;msg='Saved as sound test #'+id+'.'}
   catch(e){msg='Could not save the sound test in this browser.';console.error(e)}
   await load()}
 function sndStop(why){if(!sndTest)return;clearTimeout(sndTest.timer);CS.stop();sndTest=null;applyBoard();selId='next';msg=why;refreshUi()}
@@ -595,7 +598,7 @@ const TEST_COLS=['test_id','source','started_utc','saved_utc','saved_local','tim
 function testCells(t){const s=t.setup,bare=s.geometry==='bare',rig=t.rig||{},h=t.health||{},d=t.display||{},b=d.background,mix=t.mix||[];
   return[t.id,kindOf(t)==='sound'?'speaker':'buzzer',t.started,t.time,t.time?new Date(t.time).toLocaleString():'',rig.timezone,t.board,t.boardTest,rig.firmware,rig.speaker,
     s.geometry,bare?'':name(MATS,s.material),s.spL,s.spR,s.gap,s.gap/10,bare?'':s.orientation,setupTxt(s),t.volume,
-    mix.map(m=>m.name).join(' + ')||(t.sounds?t.sounds.map(k=>sndName(k,t)).join(' + '):''),mix.map(m=>m.kind).join(' + '),mix.map(m=>m.credit).filter(Boolean).join(' | '),
+    (t.oneByOne?'each on its own: '+mix.map(m=>m.name).join(', '):mix.map(m=>m.name).join(' + '))||(t.sounds?t.sounds.map(k=>sndName(k,t)).join(' + '):''),mix.map(m=>m.kind).join(t.oneByOne?', ':' + '),mix.map(m=>m.credit).filter(Boolean).join(' | '),
     h.mid&&h.mid.resting,h.mid&&h.mid.state,h.far&&h.far.resting,h.far&&h.far.state,d.smoothing,b&&b.mid,b&&b.far,b&&b.time]}
 /* one row per test, tone (or sound) and receiver: the saved averages, plus spread and checks worked out from the readings */
 function exportCsv(){if(!tests.length)return;
