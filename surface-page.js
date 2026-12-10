@@ -98,6 +98,11 @@ style.textContent=(ref?ref.textContent.replace(/#tcap/g,'#scap').replace(/html\.
 #scap .chips button:disabled{opacity:.35}
 #scap .msg{color:var(--fg);font-size:13px;margin:6px 0 0}
 #scap .tnav .acts{display:flex;gap:6px;flex-wrap:wrap}
+#slg{box-sizing:border-box;position:absolute;z-index:3;left:50%;top:96px;transform:translateX(-50%);width:min(700px,calc(100% - 32px));height:168px;background:rgba(5,5,7,.8);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid #34343a;padding:14px 22px 8px}
+#slg[hidden]{display:none}
+@media (min-width:900px){#slg{top:auto;bottom:max(18px,env(safe-area-inset-bottom,0px));left:32px;transform:none;width:calc(100% - min(600px,54vw) - 80px)}
+  #scap.sl{left:auto;right:32px;transform:none;width:min(600px,54vw)}}#slg canvas{width:100%;height:100%;display:block;cursor:pointer}
+@media (max-width:860px){#slg{position:static;transform:none;width:auto;height:230px;border:0;border-top:1px solid var(--line);background:#000;backdrop-filter:none;padding:16px max(16px,env(safe-area-inset-left,0px)) 8px}}
 #sres{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:24px}#sres[hidden]{display:none}
 #sres .gm-back{position:absolute;inset:0;background:rgba(0,0,0,.66);backdrop-filter:blur(3px)}
 #sres .gm-box{position:relative;width:min(1080px,100%);max-height:calc(100vh - 48px);overflow:auto;background:#08080a;border:1px solid #3a3a40;padding:20px 26px 26px;box-shadow:0 20px 70px rgba(0,0,0,.8);scrollbar-width:thin;scrollbar-color:#333 transparent}
@@ -118,6 +123,9 @@ host.innerHTML='<div class="fr"><canvas></canvas><svg viewBox="0 0 1000 625" pre
 stage.appendChild(host);
 const cap=document.createElement('section');cap.id='scap';cap.hidden=true;cap.setAttribute('aria-live','polite');stage.parentNode.appendChild(cap);
 new ResizeObserver(()=>fit()).observe(cap);
+/* live page: what each receiver hears, filled in tone by tone as the Arduino reports it */
+const gcard=document.createElement('section');gcard.id='slg';gcard.hidden=true;gcard.innerHTML='<canvas></canvas>';stage.parentNode.insertBefore(gcard,cap);
+const gcv=gcard.querySelector('canvas');new ResizeObserver(()=>{fit();renderLive()}).observe(gcard);
 const frEl=host.querySelector('.fr'),cv=host.querySelector('canvas'),svg=host.querySelector('svg');
 
 /* ---------------------------------------------------------------- layout, in a 1000 × 625 frame; the corridor in mm */
@@ -241,10 +249,11 @@ function retarget(){if(!renderer)return;const t=(x=>x*x*(3-2*x))(clamp(mixT,0,1)
   for(let i=0;i<N*3;i++){A.pa[i]+=(A.pb[i]-A.pa[i])*t;A.ca[i]+=(A.cb[i]-A.ca[i])*t;A.fa[i]+=(A.fb[i]-A.fa[i])*t}
   curKey=viewKey();fill();markDirty();mixT=0;drawLabels()}
 /* The drawing (CONTENT, in frame units) is scaled to fill the space between the title and the caption. */
-const CONTENT={x0:95,x1:965,y0:95,y1:520};
+const CONTENT_STORY={x0:95,x1:965,y0:95,y1:520},CONTENT_LIVE={x0:150,x1:1000,y0:130,y1:480};
 const VIEW={k:1,ox:0,oy:0,x0:0,x1:1000,y0:0,y1:625};
-function fit(){const r=frEl.getBoundingClientRect();if(!r.width||!r.height)return;
-  const wide=innerWidth>860,top=wide?92:52,bottom=wide?cap.offsetHeight+30:6,side=wide?40:6;
+function fit(){const r=frEl.getBoundingClientRect();if(!r.width||!r.height)return;const CONTENT=mode==='surflive'?CONTENT_LIVE:CONTENT_STORY;
+  const wide=innerWidth>860,side2=!gcard.hidden&&innerWidth>=900;if(side2&&Math.abs(gcard.offsetHeight-cap.offsetHeight)>1)gcard.style.height=cap.offsetHeight+'px';else if(!side2&&gcard.style.height)gcard.style.height='';
+  const top=wide?(gcard.hidden||side2?92:96+gcard.offsetHeight+18):52,bottom=wide?cap.offsetHeight+30:6,side=wide?40:6;
   const cw=CONTENT.x1-CONTENT.x0,ch=CONTENT.y1-CONTENT.y0,aw=Math.max(10,r.width-2*side),ah=Math.max(10,r.height-top-bottom);
   const k=Math.min(aw/cw,ah/ch),ox=side+(aw-cw*k)/2-CONTENT.x0*k,oy=top+(ah-ch*k)/2-CONTENT.y0*k;
   const grew=-ox/k<VIEW.x0-60||(r.width-ox)/k>VIEW.x1+60||-oy/k<VIEW.y0-60||(r.height-oy)/k>VIEW.y1+60;
@@ -318,7 +327,7 @@ function text(){if(cap.hidden)return;
   cap.querySelectorAll('[data-mat]').forEach(b=>b.onclick=()=>set('material',b.dataset.mat));
   cap.querySelectorAll('[data-gap]').forEach(b=>b.onclick=()=>set('gap',+b.dataset.gap));
   cap.querySelectorAll('[data-ang]').forEach(b=>b.onclick=()=>set('orientation',+b.dataset.ang));
-  cap.querySelectorAll('[data-freq]').forEach(b=>b.onclick=()=>{freq=+b.dataset.freq;text();drawLabels();renderRes()});
+  cap.querySelectorAll('[data-freq]').forEach(b=>b.onclick=()=>{freq=+b.dataset.freq;refreshUi()});
   $('sl-con').onclick=()=>live?AR.disconnect():AR.connect();
   $('sl-run').onclick=()=>{locked={...setup};selId='live';msg='';AR.start()};
   $('sl-data').onclick=openRes}
@@ -349,7 +358,7 @@ function renderRes(){if(box.hidden)return;const T=shown();
   <div class="row"><button id="sr-csv" ${tests.length?'':'disabled'}>Export CSV</button><button id="sr-next" ${selId==='next'?'disabled':''}>Show next setup</button></div>
   <p style="font-size:12px;margin-top:14px">Firmware: Acoustic_Tests/surface_test/surface_test.ino on Arduino 2, buzzer D7, receivers A6 (middle) and A0 (far), 115200 baud. Chrome or Edge; close the Arduino IDE Serial Monitor first.</p>
   </div></div>`;
-  srBody.querySelectorAll('[data-meas]').forEach(b=>b.onclick=()=>{measure=b.dataset.meas;renderRes();drawLabels()});
+  srBody.querySelectorAll('[data-meas]').forEach(b=>b.onclick=()=>{measure=b.dataset.meas;renderRes();drawLabels();renderLive()});
   srBody.querySelectorAll('[data-sel]').forEach(b=>b.onclick=()=>{selId=b.dataset.sel==='live'?'live':+b.dataset.sel;refreshUi()});
   srBody.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{const id=+b.dataset.del;if(!confirmDel(id,b))return;await dbDel(id);if(selId===id)selId='next';load()});
   $('sr-csv').onclick=exportCsv;$('sr-next').onclick=()=>{selId='next';refreshUi()};
@@ -359,12 +368,17 @@ function renderRes(){if(box.hidden)return;const T=shown();
   c.onclick=e=>{const b=c.getBoundingClientRect(),x=e.clientX-b.left,y=e.clientY-b.top,h=hits.find(h=>x>=h.x0&&x<=h.x1&&y>=h.y0&&y<=h.y1);if(h){freq=h.f;refreshUi()}}}
 let armed=null;
 function confirmDel(id,b){if(armed===id){armed=null;return true}armed=id;b.textContent='Delete?';b.style.color='#ff3b30';setTimeout(()=>{if(armed===id){armed=null;renderRes()}},3000);return false}
-const refreshUi=()=>{if(host.hidden)return;text();drawLabels();renderRes()};
+const refreshUi=()=>{if(host.hidden)return;text();drawLabels();renderRes();renderLive()};
+let liveHits=[];
+function renderLive(){if(gcard.hidden)return;const r=gcv.getBoundingClientRect();if(!r.width)return;const d=Math.min(2,devicePixelRatio||1);
+  gcv.width=Math.round(r.width*d);gcv.height=Math.round(r.height*d);ctx=gcv.getContext('2d');ctx.setTransform(d,0,0,d,0,0);
+  const T=shown();hits=[];chart(T,T?summary(T.rows):{},0,12,r.width-34,r.height-12,r.width<480,true);liveHits=hits}
+gcv.onclick=e=>{const b=gcv.getBoundingClientRect(),x=e.clientX-b.left,y=e.clientY-b.top,h=liveHits.find(h=>x>=h.x0&&x<=h.x1&&y>=h.y0&&y<=h.y1);if(h){freq=h.f;refreshUi()}};
 
 /* bars per frequency: middle and far receiver, dB above background or reduction against bare */
-function chart(T,sum,x0,y0,w,h,narrow){
+function chart(T,sum,x0,y0,w,h,narrow,live){
   ctx.font='700 10.5px Syncopate, Space Grotesk, sans-serif';ctx.fillStyle='#F2F1EC';ctx.textAlign='left';
-  ctx.fillText(measure==='red'?'REDUCTION VS BARE (dB)':'ABOVE BACKGROUND (dB)',x0,y0);
+  ctx.fillText(live&&narrow?(measure==='red'?'REDUCTION VS BARE (dB)':'WHAT EACH RECEIVER HEARS'):(live?'WHAT EACH RECEIVER HEARS · ':'')+(measure==='red'?'REDUCTION VS BARE (dB)':'ABOVE BACKGROUND (dB)'),x0,y0);
   const top=y0+(narrow?40:22),bh=h-(narrow?62:42);if(bh<40)return;
   let vals=FREQS.map(f=>['mid','far'].map(m=>{const v=sum[f]&&sum[f][m];if(!v)return null;
     if(measure==='red'){const r=T&&reduction(T,f,m);return r&&{v:r.db,ok:r.ok}}return{v:v.snr,ok:v.snr>=MIN_SNR}}));
@@ -378,6 +392,7 @@ function chart(T,sum,x0,y0,w,h,narrow){
   const gw=(w-40)/FREQS.length,bw=Math.min(28,gw*.28);
   FREQS.forEach((f,i)=>{const cx=x0+40+gw*(i+.5);
     if(f===freq){ctx.fillStyle='rgba(255,255,255,.05)';ctx.fillRect(cx-gw/2+3,top,gw-6,bh+26)}
+    if(live&&S.playing===f){ctx.strokeStyle='#FFD45E';ctx.lineWidth=1.5;ctx.strokeRect(cx-gw/2+3,top,gw-6,bh+26);ctx.lineWidth=1;ctx.fillStyle='#FFD45E';ctx.textAlign='center';ctx.font='700 10px Syncopate, sans-serif';ctx.fillText('PLAYING',cx,top+12)}
     hits.push({x0:cx-gw/2,x1:cx+gw/2,y0:top,y1:top+bh+26,f});
     vals[i].forEach((o,j)=>{if(!o)return;const m=j?'far':'mid',bx=cx+(j?2:-2-bw),ya=Yv(Math.max(0,o.v)),yb=Yv(Math.min(0,o.v));
       ctx.globalAlpha=o.ok?1:.35;ctx.fillStyle=COL[m];ctx.fillRect(bx,ya,bw,Math.max(1,yb-ya));ctx.globalAlpha=1;
@@ -385,7 +400,7 @@ function chart(T,sum,x0,y0,w,h,narrow){
     ctx.fillStyle=f===freq?'#fff':'#8d8c92';ctx.textAlign='center';ctx.font=(f===freq?'700 ':'')+'12px Space Grotesk, sans-serif';ctx.fillText(f+' Hz',cx,top+bh+18)});
   ctx.textAlign='left';ctx.font='12px Space Grotesk, sans-serif';const ly=narrow?y0+20:y0;
   [['mid','Middle (A6)'],['far','Far (A0)']].forEach(([m,l],i)=>{const lx=narrow?x0+i*100:x0+w-200+i*100;ctx.fillStyle=COL[m];ctx.fillRect(lx,ly-9,10,10);ctx.fillStyle='#bdbcc0';ctx.fillText(l,lx+15,ly)});
-  if(!all.length){ctx.fillStyle='#8d8c92';ctx.textAlign='center';ctx.fillText(measure==='red'?(T?'Run a bare test at the same gap to get reductions':'No test chosen'):'No readings yet',x0+w/2,top+bh/2)}}
+  if(!all.length){ctx.fillStyle='#8d8c92';ctx.textAlign='center';ctx.fillText(measure==='red'?(T?'Run a bare test at the same gap to get reductions':'No test chosen'):live?(S.running?'Listening… the first tone is on its way':'Press Start test: the bars fill in as each tone plays'):'No readings yet',x0+w/2,top+bh/2)}}
 
 function exportCsv(){if(!tests.length)return;
   const head='test_id,time,geometry,material,gap_mm,orientation_deg,freq_hz,round,receiver,distance_mm,level_db,noise_db,above_background_db';
@@ -405,14 +420,14 @@ AR.on(async()=>{
     else if(!S.connected)msg='The board disconnected before the test finished; nothing was saved.';
     locked=null}
   wasRunning=S.running;
-  if(!host.hidden&&mode==='surflive'){text();drawLabels();renderRes()}});
+  if(!host.hidden&&mode==='surflive'){text();drawLabels();renderRes();renderLive()}});
 
 let lastHz=0,lastT=0,lastF=0;
 function page(m){return{view,drag:null,
   get step(){return step},
-  show(){mode=m;host.hidden=false;cap.hidden=false;document.documentElement.classList.add('pg-surf');if(!renderer)build();fit();
+  show(){mode=m;host.hidden=false;cap.hidden=false;gcard.hidden=m!=='surflive';cap.classList.toggle('sl',m==='surflive');document.documentElement.classList.add('pg-surf');if(!renderer)build();fit();
     if(viewKey()!==curKey)retarget();else drawLabels();text();if(m==='surflive')load()},
-  hide(){host.hidden=true;cap.hidden=true;document.documentElement.classList.remove('pg-surf');closeRes()},
+  hide(){host.hidden=true;cap.hidden=true;gcard.hidden=true;document.documentElement.classList.remove('pg-surf');closeRes()},
   trackers(){return[]},
   tick(t){if(!renderer||mode!==m)return;const T=reduceMotion?0:t*.001,u=mat.uniforms;
     const dt=lastT?clamp((t-lastT)/1000,0,.1):0;lastT=t;mixT=Math.min(1,mixT+dt/1.4);u.uMix.value=mixT;u.uT.value=T;
