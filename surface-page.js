@@ -502,8 +502,8 @@ async function calibrateSounds(){if(!CS||sndCal||volCal||sndTest||S.running||!li
   const level=(ps,m)=>powDb(ps.map(p=>allDb(p,m)).filter(x=>x!=null)),peak=ps=>Math.max(-99,...ps.flatMap(p=>[allDb(p,'mid'),allDb(p,'far')]));
   const bgNow=async()=>{sndCalNow='background';text();const t0=performance.now()+300;await wait(3000);const ps=since(t0);return{mid:level(ps,'mid'),far:level(ps,'far')}};
   const ids=CS.list().filter(x=>x.real!=null).map(x=>x.id).sort((a,b)=>(a==='train'?-1:0)-(b==='train'?-1:0));
-  const out={};let ok=true;
-  try{let B=await bgNow();
+  const out={};let ok=true,B=null;
+  try{B=await bgNow();
     for(const id of ids){if(!S.connected){ok=false;break}let boost=0,res=null;const tried=new Set();
       for(let k=0;k<5;k++){tried.add(boost);const g=CS.baseGain(id)+boost;sndCalNow=sndName(id)+(boost?` (${boost>0?'+':''}${boost} dB)`:'');text();
         await CS.play(id,{loop:true,gain:g});await wait(600);const t0=performance.now();await wait(4000);CS.stop(id);const ps=since(t0);
@@ -518,9 +518,10 @@ async function calibrateSounds(){if(!CS||sndCal||volCal||sndTest||S.running||!li
       out[id]={measured:meas,through:meas?+((sig('mid')+sig('far'))/2-res.g).toFixed(2):null,tested_gain:+res.g.toFixed(1),above_bg:+res.ex.toFixed(1),peak:+res.pk.toFixed(1)};
       await wait(500)}
     const B2=await bgNow();B={mid:(B.mid+B2.mid)/2,far:(B.far+B2.far)/2}}
+  catch(e){console.error(e);ok=false}
   finally{CS.stop();sndCal=false;sndCalNow=''}
   const ref=out.train;
-  if(ok&&ref&&ref.measured){
+  try{if(ok&&ref&&ref.measured){
     /* the train plays at its file-based gain; everything else is set relative to it, as heard */
     const A=ref.through+CS.fileGain('train');
     for(const id of ids){const o=out[id],r=CS.list().find(x=>x.id===id).real;o.real_dba=r;
@@ -530,7 +531,8 @@ async function calibrateSounds(){if(!CS||sndCal||volCal||sndTest||S.running||!li
       under=ids.filter(id=>out[id].measured&&out[id].predicted_above_bg<6).map(id=>sndName(id));
     msg=`Sounds calibrated at the receivers: ${n} of ${ids.length}.`+(miss.length?` Could not hear ${miss.join(', ')} even boosted, so ${miss.length>1?'they keep':'it keeps'} the file-based level.`:'')
       +(under.length?` At this volume ${under.join(', ')} will sit under the background in tests (set right, just too quiet to measure).`:'')}
-  else msg=S.connected?'Sound calibration needs the train to be heard clearly; nothing was changed. Calibrate the volume first.':'The board disconnected; sound calibration stopped, nothing was changed.';
+  else msg=S.connected?'Sound calibration needs the train to be heard clearly; nothing was changed. Calibrate the volume first.':'The board disconnected; sound calibration stopped, nothing was changed.'}
+  catch(e){console.error(e);msg='Sound calibration failed at the end ('+e.message+'); nothing was changed.'}
   spkOn=was;applyBoard();text()}
 function soundCalInfo(){const c=CS&&CS.cal;return c?{time:c.time,volume:c.volume}:null}
 
