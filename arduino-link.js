@@ -1,13 +1,13 @@
 "use strict";
 /* Live link to the Arduino test rig over Web Serial (Chrome / Edge, on localhost or https).
-   Reads what surface_test.ino (Phase 1, buzzer on D7, receivers A6 middle + A0 far) prints in the Serial Monitor
-   (pod_pair_test.ino prints the same format with cube/right/left mics):
-     "  TEST 3  - ..."                       a test starts
-     "Round 2 of 5"                          a round starts
-     "   500 Hz  |  mid (A6)    23.4 /  3.1  |  far (A0) ..."   one tone: level / background per mic
-       (the "   500 Hz" part arrives on its own the moment the tone starts, the rest when it stops)
+   Reads what surface_test.ino (Phase 1, buzzer on D7, receivers A6 middle + A0 far) prints in the Serial Monitor:
+     "S,2000,1,41.2,37.5"                    live, about 10 a second: listening frequency, tone on, middle dB, far dB
+     "TEST 3  - ..."                         a test starts
+     "Round 1 of 1"                          a round starts
+     "   500 Hz  |  mid (A6)    23.4 /  3.1  |  far (A0) ..."   one tone done: average level / background per mic
      "DONE"                                  the test is finished
-   and can send "RUN" to start a test.
+   and sends "RUN" to start a test, "STOP" to end it, "F2000" to listen at 2000 Hz between tests.
+   Listeners get (state, kind): kind 'stream' for a live reading, otherwise undefined.
    Only one program can use the board at a time: close the Arduino IDE's Serial Monitor first. */
 (()=>{
 const MICS=[['mid','Middle (A6) · 20.5 cm'],['far','Far (A0) · 41.5 cm']];
@@ -18,10 +18,12 @@ const S={supported:'serial' in navigator,connected:false,status:'Not connected',
   last:null,     /* latest tone: {freq, round, mics:{cube:{level,noise}, ...}} */
   rows:[],       /* every tone of every test this session: {test, freq, round, mic, level, noise} */
   runStart:0,    /* index in rows where the current test began */
-  summary:null}; /* last finished test: {test, freqs:[...], snr:{freq:{mic:dB}}} */
+  summary:null,  /* last finished test: {test, freqs:[...], snr:{freq:{mic:dB}}} */
+  stream:[],     /* live readings, last few minutes: {t (ms, performance.now), freq, on, mid, far} */
+  listenFreq:null};
 let port=null,reader=null,closed=null,buf='';
 
-const emit=()=>listeners.forEach(f=>{try{f(S)}catch(e){console.error(e)}});
+const emit=kind=>listeners.forEach(f=>{try{f(S,kind)}catch(e){console.error(e)}});
 const setStatus=s=>{S.status=s;emit()};
 
 function summarise(test){
@@ -32,14 +34,18 @@ function summarise(test){
 
 function line(raw){
   const l=raw.replace(/\r/g,'');let m;
-  if(/^READY/.test(l.trim())){S.running=false;S.playing=null;setStatus('Connected · ready: press Start test');return}
+  if((m=l.match(/^S,(\d+),([01]),(-?[\d.]+),(-?[\d.]+)/))){
+    const r={t:performance.now(),freq:+m[1],on:m[2]==='1',mid:+m[3],far:+m[4]};S.stream.push(r);if(S.stream.length>3000)S.stream.splice(0,500);
+    S.playing=r.on?r.freq:null;emit('stream');return}
+  if(/^READY/.test(l.trim())){S.running=false;S.playing=null;if(S.listenFreq)send('F'+S.listenFreq);setStatus('Connected · listening');return}
+  if(l.trim()==='STOPPED'){S.running=false;S.playing=null;setStatus('Test stopped · nothing saved');return}
   if((m=l.match(/^\s*TEST\s+(\d+)/))){S.test=+m[1];S.round=0;S.running=true;S.runStart=S.rows.length;S.last=null;setStatus('Test '+S.test+' running…');return}
   if((m=l.match(/^Round\s+(\d+)\s+of\s+(\d+)/))){S.round=+m[1];S.rounds=+m[2];setStatus('Test '+S.test+' · round '+S.round+' of '+S.rounds);return}
   if((m=l.match(/^\s*(\d+)\s*Hz\s*\|(.*)$/))){
     const freq=+m[1],mics={};
     m[2].split('|').forEach(seg=>{const k=seg.match(/(mid|far|cube|right|left)\s*\(A\d\)\s*(-?[\d.]+)\s*\/\s*(-?[\d.]+)/);
       if(k){mics[k[1]]={level:+k[2],noise:+k[3]};S.rows.push({test:S.test,freq,round:S.round,mic:k[1],level:+k[2],noise:+k[3]})}});
-    S.last={freq,round:S.round,mics};S.playing=null;emit();return}
+    S.last={freq,round:S.round,mics};emit();return}
   if(l.trim()==='DONE'){S.running=false;S.playing=null;S.summary=summarise(S.test);setStatus('Test '+S.test+' finished · press Start test for another');return}
 }
 
@@ -48,8 +54,7 @@ async function readLoop(){
   reader=dec.readable.getReader();
   try{for(;;){const{value,done}=await reader.read();if(done)break;
     buf+=value;let i;while((i=buf.indexOf('\n'))>=0){line(buf.slice(0,i));buf=buf.slice(i+1)}
-    const m=buf.match(/^\s*(\d+)\s*Hz\s*$/);   /* a tone line has started: that tone is playing now */
-    if(m&&S.playing!==+m[1]){S.playing=+m[1];emit()}}}
+  }}
   catch(e){console.warn('Arduino read stopped:',e)}
   finally{reader.releaseLock()}}
 
@@ -66,6 +71,10 @@ async function disconnect(){
   try{if(reader)await reader.cancel();await closed;if(port)await port.close()}catch(e){console.warn(e)}
   port=null;reader=null;S.connected=false;S.running=false;S.playing=null;setStatus('Not connected')}
 
+async function send(text){if(!port||!port.writable)return false;
+  const w=port.writable.getWriter();try{await w.write(new TextEncoder().encode(text+'\n'))}finally{w.releaseLock()}return true}
+function listen(f){S.listenFreq=f;if(!S.running)send('F'+f)}
+function stop(){send('STOP')}
 async function start(){
   if(!port||!port.writable){setStatus('Connect the Arduino first');return}
   const w=port.writable.getWriter();try{await w.write(new TextEncoder().encode('RUN\n'))}finally{w.releaseLock()}}
@@ -78,5 +87,5 @@ function saveCsv(){
   a.download='arduino-test-'+new Date().toISOString().slice(0,16).replace(/[:T]/g,'-')+'.csv';a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 
-window.ARDUINO={state:S,MICS,MIN_SNR,connect,disconnect,start,saveCsv,on(f){listeners.add(f);return()=>listeners.delete(f)}};
+window.ARDUINO={state:S,MICS,MIN_SNR,connect,disconnect,start,stop,listen,saveCsv,on(f){listeners.add(f);return()=>listeners.delete(f)}};
 })();
