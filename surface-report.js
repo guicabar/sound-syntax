@@ -99,7 +99,7 @@ async function make(D){
   h2('Scale');
   para(D.scaleTip,{sz:8.8});
   h2('How to read the numbers');
-  para(`Level: "all sound", the rms of everything a receiver hears, in dB (20 log10 of the rms in ADC counts). Relative dB from the same mics, not dB SPL. Background: the same, in the silence just before. Above background = level - background; below ${D.minSnr} dB a result is too quiet to trust and is shown faded. Reduction vs bare = the bare corridor's level (same spacers, same source) - this test's level: positive means less sound reaches that receiver. Resting value: each mic's idle reading, about 512 when wired right; outside 400-620 it is off-centre, below 150 or above 870 check the wiring.`,{sz:8.8});
+  para(`Level: "all sound", the rms of everything a receiver hears, in dB (20 log10 of the rms in ADC counts). Relative dB from the same mics, not dB SPL. Background: the same, in the silence just before. Above background = level - background; below ${D.minSnr} dB a result is too quiet to trust and is shown faded. Reduction vs bare = the bare corridor's level (same spacers and source; for the speaker also the same volume and loudness balance) - this test's level: positive means less sound reaches that receiver. Resting value: each mic's idle reading, about 512 when wired right; outside 400-620 it is off-centre, below 150 or above 870 check the wiring.`,{sz:8.8});
   h2(D.picked?'Tests in this report':'All tests');
   table([['#',8],['Started',24],['Source',15],['Setup',59],['Above bg',22,'r'],['Reduction',26,'r'],['Mics at start',24]],
     ts.map(t=>{const a=m=>mean(t.rows.filter(r=>r.mic===m).map(r=>r.above)),rd=m=>mean(t.rows.filter(r=>r.mic===m).map(r=>r.red)),h=t.health;
@@ -140,7 +140,7 @@ async function make(D){
       ['Mics at start',h?`middle resting ${h.mid.resting??'-'} (${h.mid.state||'-'}) · far resting ${h.far.resting??'-'} (${h.far.state||'-'})`:'not recorded'],
       ['Live view',d?`smoothing ${(+d.smoothing).toFixed(2)}`+(d.background?` · background middle ${f1(d.background.mid)} dB, far ${f1(d.background.far)} dB`:' · no background recorded'):'not recorded'],
       ['Readings saved',t.nReadings?String(t.nReadings):'none (test saved before readings were kept)'],
-      ['Bare reference',t.geometry==='bare'?'this is a bare reference':bareIds.length?bareIds.map(id=>'test #'+id+(ts.some(x=>x.id===id)?'':' (not in this report)')).join(', '):'none with the same spacers and source']]);
+      ['Bare reference',t.geometry==='bare'?'this is a bare reference':bareIds.length?bareIds.map(id=>'test #'+id+(ts.some(x=>x.id===id)?'':' (not in this report)')).join(', '):t.source==='speaker'?'none with the same spacers, volume and loudness balance':'none with the same spacers and source']]);
     const grp=fn=>t.keys.map(({k,label})=>{const v={},fd={};for(const m of['mid','far']){const r=t.rows.find(r=>r.key===k&&r.mic===m);v[m]=r?fn(r):null;fd[m]=r?!r.ok:false}return{label,vals:v,faded:fd}});
     bars('Above background (dB) · dashed = '+D.minSnr+' dB, the least to trust',grp(r=>r.above),{ref:D.minSnr,h:40});
     if(t.rows.some(r=>r.red!=null)){bars('Reduction vs bare (dB) · positive = quieter',t.keys.map(({k,label})=>{const v={},fd={};

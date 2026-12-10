@@ -84,7 +84,10 @@ function summary(rows){const out={},rk=r=>r.sound??r.freq;
 const shown=()=>selId==='sound'?(sndTest?{live:true,kind:'sound',setup:sndTest.setup,display:sndTest.display,sounds:sndTest.sounds,names:sndTest.names,rows:sndTest.rows}:null):selId==='live'?(S.running||S.rows.length>S.runStart?{live:true,setup:locked||setup,rows:S.rows.slice(S.runStart).filter(r=>r.test===S.test)}:null):selId==='next'?null:tests.find(t=>t.id===selId)||null;
 /* the bare reference for a test: the latest saved bare test at the same gap */
 const kindOf=t=>t.kind||'tone';
-const bareFor=t=>t&&t.setup.geometry!=='bare'?[...tests].reverse().find(b=>b.setup.geometry==='bare'&&(t.setup.spL!=null&&b.setup.spL!=null?b.setup.spL===t.setup.spL&&b.setup.spR===t.setup.spR:b.setup.gap===t.setup.gap)&&kindOf(b)===kindOf(t))||null:null;
+/* a speaker test is only compared with a bare one played the same way: same volume (and volume control) and same loudness balance */
+const playedAlike=(a,b)=>kindOf(a)!=='sound'||(Math.abs((a.volume??-1)-(b.volume??-1))<.005&&(a.volumeControl&&a.volumeControl.mode)===(b.volumeControl&&b.volumeControl.mode)
+  &&!!(a.levelled&&a.levelled.real_ref_dba)===!!(b.levelled&&b.levelled.real_ref_dba));
+const bareFor=t=>t&&t.setup.geometry!=='bare'?[...tests].reverse().find(b=>b.setup.geometry==='bare'&&(t.setup.spL!=null&&b.setup.spL!=null?b.setup.spL===t.setup.spL&&b.setup.spR===t.setup.spR:b.setup.gap===t.setup.gap)&&kindOf(b)===kindOf(t)&&playedAlike(t,b))||null:null;
 /* a test's bars: its tones, or the sounds it played */
 const keysOf=T=>T&&T.kind==='sound'?T.sounds:FREQS;
 const showKey=T=>T&&T.kind==='sound'?(T.sounds.includes(curSound)?curSound:T.sounds[0]):freq;
@@ -463,22 +466,25 @@ function speakerRows(){if(!CS)return'';const all=CS.list();
   <span>Speaker</span><div class="chips"><button id="sp-play" class="spk" ${sndTest||!board.length?'disabled':''}>${spkOn&&board.length?'■ Stop':'▶ Play'}${board.length?' · '+board.length+' sound'+(board.length>1?'s':''):''}</button>
   <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;letter-spacing:.1em;color:#8d8c92;padding:0 6px" title="${CS.system?'Sets the computer\'s output volume'+(CS.system.device?' ('+esc(CS.system.device)+')':'')+', which a Bluetooth speaker follows. The speaker\'s own buttons move this bar too.':'Sets this page\'s volume only. Run python3 serve.py (instead of python -m http.server) to control the computer\'s and the speaker\'s volume.'}">${CS.system?'SYSTEM VOL':'VOL'} <span class="vwrap"><input id="sp-vol" type="range" min="0" max="1" step="0.01" value="${CS.volume}" style="width:96px" ${sndTest||volCal?'disabled':''}><i class="vmark" style="left:calc(${scaleVol.v*100}% + ${(0.5-scaleVol.v)*14}px)" title="Scale level ${Math.round(scaleVol.v*100)}%"></i></span><output id="sp-vo">${Math.round(CS.volume*100)}%${CS.system&&CS.system.muted?' · muted':''}</output>${CS.system&&CS.system.device?`<span style="color:#77767A;letter-spacing:.04em">${esc(CS.system.device)}</span>`:''}</label>
   <button id="sp-scale" aria-pressed="${atScale()}" ${sndTest||volCal?'disabled':''} title="Set the volume to the scale level (${Math.round(scaleVol.v*100)}%, ${scaleVol.time?'calibrated '+new Date(scaleVol.time).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}):'estimated: press Calibrate with the board connected'}): the loudest real sound (85 dBA) sits just under the top of what the receivers can measure">◎ Scale</button>
-  <button id="sp-cal" ${sndTest||volCal||S.running||!liveNow()?'disabled':''} title="${liveNow()?'Plays the machinery sound and turns the volume down until the receivers stop maxing out (about 10–20 s). Sets the scale mark.':'Connect Arduino 2 to calibrate'}">${volCal?'Calibrating… '+Math.round(CS.volume*100)+'%':'Calibrate'}</button>
+  <button id="sp-cal" ${sndTest||volCal||S.running||!liveNow()?'disabled':''} title="${liveNow()?'Plays the first 10 s of the train (the loudest sound) at different volumes and keeps the highest one that stays under the receivers\' ceiling (about 1–1.5 min). Sets the scale mark.':'Connect Arduino 2 to calibrate'}">${volCal?'Calibrating… '+Math.round(CS.volume*100)+'%':'Calibrate'}</button>
   <button id="sp-add" ${sndTest?'disabled':''}>+ Add sound</button><input id="sp-file" type="file" accept="audio/*" multiple hidden></div>`}
 
-/* calibrate: play machinery (the steadiest of the loudest sounds) and step the volume down 2 dB at a time until neither
-   receiver comes near the ceiling over 1.5 s; then 2 dB more, for the train's peaks */
-const CEIL=49.5,STEP=Math.pow(10,-2/20);
-async function calibrateVolume(){if(!CS||volCal||sndTest||S.running||!liveNow())return;volCal=true;const was=spkOn;spkOn=false;applyBoard();CS.stop();
-  const wait=ms=>new Promise(r=>setTimeout(r,ms)),peak=()=>{const t=performance.now();
-    return Math.max(-99,...S.stream.filter(p=>p.t>t-1500&&p.midRms!=null).flatMap(p=>[allDb(p,'mid'),allDb(p,'far')]))};
-  let v=1,ok=false;CS.setVolume(v);text();await CS.play('machinery',{loop:true});await wait(800);
-  try{for(let i=0;i<30&&v>.03;i++){await wait(1500);if(!S.connected)break;const pk=peak();
-      if(pk<CEIL){ok=true;break}v*=STEP;CS.setVolume(v);text()}}
-  finally{CS.stop('machinery')}
+/* calibrate: find the highest volume at which the train (the loudest sound, with the biggest peaks) stays under the
+   receivers' ceiling over the same first 10 s a sound test plays. A halving search over whole percent steps, because the
+   Mac's volume is not linear (about 6 tries, 1 minute). */
+const CEIL=49;
+async function calibrateVolume(){if(!CS||volCal||sndTest||S.running||!liveNow())return;volCal=true;const was=spkOn;spkOn=false;applyBoard();CS.stop();text();
+  const wait=ms=>new Promise(r=>setTimeout(r,ms));
+  async function tryAt(pc){CS.setVolume(pc/100);text();await wait(700);const t0=performance.now();await CS.play('train',{loop:false});await wait(10300);CS.stop('train');
+    return Math.max(-99,...S.stream.filter(p=>p.t>t0+300&&p.midRms!=null).flatMap(p=>[allDb(p,'mid'),allDb(p,'far')]))}
+  let lo=0,hi=101,found=null;
+  try{for(let i=0;i<8&&hi-lo>1&&S.connected;i++){const pc=i===0?100:Math.round((lo+hi)/2);const pk=await tryAt(pc);
+      if(pk<CEIL){lo=pc;found={pc,pk}}else hi=pc;await wait(800)}}
+  finally{CS.stop('train')}
   volCal=false;
-  if(ok){scaleVol={v:+(v*STEP).toFixed(3),time:new Date().toISOString(),mode:CS.system?'system':'page',device:CS.system?CS.system.device:''};try{localStorage.setItem('surface-scale-volume',JSON.stringify(scaleVol))}catch(e){}
-    CS.setVolume(scaleVol.v);msg=`Scale level set: ${Math.round(scaleVol.v*100)}%${CS.system?' system volume'+(CS.system.device?' ('+CS.system.device+')':''):' (page volume)'}: machinery peaked under the ceiling, then one step lower for the train's peaks.`}
+  if(found&&S.connected){scaleVol={v:found.pc/100,time:new Date().toISOString(),mode:CS.system?'system':'page',device:CS.system?CS.system.device:'',peak:+found.pk.toFixed(1)};
+    try{localStorage.setItem('surface-scale-volume',JSON.stringify(scaleVol))}catch(e){}
+    CS.setVolume(scaleVol.v);msg=`Scale level set: ${found.pc}%${CS.system?' system volume'+(CS.system.device?' ('+CS.system.device+')':''):' (page volume)'}. The train peaks at ${found.pk.toFixed(1)} dB, just under the ceiling (~51 dB).`}
   else{CS.setVolume(scaleVol.v);msg=S.connected?'Calibration did not find a level under the ceiling; the scale mark is unchanged. Check the speaker is on and pointing into the box.':'The board disconnected; calibration stopped.'}
   spkOn=was;applyBoard();text()}
 
