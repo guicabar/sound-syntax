@@ -11,9 +11,10 @@ const DB=window.TESTDB;
 const TONES=[500,1000,2000,3000,4000];
 
 const style=document.createElement('style');
-style.textContent=`#tw{position:absolute;left:0;top:0;bottom:0;right:var(--panelw);display:flex;align-items:center;justify-content:center;padding:120px 28px 64px;pointer-events:none}
+style.textContent=`html.pg-test{--panelw:0px}html.pg-test aside,html.pg-test #frame{display:none}
+#tw{position:absolute;left:0;top:0;bottom:0;right:0;display:flex;align-items:center;justify-content:center;padding:96px 28px calc(var(--caph,170px) + 34px);pointer-events:none;container-type:size}
 #tw[hidden]{display:none}
-#tw .fr{position:relative;width:min(100%,calc((100vh - 190px)*1.6));aspect-ratio:16/10}
+#tw .fr{position:relative;width:min(100cqw,160cqh);aspect-ratio:16/10}
 #tw canvas,#tw svg{position:absolute;inset:0;width:100%;height:100%}
 #tw svg text{font-family:'Space Grotesk',system-ui,sans-serif;fill:#d8d7d2;font-size:17px;paint-order:stroke;stroke:#000;stroke-width:4px}
 #tw svg .k{font:700 13px Syncopate,'Space Grotesk',sans-serif;letter-spacing:.2em;fill:#F2F1EC;text-transform:uppercase}
@@ -38,13 +39,31 @@ style.textContent=`#tw{position:absolute;left:0;top:0;bottom:0;right:var(--panel
 #inv .ix{border:0;background:none;padding:0;color:#8d8c92;flex-direction:row}
 .pick{display:grid;grid-template-columns:repeat(3,52px);gap:6px;margin:0 0 12px}.pick button{height:52px;padding:0;position:relative}
 .pick button b{position:absolute;left:4px;right:4px;bottom:4px;height:5px}
+#tcap{position:absolute;z-index:3;left:50%;bottom:max(18px,env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:min(700px,calc(100% - 32px));max-height:calc(100% - 140px);overflow:auto;background:rgba(5,5,7,.8);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid #34343a;padding:16px 22px 10px;scrollbar-width:thin}
+#tcap[hidden]{display:none}
+#tcap .th{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:0 0 6px}
+#tcap h2{font:700 15px/1.4 var(--wide);letter-spacing:.12em;text-transform:uppercase;margin:0}
+#tcap .th small{font:500 12px var(--sans);color:var(--mute);letter-spacing:.12em;white-space:nowrap}
+#tcap p{margin:0 0 8px;color:var(--mute);font-size:13.5px}#tcap p.lead{color:var(--fg);font-size:16.5px;line-height:1.45}
+#tcap h3{font:700 10px/1.4 var(--wide);letter-spacing:.2em;text-transform:uppercase;color:var(--fg);margin:14px 0 8px}
+#tcap .tnav{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;border-top:1px solid #222;padding-top:6px}
+#tcap .tdots{display:flex;gap:2px}#tcap .tdots button{width:30px;height:30px;padding:0;display:grid;place-items:center;border:0}
+#tcap .tdots i{display:block;width:8px;height:8px;border-radius:50%;border:1px solid #8d8c92;transition:background .2s,transform .2s}
+#tcap .tdots button:hover i{border-color:#fff}#tcap .tdots button[aria-pressed="true"] i{background:#fff;border-color:#fff;transform:scale(1.25)}
+#tcap .tnav>button{min-width:84px}#tcap .tnav>button:last-child{text-align:right}
+#tcap .run{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 22px;align-items:center;margin-top:4px}#tcap .run .pick{margin:0;grid-template-columns:repeat(3,38px);gap:4px}#tcap .run .pick button{height:38px;font-size:11px}#tcap .run p{margin:0 0 6px}
 @media (max-width:860px){#tw{right:0;padding:58px 8px 8px;container-type:size}#tw .fr{width:min(100cqw,160cqh)}
+  #tcap{position:static;transform:none;width:auto;max-height:none;border:0;border-top:1px solid var(--line);background:#000;backdrop-filter:none;padding:18px max(16px,env(safe-area-inset-left,0px)) calc(26px + env(safe-area-inset-bottom,0px))}
+  #tcap .tdots button{width:28px;min-height:40px}#tcap .tnav>button{min-width:0;min-height:40px}#tcap .tnav{gap:4px}
   #tw svg text{font-size:21px}#tw svg .k{font-size:16px}#tw svg .m{font-size:18px}.tsteps button{width:36px;height:36px}}
 @media (max-width:600px){#tw svg text{font-size:25px}#tw svg .k{font-size:19px}#tw svg .m{font-size:21px}}`;
 document.head.appendChild(style);
 const host=document.createElement('div');host.id='tw';host.hidden=true;
 host.innerHTML='<div class="fr"><canvas></canvas><svg viewBox="0 0 1000 625" preserveAspectRatio="xMidYMid meet"></svg></div>';
 stage.appendChild(host);
+const cap=document.createElement('section');cap.id='tcap';cap.hidden=true;cap.setAttribute('aria-live','polite');stage.parentNode.appendChild(cap);
+/* the drawing leaves room for the caption under it */
+new ResizeObserver(()=>{host.style.setProperty('--caph',(innerWidth>860?cap.offsetHeight:0)+'px')}).observe(cap);
 const frEl=host.querySelector('.fr'),cv=host.querySelector('canvas'),svg=host.querySelector('svg');
 
 /* ---------------------------------------------------------------- pods and their façades (remembered in this browser) */
@@ -253,22 +272,22 @@ function runPanel(){
   let grid='';for(let j=0;j<3;j++)for(let i=0;i<3;i++){const id='P'+i+j+'0',f=fac[id];
     grid+=`<button data-pod="${id}" aria-pressed="${id===invPod}" aria-label="Pod ${i+1}·${j+1}: ${esc(fname(f||'empty'))}. Choose its façade">${i+1}·${j+1}${f?`<b style="background:${fcol(f)}"></b>`:''}</button>`}
   const n=IDS.filter(id=>fac[id]).length;
-  return`<h3>1 · Dress the pods ${tip('Click a pod here or in the picture: a small inventory opens with the four façades. Your choices are remembered in this browser.')}</h3>
-  <div class="pick">${grid}</div><p>${n} of 9 pods dressed.</p>
-  <h3>2 · Watch it live ${tip('Live grid shows the microphones from the Arduino as the tones play. Close the Arduino IDE Serial Monitor first, and use Chrome or Edge.')}</h3>
-  <div class="row"><button id="t-live">Open Live grid →</button></div>`}
+  return`<div class="run"><div class="pick" aria-label="Pods">${grid}</div>
+  <div><p>${n} of 9 pods dressed. ${tip('Click a pod here or in the drawing. '+'A small inventory opens with the four façades. Your choices are remembered in this browser.')}</p>
+  <div class="row"><button id="t-live">Watch it live: open Live grid →</button>${tip('Live grid shows the microphones from the Arduino as the tones play. Close the Arduino IDE Serial Monitor first, and use Chrome or Edge.')}</div></div></div>`}
 
 function text(){
   const s=STEPS[step];
-  hudL.innerHTML=`<div class="layername">How the test works</div><div style="color:var(--mute)">Step ${step+1} of ${STEPS.length} · ${s.t}</div>`;hudR.innerHTML='';
-  hudB.innerHTML='<span>← → to move through the steps</span>';
-  panel.innerHTML=`<div class="tsteps">${STEPS.map((x,i)=>`<button data-step="${i}" aria-pressed="${i===step}" aria-label="Step ${i+1}: ${x.t}">${i+1}</button>`).join('')}</div>
-  <h2>${s.t}</h2><p class="lead">${s.lead}${s.tip?tip(s.tip):''}</p>${s.body?`<p>${s.body}</p>`:''}
+  hudL.innerHTML='<div class="layername">How the test works</div>';hudR.innerHTML='';hudB.innerHTML='';
+  cap.innerHTML=`<div class="th"><h2>${s.t}</h2><small>${step+1} / ${STEPS.length}</small></div>
+  <p class="lead">${s.lead}${s.tip?tip(s.tip):''}</p>${s.body?`<p>${s.body}</p>`:''}
   ${step===5?runPanel():''}
-  <div class="tnav"><button id="t-prev" ${step?'':'disabled'}>← Back</button><button id="t-next" ${step<STEPS.length-1?'':'disabled'}>Next →</button></div>`;
-  panel.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>go(+b.dataset.step));
+  <div class="tnav"><button id="t-prev" ${step?'':'disabled'}>← Back</button>
+  <div class="tdots">${STEPS.map((x,i)=>`<button data-step="${i}" aria-pressed="${i===step}" aria-label="Step ${i+1}: ${x.t}"><i></i></button>`).join('')}</div>
+  <button id="t-next" ${step<STEPS.length-1?'':'disabled'}>Next →</button></div>`;
+  cap.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>go(+b.dataset.step));
   $('t-prev').onclick=()=>go(step-1);$('t-next').onclick=()=>go(step+1);
-  if(step===5){panel.querySelectorAll('[data-pod]').forEach(b=>b.onclick=()=>openInv(b.dataset.pod,b));$('t-live').onclick=()=>route('live')}}
+  if(step===5){cap.querySelectorAll('[data-pod]').forEach(b=>b.onclick=()=>openInv(b.dataset.pod,b));$('t-live').onclick=()=>route('live')}}
 function go(i){const n=clamp(i,0,STEPS.length-1);const changed=n!==step;step=n;if(changed)retarget();closeInv();hideTip();applyVis();text()}
 
 loadDb().then(()=>{if(!host.hidden){drawLabels();if(step===4)retarget()}});
@@ -276,8 +295,8 @@ loadDb().then(()=>{if(!host.hidden){drawLabels();if(step===4)retarget()}});
 let lastHz=0,lastT=0;
 PAGES.test={view,drag:null,
   get step(){return step},go,
-  show(){host.hidden=false;if(!renderer)build();fit();drawLabels();text()},
-  hide(){host.hidden=true;closeInv();hideTip()},
+  show(){host.hidden=false;cap.hidden=false;document.documentElement.classList.add('pg-test');if(!renderer)build();fit();drawLabels();text()},
+  hide(){host.hidden=true;cap.hidden=true;document.documentElement.classList.remove('pg-test');closeInv();hideTip()},
   trackers(){return[]},
   tick(t){if(!renderer)return;const T=reduceMotion?0:t*.001,u=mat.uniforms;
     const dt=lastT?clamp((t-lastT)/1000,0,.1):0;lastT=t;mixT=Math.min(1,mixT+dt/1.4);u.uMix.value=mixT;u.uT.value=T;
