@@ -12,9 +12,9 @@ const TONES=[500,1000,2000,3000,4000];
 
 const style=document.createElement('style');
 style.textContent=`html.pg-test{--panelw:0px}html.pg-test aside,html.pg-test #frame{display:none}
-#tw{position:absolute;left:0;top:0;bottom:0;right:0;display:flex;align-items:center;justify-content:center;padding:96px 28px calc(var(--caph,170px) + 34px);pointer-events:none;container-type:size}
+#tw{position:absolute;inset:0;pointer-events:none}
 #tw[hidden]{display:none}
-#tw .fr{position:relative;width:min(100cqw,160cqh);aspect-ratio:16/10}
+#tw .fr{position:absolute;inset:0}
 #tw canvas,#tw svg{position:absolute;inset:0;width:100%;height:100%}
 #tw svg text{font-family:'Space Grotesk',system-ui,sans-serif;fill:#d8d7d2;font-size:17px;paint-order:stroke;stroke:#000;stroke-width:4px}
 #tw svg .k{font:700 13px Syncopate,'Space Grotesk',sans-serif;letter-spacing:.2em;fill:#F2F1EC;text-transform:uppercase}
@@ -52,18 +52,18 @@ style.textContent=`html.pg-test{--panelw:0px}html.pg-test aside,html.pg-test #fr
 #tcap .tdots button:hover i{border-color:#fff}#tcap .tdots button[aria-pressed="true"] i{background:#fff;border-color:#fff;transform:scale(1.25)}
 #tcap .tnav>button{min-width:84px}#tcap .tnav>button:last-child{text-align:right}
 #tcap .run{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 22px;align-items:center;margin-top:4px}#tcap .run .pick{margin:0;grid-template-columns:repeat(3,38px);gap:4px}#tcap .run .pick button{height:38px;font-size:11px}#tcap .run p{margin:0 0 6px}
-@media (max-width:860px){#tw{right:0;padding:58px 8px 8px;container-type:size}#tw .fr{width:min(100cqw,160cqh)}
+@media (max-width:860px){
   #tcap{position:static;transform:none;width:auto;max-height:none;border:0;border-top:1px solid var(--line);background:#000;backdrop-filter:none;padding:18px max(16px,env(safe-area-inset-left,0px)) calc(26px + env(safe-area-inset-bottom,0px))}
   #tcap .tdots button{width:28px;min-height:40px}#tcap .tnav>button{min-width:0;min-height:40px}#tcap .tnav{gap:4px}
   #tw svg text{font-size:21px}#tw svg .k{font-size:16px}#tw svg .m{font-size:18px}.tsteps button{width:36px;height:36px}}
 @media (max-width:600px){#tw svg text{font-size:25px}#tw svg .k{font-size:19px}#tw svg .m{font-size:21px}}`;
 document.head.appendChild(style);
 const host=document.createElement('div');host.id='tw';host.hidden=true;
-host.innerHTML='<div class="fr"><canvas></canvas><svg viewBox="0 0 1000 625" preserveAspectRatio="xMidYMid meet"></svg></div>';
+host.innerHTML='<div class="fr"><canvas></canvas><svg viewBox="0 0 1000 625" preserveAspectRatio="none"></svg></div>';
 stage.appendChild(host);
 const cap=document.createElement('section');cap.id='tcap';cap.hidden=true;cap.setAttribute('aria-live','polite');stage.parentNode.appendChild(cap);
 /* the drawing leaves room for the caption under it */
-new ResizeObserver(()=>{host.style.setProperty('--caph',(innerWidth>860?cap.offsetHeight:0)+'px')}).observe(cap);
+new ResizeObserver(()=>fit()).observe(cap);
 const frEl=host.querySelector('.fr'),cv=host.querySelector('canvas'),svg=host.querySelector('svg');
 
 /* ---------------------------------------------------------------- pods and their façades (remembered in this browser) */
@@ -140,7 +140,7 @@ const STEPS=[
 let step=0;
 
 /* ---------------------------------------------------------------- particles (own WebGL canvas, orthographic, frame units) */
-const N=innerWidth<700?12000:24000;
+const N=innerWidth<700?16000:32000;
 const WHITE=[1,.975,.93],WARM=[1,.86,.62],DIM=[.62,.68,.8];
 const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);
 const sc=(c,k)=>[c[0]*k,c[1]*k,c[2]*k];
@@ -183,6 +183,8 @@ function facadeFill(k){const bx=FX(k)+30,prof=PROFILE[k];return()=>{const v=R(),
 const podCol=id=>{const t=fac[id];return t&&t!=='bare'?rgb(FACE[t].col):t==='bare'?rgb('#C9C4B8'):DIM};
 function parts(s){
   const P=[],add=(w,f,c,flags=[0,0])=>P.push({w,f,c,flags});
+  /* faint field of air across the whole screen: the same waves run through it, so the sound reaches the edges */
+  const m=40;add(.3,band(VIEW.x0-m,VIEW.x1+m,VIEW.y0-m,VIEW.y1+m),sc(WARM,.8),[1,0]);
   const sx=SPK.x+14,sy=SPK.y;
   if(s===0){add(.1,speaker(),sc(WHITE,.9));add(.9,fan(sx,sy,860,985),WARM,[1,0])}
   else if(s===1||s===3||s===5){
@@ -213,18 +215,31 @@ function build(){
     uniforms:{uMix:{value:1},uT:{value:0},uLam:{value:40},uRate:{value:1.4},uPx:{value:2},uMove:{value:reduceMotion?0:1},uSpk:{value:new THREE.Vector2(SPKS[step][0],-SPKS[step][1])},uMouse:{value:new THREE.Vector2(-999,999)}}});
   const pts=new THREE.Points(geo,mat);pts.frustumCulled=false;scene.add(pts);
   fill('pb','cb','fb',step);A.pa.set(A.pb);A.ca.set(A.cb);A.fa.set(A.fb);markDirty();fit()}
-function fill(pn,cn,fn,s){const P=parts(s),p=A[pn],c=A[cn],f=A[fn];let k=0,acc=0;
-  P.forEach((part,pi)=>{acc+=part.w;const end=pi===P.length-1?N:Math.round(acc*N);for(;k<end;k++){const[x,y]=part.f();p[3*k]=x;p[3*k+1]=-y;p[3*k+2]=0;c.set(part.c,3*k);f[2*k]=part.flags[0];f[2*k+1]=part.flags[1]}})}
+function fill(pn,cn,fn,s){const P=parts(s),p=A[pn],c=A[cn],f=A[fn],tot=P.reduce((a,q)=>a+q.w,0);let k=0,acc=0;
+  P.forEach((part,pi)=>{acc+=part.w/tot;const end=pi===P.length-1?N:Math.round(acc*N);for(;k<end;k++){const[x,y]=part.f();p[3*k]=x;p[3*k+1]=-y;p[3*k+2]=0;c.set(part.c,3*k);f[2*k]=part.flags[0];f[2*k+1]=part.flags[1]}})}
 function markDirty(){['pa','pb','ca','cb','fa','fb'].forEach(n=>geo.getAttribute(n).needsUpdate=true)}
 /* morph from wherever the particles are now to the drawing of the current step */
 function retarget(){if(!renderer)return;const t=(x=>x*x*(3-2*x))(clamp(mixT,0,1));
   for(let i=0;i<N*3;i++){A.pa[i]+=(A.pb[i]-A.pa[i])*t;A.ca[i]+=(A.cb[i]-A.ca[i])*t}
   for(let i=0;i<N*2;i++)A.fa[i]+=(A.fb[i]-A.fa[i])*t;
   fill('pb','cb','fb',step);markDirty();mixT=0}
-function fit(){if(!renderer)return;const r=frEl.getBoundingClientRect();if(!r.width)return;const dpr=Math.min(devicePixelRatio||1,2);
-  renderer.setPixelRatio(dpr);renderer.setSize(r.width,r.height,false);mat.uniforms.uPx.value=2.3*dpr*clamp(r.width/1000,.6,1.6)}
+/* The drawing (its content spans CONTENT, in frame units) is scaled to fill the space between the title and the
+   caption; the view then runs on to the edges of the screen, where the faint wave field keeps going. */
+const CONTENT={x0:95,x1:965,y0:80,y1:575};
+const VIEW={k:1,ox:0,oy:0,x0:0,x1:1000,y0:0,y1:625};
+function fit(){const r=frEl.getBoundingClientRect();if(!r.width||!r.height)return;
+  const wide=innerWidth>860,top=wide?92:52,bottom=wide?cap.offsetHeight+30:6,side=wide?40:6;
+  const cw=CONTENT.x1-CONTENT.x0,ch=CONTENT.y1-CONTENT.y0,aw=Math.max(10,r.width-2*side),ah=Math.max(10,r.height-top-bottom);
+  const k=Math.min(aw/cw,ah/ch),ox=side+(aw-cw*k)/2-CONTENT.x0*k,oy=top+(ah-ch*k)/2-CONTENT.y0*k;
+  const grew=-ox/k<VIEW.x0-60||(r.width-ox)/k>VIEW.x1+60||-oy/k<VIEW.y0-60||(r.height-oy)/k>VIEW.y1+60;
+  Object.assign(VIEW,{k,ox,oy,x0:-ox/k,x1:(r.width-ox)/k,y0:-oy/k,y1:(r.height-oy)/k});
+  svg.setAttribute('viewBox',`${VIEW.x0} ${VIEW.y0} ${r.width/k} ${r.height/k}`);
+  if(!renderer)return;const dpr=Math.min(devicePixelRatio||1,2);
+  renderer.setPixelRatio(dpr);renderer.setSize(r.width,r.height,false);mat.uniforms.uPx.value=2.3*dpr*clamp(k,.6,1.6);
+  Object.assign(camera,{left:VIEW.x0,right:VIEW.x1,top:-VIEW.y0,bottom:-VIEW.y1});camera.updateProjectionMatrix();
+  if(grew){fill('pb','cb','fb',step);if(mixT>=1){A.pa.set(A.pb);A.ca.set(A.cb);A.fa.set(A.fb)}markDirty()}}
 new ResizeObserver(fit).observe(frEl);
-addEventListener('pointermove',e=>{if(host.hidden)return;const r=frEl.getBoundingClientRect();mouse.tx=(e.clientX-r.left)/r.width*1000;mouse.ty=(e.clientY-r.top)/r.height*625});
+addEventListener('pointermove',e=>{if(host.hidden)return;const r=frEl.getBoundingClientRect();mouse.tx=(e.clientX-r.left-VIEW.ox)/VIEW.k;mouse.ty=(e.clientY-r.top-VIEW.oy)/VIEW.k});
 
 /* ---------------------------------------------------------------- compare: real saved tests, or a clearly labelled example */
 let dbRows=[];
