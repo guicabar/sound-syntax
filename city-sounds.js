@@ -7,19 +7,21 @@
    window.CITYSOUNDS: list(), play(id,{loop}), stop(id) (no id = all), isPlaying(id), playing (ids), volume, setVolume(v),
    add(file), remove(id), on(fn), measure(id), gainDb(id). Several sounds can play at once, each levelled to about the same loudness. */
 (()=>{
-/* db: each sound's measured level (rms, dB re full scale), measured 2026-12-10 with CITYSOUNDS.measure() */
+/* db: each sound's measured level (rms, dB re full scale), measured 2026-12-10 with CITYSOUNDS.measure().
+   real: its typical level in the real city (dBA, textbook values, at a typical distance): train ~25 m, machinery nearby,
+   traffic at the kerb, a busy café, a data center's outdoor plant. Used to keep the real differences between sounds. */
 const BUILTIN=[
-  {id:'birdsgen',db:-33.3,name:'Birds',kind:'generated'},
-  {id:'birds',db:-25.1,name:'Birds (site recording)',kind:'recorded',src:'audio-birds.mp3'},
-  {id:'train',db:-17.4,name:'Train passing',kind:'recorded',src:'audio-train.mp3'},
-  {id:'talking',db:-21.5,name:'People talking',kind:'online',src:'audio-talking.ogg',credit:'Restaurant ambience, by stephan (pdsounds.org), public domain, via Wikimedia Commons'},
-  {id:'machinery',db:-15.6,name:'Industrial machinery',kind:'generated'},
-  {id:'datacenter',db:-19,name:'Data center',kind:'generated'},
-  {id:'leaves',db:-27.9,name:'Leaves rustling',kind:'online',src:'audio-leaves.ogg',credit:'Rustling leaves, by Gravity Sound, CC BY 4.0, via Wikimedia Commons (converted to Ogg)'},
-  {id:'water',db:-27.6,name:'Water · calm shore',kind:'online',src:'audio-shore.ogg',credit:'Oceanwavescrushing, by Luftrum, CC BY 3.0, via Wikimedia Commons'},
-  {id:'lake',db:-26.6,name:'Water · calm lake',kind:'online',src:'audio-lake.ogg',credit:'Waves (Lake Ontario), by Dsw4, public domain, via Wikimedia Commons (re-encoded)'},
-  {id:'kids',db:-20.3,name:'Kids playing in a park',kind:'online',src:'audio-kids.ogg',credit:'Ambient sound children playing in a park, by Panjamo, CC BY-SA 4.0, via Wikimedia Commons'},
-  {id:'traffic',db:-19.8,name:'City traffic',kind:'online',src:'audio-traffic.ogg',credit:'Ambient sound street traffic Berlin, by Panjamo, CC BY-SA 4.0, via Wikimedia Commons'}];
+  {id:'birdsgen',real:50,db:-33.3,name:'Birds',kind:'generated'},
+  {id:'birds',real:50,db:-25.1,name:'Birds (site recording)',kind:'recorded',src:'audio-birds.mp3'},
+  {id:'train',real:85,db:-17.4,name:'Train passing',kind:'recorded',src:'audio-train.mp3'},
+  {id:'talking',real:65,db:-21.5,name:'People talking',kind:'online',src:'audio-talking.ogg',credit:'Restaurant ambience, by stephan (pdsounds.org), public domain, via Wikimedia Commons'},
+  {id:'machinery',real:85,db:-15.6,name:'Industrial machinery',kind:'generated'},
+  {id:'datacenter',real:60,db:-19,name:'Data center',kind:'generated'},
+  {id:'leaves',real:35,db:-27.9,name:'Leaves rustling',kind:'online',src:'audio-leaves.ogg',credit:'Rustling leaves, by Gravity Sound, CC BY 4.0, via Wikimedia Commons (converted to Ogg)'},
+  {id:'water',real:60,db:-27.6,name:'Water · calm shore',kind:'online',src:'audio-shore.ogg',credit:'Oceanwavescrushing, by Luftrum, CC BY 3.0, via Wikimedia Commons'},
+  {id:'lake',real:45,db:-26.6,name:'Water · calm lake',kind:'online',src:'audio-lake.ogg',credit:'Waves (Lake Ontario), by Dsw4, public domain, via Wikimedia Commons (re-encoded)'},
+  {id:'kids',real:70,db:-20.3,name:'Kids playing in a park',kind:'online',src:'audio-kids.ogg',credit:'Ambient sound children playing in a park, by Panjamo, CC BY-SA 4.0, via Wikimedia Commons'},
+  {id:'traffic',real:75,db:-19.8,name:'City traffic',kind:'online',src:'audio-traffic.ogg',credit:'Ambient sound street traffic Berlin, by Panjamo, CC BY-SA 4.0, via Wikimedia Commons'}];
 let custom=[];             /* {id, name, kind:'custom', blob} */
 const listeners=new Set();
 const emit=()=>listeners.forEach(f=>{try{f()}catch(e){console.error(e)}});
@@ -60,15 +62,18 @@ const GEN={
 
 };
 
-function list(){return[...BUILTIN,...custom].map(({id,name,kind,credit})=>({id,name,kind,credit,db:levelOf(id),gainDb:gainDb(id)}))}
+function list(){return[...BUILTIN,...custom].map(({id,name,kind,credit})=>({id,name,kind,credit,db:levelOf(id),real:realOf(id),gainDb:gainDb(id)}))}
 
-/* levelling: every sound is played at about the same loudness. Each one's level is its rms over the whole recording
+/* real-scale loudness: each sound is first levelled (below), then set REAL_REF - real dB below the loudest, so the
+   real-world differences are kept (leaves 50 dB under a train). Your own files have no real level and are only levelled.
+   levelling: every sound is brought to about the same loudness first. Each one's level is its rms over the whole recording
    (or 8 s of a generated one) in dB relative to full scale; its gain brings that to TARGET (at most +GAIN_MAX dB, so quiet
    ones are not pushed into hiss). The built-in levels were measured with measure() and are fixed below; your own files
    are measured when added. */
-const TARGET=-24,GAIN_MAX=15;
+const TARGET=-24,GAIN_MAX=15,REAL_REF=85;
 const levelOf=id=>{const s=find(id);return s?s.db??null:null};
-const gainDb=id=>{const d=levelOf(id);return d==null?0:Math.min(GAIN_MAX,TARGET-d)};
+const realOf=id=>{const s=find(id);return s?s.real??null:null};
+const gainDb=id=>{const d=levelOf(id),r=realOf(id);return(d==null?0:Math.min(GAIN_MAX,TARGET-d))+(r==null?0:r-REAL_REF)};
 const toDb=v=>20*Math.log10(Math.max(v,1e-9));
 function rmsOf(buf){let sum=0,n=0;for(let c=0;c<buf.numberOfChannels;c++){const d=buf.getChannelData(c);for(let i=0;i<d.length;i++)sum+=d[i]*d[i];n+=d.length}return Math.sqrt(sum/n)}
 async function measureFile(s){const ab=await(s.blob?s.blob.arrayBuffer():fetch(s.src).then(r=>r.arrayBuffer()));
@@ -111,6 +116,6 @@ async function add(file){const rec={id:'u'+Date.now().toString(36),name:file.nam
   await rq((await db()).transaction('files','readwrite').objectStore('files').put(rec));custom.push({...rec,kind:'custom'});emit();return rec.id}
 async function remove(id){stop(id);await rq((await db()).transaction('files','readwrite').objectStore('files').delete(id));custom=custom.filter(s=>s.id!==id);emit()}
 
-const API={list,measure,levelOf,gainDb,TARGET,play,stop,isPlaying:id=>playing.has(id),get playing(){return[...playing.keys()]},volume,setVolume,add,remove,on(f){listeners.add(f);return()=>listeners.delete(f)},ready:load()};
+const API={list,measure,levelOf,realOf,gainDb,TARGET,REAL_REF,play,stop,isPlaying:id=>playing.has(id),get playing(){return[...playing.keys()]},volume,setVolume,add,remove,on(f){listeners.add(f);return()=>listeners.delete(f)},ready:load()};
 window.CITYSOUNDS=API;
 })();

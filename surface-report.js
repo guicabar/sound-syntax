@@ -96,6 +96,8 @@ async function make(D){
     ['Sampling',rig?`${rig.sample_hz/1000} kHz, ${rig.window_ms} ms snapshots, both receivers about 8 times a second`:'-'],
     ['Each tone or sound',rig?`${rig.background_ms/1000} s of silence (the background), then ${rig.play_ms/1000} s playing; the first ${rig.settle_ms} ms of each is left out of the averages`:'-'],
     ['Browser',rig&&rig.browser]]);
+  h2('Scale');
+  para(D.scaleTip,{sz:8.8});
   h2('How to read the numbers');
   para(`Level: "all sound", the rms of everything a receiver hears, in dB (20 log10 of the rms in ADC counts). Relative dB from the same mics, not dB SPL. Background: the same, in the silence just before. Above background = level - background; below ${D.minSnr} dB a result is too quiet to trust and is shown faded. Reduction vs bare = the bare corridor's level (same spacers, same source) - this test's level: positive means less sound reaches that receiver. Resting value: each mic's idle reading, about 512 when wired right; outside 400-620 it is off-centre, below 150 or above 870 check the wiring.`,{sz:8.8});
   h2(D.picked?'Tests in this report':'All tests');
@@ -131,9 +133,10 @@ async function make(D){
     const h=t.health,d=t.display,bareIds=[...new Set(t.rows.map(r=>r.bareId).filter(Boolean))];
     facts([['Source',t.source==='buzzer'?'Buzzer tones (passive buzzer on D7)':'Speaker (computer sound output)'+(t.volume!=null?`, volume ${Math.round(t.volume*100)}%`:'')],
       ['Sounds',t.source==='speaker'?t.sounds:null],
-      ['Levelling',t.source==='speaker'?(t.levelled||'not levelled (test saved before levelling)'):null],
+      ['Loudness',t.source==='speaker'?(t.levelled||'not levelled (test saved before levelling)'):null],
       ['Started / saved',`${when(t.started)} / ${when(t.time)}`],['Board',(t.board||'-')+(t.boardTest?` · board test no. ${t.boardTest}`:'')],
-      ['Geometry',t.geometryName+(t.material?' · '+t.material:'')],['Gap',`${t.gapCm} cm · ${t.spL??'-'} spacers left, ${t.spR??'-'} right`],['Angle',t.angle==null?'-':t.angle+'°'],
+      ['Geometry',t.geometryName+(t.material?' · '+t.material:'')],['Gap',`${t.gapCm} cm · ${t.spL??'-'} spacers left, ${t.spR??'-'} right`+(t.scaled&&t.gapCm?` · ${(t.gapCm*10*t.scaled/1000).toFixed(1)} m in the real cell`:'')],
+      ['Scale',t.scaled?`1:${t.scaled.toFixed(0)}`+(t.source==='buzzer'?` · tones act like ${t.keys.map(k=>Math.round(k.k/t.scaled)+' Hz').join(', ')} in the real cell`:''):null],['Angle',t.angle==null?'-':t.angle+'°'],
       ['Mics at start',h?`middle resting ${h.mid.resting??'-'} (${h.mid.state||'-'}) · far resting ${h.far.resting??'-'} (${h.far.state||'-'})`:'not recorded'],
       ['Live view',d?`smoothing ${(+d.smoothing).toFixed(2)}`+(d.background?` · background middle ${f1(d.background.mid)} dB, far ${f1(d.background.far)} dB`:' · no background recorded'):'not recorded'],
       ['Readings saved',t.nReadings?String(t.nReadings):'none (test saved before readings were kept)'],
