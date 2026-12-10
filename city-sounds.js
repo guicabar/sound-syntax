@@ -1,12 +1,13 @@
 "use strict";
 /* City sounds for the speaker (a Bluetooth speaker such as the JBL Clip 5: whatever the computer's sound output is).
-   Birds and Train are real recordings from the site. The others are generated stand-ins, synthesised here with
+   Birds (site recording) and Train are real recordings from the site. The others are generated stand-ins, synthesised here with
    Web Audio and labelled that way, until real recordings replace them. Your own files can be added; they are kept
    in this browser (IndexedDB 'sound-syntax-sounds').
    window.CITYSOUNDS: list(), play(id,{loop}), stop(), playing, volume, setVolume(v), add(file), remove(id), on(fn) */
 (()=>{
 const BUILTIN=[
-  {id:'birds',name:'Birds',kind:'recorded',src:'audio-birds.mp3'},
+  {id:'birdsgen',name:'Birds',kind:'generated'},
+  {id:'birds',name:'Birds (site recording)',kind:'recorded',src:'audio-birds.mp3'},
   {id:'train',name:'Train passing',kind:'recorded',src:'audio-train.mp3'},
   {id:'talking',name:'People talking',kind:'generated'},
   {id:'machinery',name:'Industrial machinery',kind:'generated'},
@@ -32,6 +33,15 @@ const chain=(...n)=>{for(let i=0;i+1<n.length;i++)n[i].connect(n[i+1]);return n[
 
 /* generated stand-ins: each builds its graph into `out` and returns timers to clear on stop */
 const GEN={
+  birdsgen(out){const t=[];   /* chirps and trills from a few birds, over a faint rustle of leaves */
+    chain(noiseSrc(),filt('highpass',3000),gain(.02),out);
+    const bird=()=>{const base=rand(2400,4800),n=Math.floor(rand(2,7)),gap=rand(.07,.16),trill=Math.random()<.35;let at=ctx.currentTime+.02;
+      for(let i=0;i<n;i++){const o=ctx.createOscillator(),g=gain(0),d=trill?.035:rand(.06,.14),f=base*rand(.85,1.15);o.type='sine';
+        o.frequency.setValueAtTime(f,at);o.frequency.exponentialRampToValueAtTime(f*(Math.random()<.5?rand(1.2,1.6):rand(.6,.85)),at+d);
+        g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(rand(.08,.18),at+.008);g.gain.exponentialRampToValueAtTime(.001,at+d);
+        chain(o,g,out);o.start(at);o.stop(at+d+.02);at+=d+(trill?.012:gap)}};
+    for(let b=0;b<3;b++)t.push(setInterval(()=>{if(Math.random()<.55)bird()},rand(650,1400)));
+    bird();return t},
   talking(out){const t=[];   /* a few voices: noise through two formant filters, switched on and off in syllables */
     for(let v=0;v<5;v++){const g=gain(0),f1=filt('bandpass',rand(350,800),5),f2=filt('bandpass',rand(1300,2400),6),src=noiseSrc();
       src.connect(f1);src.connect(f2);f1.connect(g);f2.connect(g);g.connect(out);

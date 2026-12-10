@@ -42,7 +42,7 @@ let selId='next';          /* what the live drawing shows: 'next' = the setup ch
 let freq=4000,measure='level',locked=null,wasRunning=false,msg='';
 /* speaker mode: city sounds through the computer's speaker (the JBL), recorded by both receivers */
 const CS=window.CITYSOUNDS;
-let source='tone',selSounds=['birds','train'],curSound='birds',sndTest=null;
+let source='tone',selSounds=['birdsgen','train'],curSound='birdsgen',sndTest=null;
 try{const o=JSON.parse(localStorage.getItem('surface-speaker')||'null');if(o){source=o.source||source;selSounds=o.selSounds||selSounds;curSound=o.curSound||curSound}}catch(e){}
 const saveSpk=()=>{try{localStorage.setItem('surface-speaker',JSON.stringify({source,selSounds,curSound}))}catch(e){}};
 let setup={geometry:'bare',material:'plastic',gap:120,orientation:0};
@@ -55,7 +55,7 @@ function summary(rows){const out={},rk=r=>r.sound??r.freq;
   for(const f of[...new Set(rows.map(rk))])for(const m of['mid','far']){const rs=rows.filter(r=>rk(r)===f&&r.mic===m);if(!rs.length)continue;
     const a=k=>rs.reduce((s,r)=>s+r[k],0)/rs.length;(out[f]=out[f]||{})[m]={level:a('level'),noise:a('noise'),snr:rs.reduce((s,r)=>s+r.level-r.noise,0)/rs.length,n:rs.length}}
   return out}
-const shown=()=>selId==='sound'?(sndTest?{live:true,kind:'sound',setup:sndTest.setup,sounds:sndTest.sounds,names:sndTest.names,rows:sndTest.rows}:null):selId==='live'?(S.running||S.rows.length>S.runStart?{live:true,setup:locked||setup,rows:S.rows.slice(S.runStart).filter(r=>r.test===S.test)}:null):selId==='next'?null:tests.find(t=>t.id===selId)||null;
+const shown=()=>selId==='sound'?(sndTest?{live:true,kind:'sound',setup:sndTest.setup,display:sndTest.display,sounds:sndTest.sounds,names:sndTest.names,rows:sndTest.rows}:null):selId==='live'?(S.running||S.rows.length>S.runStart?{live:true,setup:locked||setup,rows:S.rows.slice(S.runStart).filter(r=>r.test===S.test)}:null):selId==='next'?null:tests.find(t=>t.id===selId)||null;
 /* the bare reference for a test: the latest saved bare test at the same gap */
 const kindOf=t=>t.kind||'tone';
 const bareFor=t=>t&&t.setup.geometry!=='bare'?[...tests].reverse().find(b=>b.setup.geometry==='bare'&&b.setup.gap===t.setup.gap&&kindOf(b)===kindOf(t))||null:null;
@@ -111,6 +111,12 @@ style.textContent=(ref?ref.textContent.replace(/#tcap/g,'#scap').replace(/html\.
 #scap .tnav .acts{display:flex;gap:6px;flex-wrap:wrap}
 #slg{box-sizing:border-box;position:absolute;z-index:3;left:50%;top:96px;transform:translateX(-50%);width:min(700px,calc(100% - 32px));height:168px;background:rgba(5,5,7,.8);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid #34343a;padding:14px 22px 8px}
 #slg[hidden]{display:none}
+#slg .gtools{position:absolute;top:10px;right:14px;z-index:2;display:flex;align-items:center;gap:8px}#slg .gtools .tip{margin:0}
+#slg .ggear{display:grid;place-items:center;width:28px;height:26px;padding:0;border:1px solid #3a3a40;color:#bdbcc0}#slg .ggear:hover,#slg .ggear[aria-expanded="true"]{color:#fff;border-color:#fff}
+#sgpop{position:absolute;top:42px;right:14px;z-index:6;width:min(320px,calc(100% - 28px));background:#0b0b0d;border:1px solid #F2F1EC;padding:12px 14px;box-shadow:0 10px 40px rgba(0,0,0,.7);font-size:12.5px;color:#bdbcc0}
+#sgpop[hidden]{display:none}#sgpop h4{font:700 10px/1.4 var(--wide);letter-spacing:.2em;text-transform:uppercase;color:#F2F1EC;margin:0 0 8px}
+#sgpop h4+p,#sgpop p{margin:0 0 8px}#sgpop .rowx{display:flex;align-items:center;gap:8px;margin:0 0 12px}#sgpop input[type=range]{flex:1}
+#sgpop output{font-variant-numeric:tabular-nums;color:#fff;min-width:34px;text-align:right}#sgpop button{padding:5px 8px;font-size:11.5px;letter-spacing:.1em}
 @media (min-width:900px){#slg{top:auto;bottom:max(18px,env(safe-area-inset-bottom,0px));left:32px;transform:none;width:calc(100% - min(600px,54vw) - 80px)}
   #scap.sl{left:auto;right:32px;transform:none;width:min(600px,54vw)}}#slg canvas{width:100%;height:100%;display:block;cursor:pointer}
 @media (max-width:860px){#slg{position:static;transform:none;width:auto;height:230px;border:0;border-top:1px solid var(--line);background:#000;backdrop-filter:none;padding:16px max(16px,env(safe-area-inset-left,0px)) 8px}}
@@ -135,10 +141,33 @@ stage.appendChild(host);
 const cap=document.createElement('section');cap.id='scap';cap.hidden=true;cap.setAttribute('aria-live','polite');stage.parentNode.appendChild(cap);
 new ResizeObserver(()=>fit()).observe(cap);
 /* live page: what each receiver hears, filled in tone by tone as the Arduino reports it */
-const gcard=document.createElement('section');gcard.id='slg';gcard.hidden=true;gcard.innerHTML='<canvas></canvas>';stage.parentNode.insertBefore(gcard,cap);
+const gcard=document.createElement('section');gcard.id='slg';gcard.hidden=true;gcard.innerHTML='<div class="gtools"><span class="tip" tabindex="0" data-tip="Why the lines wiggle: each point is a 50 ms snapshot of everything the mic hears. Background noise (people, fans, traffic, the room) and the mic\'s own electrical hiss change from moment to moment, so even a steady sound draws a slightly jagged line. That is normal. Use the settings to record the background and smooth the lines. Saved results are averages over each 10 s sound, so the wiggle hardly affects them." aria-label="Why the lines wiggle">i</span><button class="ggear" aria-haspopup="dialog" aria-expanded="false" title="Graph settings: smoothing and background"><svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"><circle cx=\"12\" cy=\"12\" r=\"3.2\"/><path d=\"M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1\"/></svg></button></div><div id="sgpop" hidden></div><canvas></canvas>';stage.parentNode.insertBefore(gcard,cap);
 const gcv=gcard.querySelector('canvas');
 /* everything is "all sound": the rms of all a mic hears, in dB (20 log10 rms, ADC counts); claps and tones both show */
-const allDb=(p,k)=>p[k+'Rms']==null?null:20*Math.log10(p[k+'Rms']+.1);new ResizeObserver(()=>{fit();renderLive()}).observe(gcard);
+const allDb=(p,k)=>p[k+'Rms']==null?null:20*Math.log10(p[k+'Rms']+.1);
+/* graph settings, kept in this browser and saved with every test: smoothing (0 = raw … 0.95) and a recorded background */
+let smooth=0,bg=null,calib=null;
+try{const o=JSON.parse(localStorage.getItem('surface-graph')||'null');if(o){smooth=o.smooth||0;bg=o.bg||null}}catch(e){}
+const saveGraph=()=>{try{localStorage.setItem('surface-graph',JSON.stringify({smooth,bg}))}catch(e){}};
+const displayInfo=()=>({smoothing:smooth,background:bg?{mid:+bg.mid.toFixed(2),far:+bg.far.toFixed(2),time:bg.time}:null});
+/* smoothed series: an exponential moving average, then the background taken away */
+function series(pts,k){const out=[];let e=null;for(const p of pts){const v=allDb(p,k);if(v==null){out.push(null);continue}e=e==null?v:smooth*e+(1-smooth)*v;out.push(e-(bg?bg[k]:0))}return out}
+const liveVal=k=>{const s=series(S.stream.slice(-150).filter(p=>p.midRms!=null),k);return s.length?s[s.length-1]:null};
+const pop=gcard.querySelector('#sgpop'),gear=gcard.querySelector('.ggear');
+function renderPop(){if(pop.hidden)return;const can=liveNow()&&!calib;
+  pop.innerHTML=`<h4>Smoothing</h4><p>Averages each point with the ones before it. 0 = raw readings.</p>
+  <div class="rowx"><input id="sg-sm" type="range" min="0" max="0.95" step="0.05" value="${smooth}" aria-label="Smoothing factor"><output id="sg-smo">${smooth.toFixed(2)}</output></div>
+  <h4>Background</h4><p>${calib?'Recording quiet… keep the room still.':bg?`Recorded ${new Date(bg.time).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}: middle ${bg.mid.toFixed(1)} dB, far ${bg.far.toFixed(1)} dB. The graph shows dB above it.`:'Not recorded: the graph shows raw dB. Record 3 s of quiet so it shows dB above the background.'}</p>
+  <div class="rowx"><button id="sg-cal" ${can?'':'disabled'}>${bg?'Record again':'Record 3 s of quiet'}</button>${bg?'<button id="sg-clr">Clear</button>':''}</div>
+  <p style="font-size:11.5px;color:#8d8c92;margin:0">${liveNow()?'':'Connect Arduino 2 to record the background. '}Both settings are saved with each test.</p>`;
+  $('sg-sm').oninput=e=>{smooth=+e.target.value;$('sg-smo').textContent=smooth.toFixed(2);saveGraph();renderLive();updLive()};
+  if($('sg-cal'))$('sg-cal').onclick=()=>{calib={t0:performance.now(),buf:[]};renderPop()};
+  if($('sg-clr'))$('sg-clr').onclick=()=>{bg=null;saveGraph();renderPop();renderLive();updLive()}}
+function calibCollect(p){if(!calib)return;const t=performance.now()-calib.t0;if(t>300&&p.midRms!=null)calib.buf.push(p);
+  if(t>3300){const b=calib.buf;calib=null;if(b.length){const m=k=>b.reduce((a,q)=>a+allDb(q,k),0)/b.length;bg={mid:m('mid'),far:m('far'),time:new Date().toISOString()};saveGraph()}renderPop();renderLive();updLive()}}
+gear.onclick=()=>{pop.hidden=!pop.hidden;gear.setAttribute('aria-expanded',!pop.hidden);renderPop()};
+document.addEventListener('pointerdown',e=>{if(!pop.hidden&&!pop.contains(e.target)&&!gear.contains(e.target)){pop.hidden=true;gear.setAttribute('aria-expanded','false')}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!pop.hidden){pop.hidden=true;gear.setAttribute('aria-expanded','false');gear.focus()}});new ResizeObserver(()=>{fit();renderLive()}).observe(gcard);
 const frEl=host.querySelector('.fr'),cv=host.querySelector('canvas'),svg=host.querySelector('svg');
 
 /* ---------------------------------------------------------------- layout, in a 1000 × 625 frame; the corridor in mm */
@@ -312,7 +341,7 @@ const lastLive=()=>S.stream[S.stream.length-1];
 const liveNow=()=>mode==='surflive'&&S.connected&&S.stream.length>0&&performance.now()-lastLive().t<2000;
 /* the number over a receiver: live dB while Arduino 2 streams, otherwise the chosen saved test */
 function valText(k,T,d){
-  if(liveNow()){const v=allDb(lastLive(),k);return[v==null?'':v.toFixed(1)+' dB',true]}
+  if(liveNow()){const v=liveVal(k);return[v==null?'':(bg&&v>=0?'+':'')+v.toFixed(1)+' dB',true]}
   const v=d&&d[k];if(!v)return['',true];let ok=v.snr>=MIN_SNR;
   if(measure==='red'){const rd=reduction(T,showKey(T),k);if(rd)ok=rd.ok;return[(rd?Math.abs(rd.db).toFixed(1)+' dB '+(rd.db>=0?'quieter':'louder'):'no bare test yet')+(ok?'':' *'),ok]}
   return['+'+v.snr.toFixed(1)+' dB'+(ok?'':' *'),ok]}
@@ -350,7 +379,10 @@ function text(){if(cap.hidden)return;
   cap.querySelectorAll('[data-ang]').forEach(b=>b.onclick=()=>set('orientation',+b.dataset.ang));
   cap.querySelectorAll('[data-freq]').forEach(b=>b.onclick=()=>{freq=+b.dataset.freq;AR.listen(freq);refreshUi()});
   cap.querySelectorAll('[data-src]').forEach(b=>b.onclick=()=>{source=b.dataset.src;if(source==='tone'&&CS)CS.stop();saveSpk();text()});
-  cap.querySelectorAll('[data-snd]').forEach(b=>b.onclick=()=>{const id=b.dataset.snd;curSound=id;selSounds=selSounds.includes(id)?selSounds.filter(x=>x!==id):[...selSounds,id];saveSpk();refreshUi()});
+  cap.querySelectorAll('[data-snd]').forEach(b=>b.onclick=()=>{const id=b.dataset.snd;curSound=id;
+    if(CS.playing){if(!selSounds.includes(id))selSounds.push(id);if(CS.playing!==id)CS.play(id,{loop:true})}   /* while playing: switch to it */
+    else selSounds=selSounds.includes(id)?selSounds.filter(x=>x!==id):[...selSounds,id];   /* otherwise: in or out of the next test */
+    saveSpk();refreshUi()});
   if($('sp-play'))$('sp-play').onclick=()=>CS.playing?CS.stop():CS.play(curSound,{loop:true});
   if($('sp-vol'))$('sp-vol').oninput=e=>CS.setVolume(+e.target.value);
   if($('sp-add')){const f=$('sp-file');$('sp-add').onclick=()=>f.click();f.onchange=async()=>{for(const file of f.files){const id=await CS.add(file);selSounds.push(id);curSound=id}saveSpk();f.value='';text()}}
@@ -370,7 +402,7 @@ function speakerRows(){if(!CS)return'';const all=CS.list(),cur=all.find(s=>s.id=
 const avgBuf=b=>{const o={};for(const m of['mid','far']){const v=b.map(p=>allDb(p,m)).filter(x=>x!=null);o[m]=v.length?v.reduce((a,c)=>a+c,0)/v.length:null}return o};
 function sndRun(){if(!CS||sndTest||S.running||!liveNow())return;const all=CS.list(),ids=all.map(s=>s.id).filter(id=>selSounds.includes(id));if(!ids.length)return;
   const names={};all.forEach(s=>names[s.id]=s.name);
-  sndTest={sounds:ids,names,setup:{...setup},volume:CS.volume,rows:[],i:0,phase:null,t0:0,buf:[],noise:null,timer:0};selId='sound';msg='';sndPhase('silence')}
+  sndTest={sounds:ids,names,setup:{...setup},display:displayInfo(),volume:CS.volume,rows:[],i:0,phase:null,t0:0,buf:[],noise:null,timer:0};selId='sound';msg='';sndPhase('silence')}
 function sndPhase(p){const T=sndTest;if(!T)return;T.phase=p;T.t0=performance.now();T.buf=[];
   if(p==='silence'){CS.stop();T.timer=setTimeout(()=>{T.noise=avgBuf(T.buf);sndPhase('play')},2000)}
   else{const id=T.sounds[T.i];curSound=id;CS.play(id,{loop:true});
@@ -380,7 +412,7 @@ function sndPhase(p){const T=sndTest;if(!T)return;T.phase=p;T.t0=performance.now
   refreshUi()}
 function sndCollect(p){if(sndTest&&performance.now()-sndTest.t0>300)sndTest.buf.push(p)}
 async function sndDone(){const T=sndTest;sndTest=null;
-  try{const id=await dbAdd({time:new Date().toISOString(),kind:'sound',board:'Arduino 2 · surface_test.ino + speaker',setup:T.setup,volume:T.volume,sounds:T.sounds,names:T.names,rows:T.rows});selId=id;msg='Saved as sound test #'+id+'.'}
+  try{const id=await dbAdd({time:new Date().toISOString(),kind:'sound',board:'Arduino 2 · surface_test.ino + speaker',setup:T.setup,volume:T.volume,sounds:T.sounds,names:T.names,display:T.display,rows:T.rows});selId=id;msg='Saved as sound test #'+id+'.'}
   catch(e){msg='Could not save the sound test in this browser.';console.error(e)}
   await load()}
 function sndStop(why){if(!sndTest)return;clearTimeout(sndTest.timer);CS.stop();sndTest=null;selId='next';msg=why;refreshUi()}
@@ -403,7 +435,7 @@ box.addEventListener('keydown',e=>{if(e.key!=='Tab')return;const f=[...box.query
   const a=f[0],z=f[f.length-1];if(e.shiftKey&&document.activeElement===a){e.preventDefault();z.focus()}else if(!e.shiftKey&&document.activeElement===z){e.preventDefault();a.focus()}});
 function renderRes(){if(box.hidden)return;const T=shown();
   srBody.innerHTML=`<div class="gm-grid"><div>
-  <h3>${T?(T.live?'Running now':'Test #'+T.id)+' · '+esc(setupTxt(T.setup)):'No test chosen'}</h3>
+  <h3>${T?(T.live?'Running now':'Test #'+T.id)+' · '+esc(setupTxt(T.setup)):'No test chosen'}</h3>${T&&T.display?`<p style="font-size:12px">Live view during this test: smoothing ${T.display.smoothing.toFixed(2)}${T.display.background?` · background middle ${T.display.background.mid.toFixed(1)} dB, far ${T.display.background.far.toFixed(1)} dB`:' · no background recorded'}. Saved levels are averages of the raw readings.</p>`:''}
   <div class="row"><button data-meas="level" aria-pressed="${measure==='level'}">Above background</button><button data-meas="red" aria-pressed="${measure==='red'}">Reduction vs bare</button></div>
   <canvas id="sr-chart"></canvas>
   <p style="font-size:12px;margin-top:8px">Click a bar to show it in the corridor. Reduction = bare level at the same gap − this level (dB); positive = less sound reaches the receiver. Faded * = less than 6 dB above the background: unreliable.</p>
@@ -428,15 +460,16 @@ const refreshUi=()=>{if(host.hidden)return;text();drawLabels();renderRes();rende
 const SPAN=30000;
 function renderLive(){if(gcard.hidden)return;const r=gcv.getBoundingClientRect();if(!r.width)return;const d=Math.min(2,devicePixelRatio||1);
   gcv.width=Math.round(r.width*d);gcv.height=Math.round(r.height*d);const c=gcv.getContext('2d');c.setTransform(d,0,0,d,0,0);
-  const W=r.width,H=r.height,narrow=W<480,x0=34,x1=W-(narrow?44:64),y0=narrow?44:28,y1=H-22,now=performance.now();
-  const title=narrow?'RECEIVERS · LIVE (dB)':'WHAT EACH RECEIVER HEARS · LIVE (dB)';
-  c.font='700 10.5px Syncopate, Space Grotesk, sans-serif';c.fillStyle='#F2F1EC';c.textAlign='left';c.fillText(title,0,12);
-  const tw=c.measureText(title).width;c.font='12px Space Grotesk, sans-serif';
-  [['mid','Middle (A6)'],['far','Far (A0)']].forEach(([m,l],i)=>{const lx=narrow?i*100:tw+24+i*100,ly=narrow?32:12;c.fillStyle=COL[m];c.fillRect(lx,ly-9,10,10);c.fillStyle='#bdbcc0';c.fillText(l,lx+15,ly)});
+  const W=r.width,H=r.height,narrow=W<480,x0=34,x1=W-(narrow?44:64),y0=narrow?62:46,y1=H-22,now=performance.now();
+  const title=narrow?'RECEIVERS · LIVE':'WHAT EACH RECEIVER HEARS · LIVE';
+  c.font='700 10.5px Syncopate, Space Grotesk, sans-serif';c.fillStyle='#F2F1EC';c.textAlign='left';c.fillText(title,0,12);c.font='12px Space Grotesk, sans-serif';
+  [['mid','Middle (A6)'],['far','Far (A0)']].forEach(([m,l],i)=>{const lx=i*100,ly=32;c.fillStyle=COL[m];c.fillRect(lx,ly-9,10,10);c.fillStyle='#bdbcc0';c.fillText(l,lx+15,ly)});
+  c.fillStyle='#8d8c92';c.fillText((bg?'dB above background':'dB')+(smooth?' · smoothed '+smooth.toFixed(2):'')+(narrow?'':'   ·   ⚙ to change'),narrow?0:212,narrow?50:32);
   const pts=S.stream.filter(p=>p.t>now-SPAN&&p.midRms!=null);
   if(!S.connected||!pts.length){c.fillStyle='#8d8c92';c.textAlign='center';c.font='13px Space Grotesk, sans-serif';
     c.fillText(!S.connected?'Connect Arduino 2 to see both receivers live':S.stream.length?'This firmware is out of date: flash the latest surface_test.ino':'Waiting for readings… is surface_test.ino on the board?',W/2,(y0+y1)/2);return}
-  let lo=Math.min(...pts.map(p=>Math.min(allDb(p,'mid'),allDb(p,'far')))),hi=Math.max(...pts.map(p=>Math.max(allDb(p,'mid'),allDb(p,'far'))));
+  const SR={mid:series(pts,'mid'),far:series(pts,'far')},vals=[...SR.mid,...SR.far].filter(v=>v!=null);
+  let lo=Math.min(...vals),hi=Math.max(...vals);
   const step=10;lo=Math.floor((lo-3)/10)*10;hi=Math.ceil((hi+3)/10)*10;if(hi-lo<30)hi=lo+30;
   const X=t=>x1-(now-t)/SPAN*(x1-x0),Y=v=>y1-(v-lo)/(hi-lo)*(y1-y0);
   /* tone-on stretches */
@@ -447,8 +480,8 @@ function renderLive(){if(gcard.hidden)return;const r=gcv.getBoundingClientRect()
   for(let v=lo;v<=hi;v+=step){c.beginPath();c.moveTo(x0,Y(v));c.lineTo(x1,Y(v));c.stroke();c.fillText(v,x0-6,Y(v)+4)}
   c.textAlign='center';[30,20,10,0].forEach(s=>c.fillText(s?'−'+s+' s':'now',X(now-s*1000),H-4));
   for(const k of['mid','far']){c.strokeStyle=COL[k];c.lineWidth=1.8;c.lineJoin='round';c.beginPath();
-    pts.forEach((p,i)=>{const x=Math.max(x0,X(p.t)),y=Y(allDb(p,k));i?c.lineTo(x,y):c.moveTo(x,y)});c.stroke();
-    const p=pts[pts.length-1],v=allDb(p,k);c.fillStyle=COL[k];c.beginPath();c.arc(X(p.t),Y(v),3.5,0,7);c.fill();
+    pts.forEach((p,i)=>{const x=Math.max(x0,X(p.t)),y=Y(SR[k][i]);i?c.lineTo(x,y):c.moveTo(x,y)});c.stroke();
+    const p=pts[pts.length-1],v=SR[k][pts.length-1];c.fillStyle=COL[k];c.beginPath();c.arc(X(p.t),Y(v),3.5,0,7);c.fill();
     c.font='700 12px Space Grotesk, sans-serif';c.textAlign='left';c.fillText(v.toFixed(1),X(p.t)+7,Y(v)+(k==='mid'?-4:12))}}
 /* stream readings arrive ~10 a second: redraw only the graph and the two numbers, at most once a frame */
 let streamQueued=false;
@@ -493,20 +526,20 @@ function chart(T,sum,x0,y0,w,h,narrow,live){
   if(!all.length){ctx.fillStyle='#8d8c92';ctx.textAlign='center';ctx.fillText(measure==='red'?(T?'Run a bare test at the same gap to get reductions':'No test chosen'):live?(S.running?'Listening… the first tone is on its way':'Press Start test: the bars fill in as each tone plays'):'No readings yet',x0+w/2,top+bh/2)}}
 
 function exportCsv(){if(!tests.length)return;
-  const head='test_id,time,source,geometry,material,gap_mm,orientation_deg,freq_hz,sound,round,receiver,distance_mm,level_db,noise_db,above_background_db';
+  const head='test_id,time,source,geometry,material,gap_mm,orientation_deg,freq_hz,sound,round,receiver,distance_mm,level_db,noise_db,above_background_db,live_smoothing,live_background_mid_db,live_background_far_db';
   const lines=tests.flatMap(t=>t.rows.map(r=>{const s=t.setup,bare=s.geometry==='bare';
-    return[t.id,t.time,kindOf(t)==='sound'?'speaker':'buzzer',s.geometry,bare?'':s.material,s.gap,bare?'':s.orientation,r.freq??'',r.sound?'"'+sndName(r.sound,t).replace(/"/g,'')+'"':'',r.round,r.mic,r.mic==='mid'?MID:FAR,r.level,r.noise,(r.level-r.noise).toFixed(2)].join(',')}));
+    return[t.id,t.time,kindOf(t)==='sound'?'speaker':'buzzer',s.geometry,bare?'':s.material,s.gap,bare?'':s.orientation,r.freq??'',r.sound?'"'+sndName(r.sound,t).replace(/"/g,'')+'"':'',r.round,r.mic,r.mic==='mid'?MID:FAR,r.level,r.noise,(r.level-r.noise).toFixed(2),t.display?t.display.smoothing:'',t.display&&t.display.background?t.display.background.mid:'',t.display&&t.display.background?t.display.background.far:''].join(',')}));
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([head+'\n'+lines.join('\n')+'\n'],{type:'text/csv'}));
   a.download='surface-tests-'+new Date().toISOString().slice(0,16).replace(/[:T]/g,'-')+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 
 /* save each finished test with the setup chosen when it started */
 AR.on(async(st,kind)=>{
-  if(kind==='stream'){sndCollect(lastLive());onStream();return}
+  if(kind==='stream'){sndCollect(lastLive());calibCollect(lastLive());onStream();return}
   if(sndTest&&!S.connected)sndStop('The board disconnected during the sound test; nothing was saved.');
   if(S.running&&!wasRunning&&selId!=='live'){selId='live';if(!locked)locked={...setup}}
   if(wasRunning&&!S.running){const rows=S.rows.slice(S.runStart).filter(r=>r.test===S.test);
     if(S.summary&&S.summary.test===S.test&&rows.length){
-      try{const id=await dbAdd({time:new Date().toISOString(),board:'Arduino 2 · surface_test.ino',boardTest:S.test,setup:locked||{...setup},rows});selId=id;msg='Saved as test #'+id+'.'}
+      try{const id=await dbAdd({time:new Date().toISOString(),board:'Arduino 2 · surface_test.ino',boardTest:S.test,setup:locked||{...setup},display:displayInfo(),rows});selId=id;msg='Saved as test #'+id+'.'}
       catch(e){msg='Could not save the test in this browser: export the CSV from the Arduino output.';console.error(e)}
       await load()}
     else msg=S.connected?'Test stopped before the end; nothing was saved.':'The board disconnected before the test finished; nothing was saved.';
