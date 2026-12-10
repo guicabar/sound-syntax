@@ -114,7 +114,13 @@ style.textContent=(ref?ref.textContent.replace(/#tcap/g,'#scap').replace(/html\.
 #scap .sgrid{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 14px;align-items:center;margin:6px 0 2px}
 #scap .sgrid>span{font:700 9.5px/1.4 var(--wide);letter-spacing:.18em;text-transform:uppercase;color:#8d8c92}
 #scap .chips{display:flex;flex-wrap:wrap;gap:0 2px}#scap .chips button{padding:5px 7px;font-size:11.5px;letter-spacing:.1em}
-#scap .chips button:disabled{opacity:.35}#scap .chips .spl{align-self:center;font-size:11.5px;color:#8d8c92;padding:0 6px 0 4px}#scap .chips .st{color:#6CFFAE;text-transform:none;letter-spacing:0}#scap .chips button.spk{border:1px solid #3a3a40;padding:5px 10px}
+#scap .chips button:disabled{opacity:.35}#scap .chips .spl{align-self:center;font-size:11.5px;color:#8d8c92;padding:0 6px 0 4px}#scap .chips .st{color:#6CFFAE;text-transform:none;letter-spacing:0}
+#scap .sboard{gap:3px}#scap .sboard .sicon{position:relative;width:34px;height:34px;padding:0;display:grid;place-items:center;border:1px solid #2c2c31;color:#a9a8ae;background:transparent}
+#scap .sboard .sicon:hover,#scap .sboard .sicon:focus-visible{color:#fff;border-color:#8d8c92;outline:none}
+#scap .sboard .sicon[aria-pressed="true"]{color:#fff;border-color:#F2F1EC;background:#1a1a1f}
+#scap .sboard .sdot{position:absolute;top:3px;right:3px;width:6px;height:6px;border-radius:50%}#scap .sboard .sdot.on{background:#6CFFAE;box-shadow:0 0 6px #6CFFAE;animation:sdot 1.6s ease-in-out infinite}#scap .sboard .sdot.pz{background:#FFD45E}
+@keyframes sdot{50%{opacity:.35}}
+#sntip{position:fixed;z-index:1000;background:#0d0d0f;border:1px solid #3a3a40;padding:5px 9px;font:400 12.5px/1.3 'Space Grotesk',sans-serif;color:#d8d7d2;pointer-events:none;opacity:0;transition:opacity .1s;white-space:nowrap}#sntip.on{opacity:1}#scap .chips button.spk{border:1px solid #3a3a40;padding:5px 10px}
 #scap .msg{color:var(--fg);font-size:13px;margin:6px 0 0}
 #scap .tnav .acts{display:flex;gap:6px;flex-wrap:wrap}
 #slg{box-sizing:border-box;position:absolute;z-index:3;left:50%;top:96px;transform:translateX(-50%);width:min(700px,calc(100% - 32px));height:168px;background:rgba(5,5,7,.8);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid #34343a;padding:14px 22px 8px}
@@ -399,10 +405,26 @@ function text(){if(cap.hidden)return;
   $('sl-con').onclick=()=>live?AR.disconnect():AR.connect();
   if($('sl-run'))$('sl-run').onclick=()=>{locked={...setup};selId='live';msg='';AR.start()};if($('sl-stop'))$('sl-stop').onclick=()=>AR.stop();
   $('sl-data').onclick=openRes}
+/* soundboard icons (24 × 24 line drawings); your own files get a note */
+const SICON={
+  birdsgen:'<path d="M3 13c3 0 5-2 6-5 1 3 3 5 7 5l5-3-2 5c-2 4-7 6-12 4l-3 2 1-4c-1-1-2-2-2-4z"/><circle cx="16.5" cy="11" r=".6" fill="currentColor"/>',
+  birds:'<path d="M3 13c3 0 5-2 6-5 1 3 3 5 7 5l5-3-2 5c-2 4-7 6-12 4l-3 2 1-4c-1-1-2-2-2-4z"/><path d="M4 4v4M2 6h4"/>',
+  train:'<rect x="6" y="3" width="12" height="14" rx="3"/><path d="M6 10h12M9 14h.01M15 14h.01M8 21l2-4M16 21l-2-4"/>',
+  talking:'<path d="M3 5h11v8H8l-3 3v-3H3z"/><path d="M14 9h7v7h-2v3l-3-3h-5v-3"/>',
+  machinery:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
+  datacenter:'<rect x="4" y="3" width="16" height="6" rx="1"/><rect x="4" y="11" width="16" height="6" rx="1"/><path d="M8 6h.01M8 14h.01M12 20h0M7 21h10"/>',
+  leaves:'<path d="M5 19c0-9 6-14 15-15-1 9-6 15-15 15z"/><path d="M5 19l9-9"/>',
+  water:'<path d="M2 9c2-2 4-2 6 0s4 2 6 0 4-2 6 0M2 14c2-2 4-2 6 0s4 2 6 0 4-2 6 0M2 19c2-2 4-2 6 0s4 2 6 0 4-2 6 0"/>',
+  lake:'<ellipse cx="12" cy="14" rx="9" ry="4"/><ellipse cx="12" cy="14" rx="5" ry="2"/><path d="M12 4v5"/>',
+  kids:'<circle cx="8" cy="5" r="2"/><circle cx="17" cy="7" r="1.8"/><path d="M8 7v7M8 9l-3 3M8 9l3 2M8 14l-2 5M8 14l2 5M17 9v5M17 11l-2 2M17 11l2 2M17 14l-1.5 4M17 14l1.5 4"/>',
+  traffic:'<path d="M3 15v-3l2-5h14l2 5v3z"/><circle cx="7.5" cy="16.5" r="1.8"/><circle cx="16.5" cy="16.5" r="1.8"/><path d="M5 12h14"/>',
+  _note:'<path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>'};
+const sicon=id=>`<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SICON[id]||SICON._note}</svg>`;
 /* speaker rows of the caption: which sounds, play / stop, volume, add your own */
 function speakerRows(){if(!CS)return'';const all=CS.list();
   const on=id=>board.includes(id);
-  return`<span>Sounds</span><div class="chips">${all.map(s=>`<button data-snd="${s.id}" aria-pressed="${on(s.id)}" title="${(on(s.id)?'On: click to switch off. ':'Click to switch on. ')+(s.kind==='recorded'?'Recorded on site':s.kind==='online'?esc(s.credit||'Online recording'):s.kind==='generated'?'Generated stand-in':'Your file')}"${sndTest?' disabled':''}>${esc(s.name)}${s.kind==='generated'?'<sup> gen</sup>':s.kind==='online'?'<sup> rec</sup>':s.kind==='custom'?'<sup> yours</sup>':''}${on(s.id)?`<span class="st">${spkOn?' · playing':' · paused'}</span>`:''}</button>`).join('')}</div>
+  const kindTxt=s=>s.kind==='recorded'?'recorded on site':s.kind==='online'?'recording':s.kind==='generated'?'generated':'your file';
+  return`<span>Sounds</span><div class="chips sboard">${all.map(s=>`<button class="sicon" data-snd="${s.id}" aria-pressed="${on(s.id)}" aria-label="${esc(s.name)}" data-name="${esc(s.name)} · ${kindTxt(s)}${on(s.id)?(spkOn?' · playing':' · paused'):''}"${sndTest?' disabled':''}>${sicon(s.id)}${on(s.id)?`<i class="sdot ${spkOn?'on':'pz'}"></i>`:''}</button>`).join('')}</div>
   <span>Speaker</span><div class="chips"><button id="sp-play" class="spk" ${sndTest||!board.length?'disabled':''}>${spkOn&&board.length?'■ Stop':'▶ Play'}${board.length?' · '+board.length+' sound'+(board.length>1?'s':''):''}</button>
   <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;letter-spacing:.1em;color:#8d8c92;padding:0 6px">VOL <input id="sp-vol" type="range" min="0" max="1" step="0.05" value="${CS.volume}" style="width:90px" ${sndTest?'disabled':''}></label>
   <button id="sp-add" ${sndTest?'disabled':''}>+ Add sound</button><input id="sp-file" type="file" accept="audio/*" multiple hidden></div>`}
@@ -426,6 +448,12 @@ async function sndDone(){const T=sndTest;sndTest=null;applyBoard();
   catch(e){msg='Could not save the sound test in this browser.';console.error(e)}
   await load()}
 function sndStop(why){if(!sndTest)return;clearTimeout(sndTest.timer);CS.stop();sndTest=null;applyBoard();selId='next';msg=why;refreshUi()}
+const sntip=document.createElement('div');sntip.id='sntip';sntip.setAttribute('role','tooltip');document.body.appendChild(sntip);
+function showSn(b){sntip.textContent=b.dataset.name;sntip.classList.add('on');const r=b.getBoundingClientRect(),t=sntip.getBoundingClientRect();
+  sntip.style.left=clamp(r.left+r.width/2-t.width/2,8,innerWidth-t.width-8)+'px';sntip.style.top=(r.top-t.height-8)+'px'}
+const hideSn=()=>sntip.classList.remove('on');
+cap.addEventListener('pointerover',e=>{const b=e.target.closest&&e.target.closest('.sicon');b?showSn(b):hideSn()});cap.addEventListener('pointerleave',hideSn);
+cap.addEventListener('focusin',e=>{const b=e.target.closest&&e.target.closest('.sicon');b?showSn(b):hideSn()});cap.addEventListener('focusout',hideSn);
 if(CS){let lastPlaying=null;CS.on(()=>{const k=mixKey(CS.playing);if(k!==lastPlaying){lastPlaying=k;if(!host.hidden&&mode==='surflive'){text();hzLabel()}}});CS.ready.then(()=>{if(!host.hidden&&mode==='surflive')text()})}
 
 function go(i){const n=clamp(i,0,STEPS.length-1);const changed=n!==step;step=n;if(changed)retarget();text()}
