@@ -148,11 +148,11 @@ const sc=(c,k)=>[c[0]*k,c[1]*k,c[2]*k];
 let renderer=null,camera,scene,mat,geo,A={},mixT=1,lam=40,rate=1.4,curKey='';
 const mouse={x:-999,y:-999,tx:-999,ty:-999};
 const VERT=`attribute vec3 pa;attribute vec3 pb;attribute vec3 ca;attribute vec3 cb;attribute vec3 fa;attribute vec3 fb;attribute vec2 rs;
-uniform float uMix;uniform float uT;uniform float uLam;uniform float uRate;uniform float uPx;uniform float uMove;uniform float uHw;uniform float uRef;uniform vec2 uSpk;uniform vec2 uMouse;
+uniform float uMix;uniform float uT;uniform float uLam;uniform float uRate;uniform float uPh;uniform float uPc;uniform float uPx;uniform float uMove;uniform float uHw;uniform float uRef;uniform vec2 uSpk;uniform vec2 uMouse;
 varying vec3 vC;varying float vA;
 float ease(float x){return x*x*(3.0-2.0*x);}
-/* sound goes out in slow pulses: a ring at radius r left the speaker r/speed seconds ago; only rings sent during a short burst every few seconds are lit */
-float pulse(float r){float te=uT-r/(uLam*uRate);float k=fract(te/3.2)*3.2;return exp(-k*k/0.35);}
+/* slow pulses: crest c left the speaker at phase c; only the first crests of every group of uPc are lit, fading */
+float pulse(float r){float c=uPh-r/uLam;float k=fract(c/uPc)*uPc;return exp(-k*k/1.2);}
 void main(){
  float e=ease(clamp(uMix,0.0,1.0));
  vec3 p=mix(pa,pb,e);vec3 f=mix(fa,fb,e);vec3 c=mix(ca,cb,e);
@@ -160,9 +160,9 @@ void main(){
  p.xy+=sw2*vec2(sin(rs.x*40.0+uT*0.7),cos(rs.y*40.0+uT*0.6))*36.0*rs.y;
  p.xy+=uMove*1.8*vec2(sin(uT*1.3+rs.x*40.0),cos(uT*1.1+rs.y*35.0));
  float a=1.0;
- if(f.x>0.01){vec2 d=p.xy-uSpk;float r=length(d);float ph=r/uLam-uT*uRate;float w=pow(max(0.0,cos(6.2832*ph)),3.0)*pulse(r);
+ if(f.x>0.01){vec2 d=p.xy-uSpk;float r=length(d);float ph=r/uLam-uPh;float w=pow(max(0.0,cos(6.2832*ph)),3.0)*pulse(r);
    p.xy+=d/(r+0.001)*w*3.5*uMove;a=mix(a,(0.04+0.7*w)*exp(-r/900.0),f.x);}
- if(f.z>0.01){vec2 d=p.xy-uSpk;float r=length(d);float ph=uT*uRate;
+ if(f.z>0.01){vec2 d=p.xy-uSpk;float r=length(d);float ph=uPh;
    float r1=length(p.xy-uSpk-vec2(0.0,2.0*uHw)),r2=length(p.xy-uSpk+vec2(0.0,2.0*uHw));
    float w0=pow(max(0.0,cos(6.2832*(r/uLam-ph))),3.0)*pulse(r);
    float w1=pow(max(0.0,cos(6.2832*(r1/uLam-ph))),3.0)*pulse(r1);
@@ -229,7 +229,7 @@ function build(){
   A.rs=new Float32Array(N*2);for(let i=0;i<N*2;i++)A.rs[i]=R();geo.setAttribute('rs',new THREE.BufferAttribute(A.rs,2));
   geo.setAttribute('position',geo.getAttribute('pa'));
   mat=new THREE.ShaderMaterial({vertexShader:VERT,fragmentShader:FRAG,transparent:true,depthWrite:false,depthTest:false,blending:THREE.AdditiveBlending,
-    uniforms:{uMix:{value:1},uT:{value:0},uLam:{value:40},uRate:{value:1.4},uPx:{value:2},uMove:{value:reduceMotion?0:1},uHw:{value:60},uRef:{value:.35},
+    uniforms:{uMix:{value:1},uT:{value:0},uLam:{value:40},uRate:{value:1.4},uPh:{value:0},uPc:{value:3},uPx:{value:2},uMove:{value:reduceMotion?0:1},uHw:{value:60},uRef:{value:.35},
       uSpk:{value:new THREE.Vector2(SPK.x+14,-SPK.y)},uMouse:{value:new THREE.Vector2(-999,999)}}});
   const pts=new THREE.Points(geo,mat);pts.frustumCulled=false;scene.add(pts);
   curKey=viewKey();fill();A.pa.set(A.pb);A.ca.set(A.cb);A.fa.set(A.fb);markDirty();fit()}
@@ -407,7 +407,7 @@ AR.on(async()=>{
   wasRunning=S.running;
   if(!host.hidden&&mode==='surflive'){text();drawLabels();renderRes()}});
 
-let lastHz=0,lastT=0;
+let lastHz=0,lastT=0,lastF=0;
 function page(m){return{view,drag:null,
   get step(){return step},
   show(){mode=m;host.hidden=false;cap.hidden=false;document.documentElement.classList.add('pg-surf');if(!renderer)build();fit();
@@ -420,7 +420,9 @@ function page(m){return{view,drag:null,
     const f=tone(),corr=usesSim();
     /* rings from the speaker, or from far off to the left for the façade and material rows */
     const sp=mode==='surface'&&(step===2||step===3)?[-500,300]:[SPK.x+14,SPK.y];
-    lam+=(clamp(26000/f,16,80)-lam)*.05;rate+=(clamp(f/700,.8,5)*.3-rate)*.05;u.uLam.value=lam;u.uRate.value=rate;
+    const tl=clamp(26000/f,16,80),tr=clamp(f/700,.8,5)*.3;if(!lastF){lam=tl;rate=tr}lastF=f;
+    lam+=(tl-lam)*.02;rate+=(tr-rate)*.02;u.uLam.value=lam;u.uRate.value=rate;
+    u.uPh.value+=reduceMotion?0:dt*rate;u.uPc.value+=(Math.max(3,rate*4)-u.uPc.value)*.02;
     u.uSpk.value.x+=(sp[0]-u.uSpk.value.x)*.06;u.uSpk.value.y+=(-sp[1]-u.uSpk.value.y)*.06;
     /* reflections off the façade line: its average position across the corridor */
     if(corr){const su=drawnSetup();let m=0;for(let x=0;x<=FAR;x+=5)m+=surf(su,x);u.uHw.value+=(m/(FAR/5+1)*MMU-u.uHw.value)*.08}

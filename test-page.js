@@ -147,9 +147,11 @@ const sc=(c,k)=>[c[0]*k,c[1]*k,c[2]*k];
 let renderer=null,camera,scene,mat,geo,A={},mixT=1,lam=40,rate=1.4;
 const mouse={x:-999,y:-999,tx:-999,ty:-999};
 const VERT=`attribute vec3 pa;attribute vec3 pb;attribute vec3 ca;attribute vec3 cb;attribute vec2 fa;attribute vec2 fb;attribute vec2 rs;
-uniform float uMix;uniform float uT;uniform float uLam;uniform float uRate;uniform float uPx;uniform float uMove;uniform vec2 uSpk;uniform vec2 uMouse;
+uniform float uMix;uniform float uT;uniform float uLam;uniform float uRate;uniform float uPh;uniform float uPc;uniform float uPx;uniform float uMove;uniform vec2 uSpk;uniform vec2 uMouse;
 varying vec3 vC;varying float vA;
 float ease(float x){return x*x*(3.0-2.0*x);}
+/* slow pulses: crest c left the speaker at phase c; only the first crests of every group of uPc are lit, fading */
+float pulse(float r){float c=uPh-r/uLam;float k=fract(c/uPc)*uPc;return exp(-k*k/1.2);}
 void main(){
  float e=ease(clamp(uMix,0.0,1.0));
  vec3 p=mix(pa,pb,e);vec2 f=mix(fa,fb,e);vec3 c=mix(ca,cb,e);
@@ -157,8 +159,8 @@ void main(){
  p.xy+=sw*vec2(sin(rs.x*40.0+uT*0.7),cos(rs.y*40.0+uT*0.6))*36.0*rs.y;
  p.xy+=uMove*1.8*vec2(sin(uT*1.3+rs.x*40.0),cos(uT*1.1+rs.y*35.0));
  float a=1.0;
- if(f.x>0.01){vec2 d=p.xy-uSpk;float r=length(d);float ph=r/uLam-uT*uRate;float w=pow(max(0.0,cos(6.2832*ph)),3.0);
-   p.xy+=d/(r+0.001)*w*3.5*uMove;a=mix(a,(0.05+0.95*w)*exp(-r/900.0),f.x);}
+ if(f.x>0.01){vec2 d=p.xy-uSpk;float r=length(d);float ph=r/uLam-uPh;float w=pow(max(0.0,cos(6.2832*ph)),3.0)*pulse(r);
+   p.xy+=d/(r+0.001)*w*3.5*uMove;a=mix(a,(0.04+0.7*w)*exp(-r/900.0),f.x);}
  if(f.y>0.01)a+=f.y*(0.35+0.45*sin(uT*3.0+rs.x*6.2832));
  if(rs.x>0.93&&f.x<0.5){float l=fract(uT*uMove*(0.04+0.07*rs.y)+rs.y*7.0);p.x+=l*l*80.0;p.y+=sin(l*6.0+rs.y*20.0)*8.0*l;a*=(1.0-l)*smoothstep(0.0,0.08,l);}
  vec2 dm=p.xy-uMouse;float m=exp(-dot(dm,dm)/4900.0);p.xy+=dm/(length(dm)+0.001)*m*36.0*(0.5+rs.y);a*=1.0-0.3*m;
@@ -212,7 +214,7 @@ function build(){
   A.rs=new Float32Array(N*2);for(let i=0;i<N*2;i++)A.rs[i]=R();geo.setAttribute('rs',new THREE.BufferAttribute(A.rs,2));
   geo.setAttribute('position',geo.getAttribute('pa'));
   mat=new THREE.ShaderMaterial({vertexShader:VERT,fragmentShader:FRAG,transparent:true,depthWrite:false,depthTest:false,blending:THREE.AdditiveBlending,
-    uniforms:{uMix:{value:1},uT:{value:0},uLam:{value:40},uRate:{value:1.4},uPx:{value:2},uMove:{value:reduceMotion?0:1},uSpk:{value:new THREE.Vector2(SPKS[step][0],-SPKS[step][1])},uMouse:{value:new THREE.Vector2(-999,999)}}});
+    uniforms:{uMix:{value:1},uT:{value:0},uLam:{value:40},uRate:{value:1.4},uPh:{value:0},uPc:{value:3},uPx:{value:2},uMove:{value:reduceMotion?0:1},uSpk:{value:new THREE.Vector2(SPKS[step][0],-SPKS[step][1])},uMouse:{value:new THREE.Vector2(-999,999)}}});
   const pts=new THREE.Points(geo,mat);pts.frustumCulled=false;scene.add(pts);
   fill('pb','cb','fb',step);A.pa.set(A.pb);A.ca.set(A.cb);A.fa.set(A.fb);markDirty();fit()}
 function fill(pn,cn,fn,s){const P=parts(s),p=A[pn],c=A[cn],f=A[fn],tot=P.reduce((a,q)=>a+q.w,0);let k=0,acc=0;
@@ -279,7 +281,7 @@ function drawLabels(){
   svg.innerHTML=h;applyVis();hzLabel();
   svg.querySelectorAll('.hit').forEach(r=>{const f=()=>openInv(r.dataset.pod,r);r.onclick=f;r.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();f()}}})}
 function applyVis(){svg.querySelectorAll('.g').forEach(g=>{const on=g.dataset.v.split(',').includes(String(step));g.style.opacity=on?1:0;g.style.visibility=on?'visible':'hidden'})}
-const tone=()=>TONES[Math.floor((reduceMotion?0:performance.now()*.001)/2.4)%TONES.length];
+const tone=()=>TONES[Math.floor((reduceMotion?0:performance.now()*.001)/6.4)%TONES.length];
 function hzLabel(){const e=$('tw-hz');if(e)e.textContent=tone()+' Hz · animation'}
 
 /* ---------------------------------------------------------------- panel */
@@ -307,7 +309,7 @@ function go(i){const n=clamp(i,0,STEPS.length-1);const changed=n!==step;step=n;i
 
 loadDb().then(()=>{if(!host.hidden){drawLabels();if(step===4)retarget()}});
 
-let lastHz=0,lastT=0;
+let lastHz=0,lastT=0,lastF=0;
 PAGES.test={view,drag:null,
   get step(){return step},go,
   show(){host.hidden=false;cap.hidden=false;document.documentElement.classList.add('pg-test');if(!renderer)build();fit();drawLabels();text()},
@@ -315,7 +317,9 @@ PAGES.test={view,drag:null,
   trackers(){return[]},
   tick(t){if(!renderer)return;const T=reduceMotion?0:t*.001,u=mat.uniforms;
     const dt=lastT?clamp((t-lastT)/1000,0,.1):0;lastT=t;mixT=Math.min(1,mixT+dt/1.4);u.uMix.value=mixT;u.uT.value=T;
-    const f=tone();lam+=(clamp(26000/f,16,80)-lam)*.05;rate+=(clamp(f/700,.8,5)-rate)*.05;u.uLam.value=lam;u.uRate.value=rate;
+    const f=tone(),tl=clamp(26000/f,16,80),tr=clamp(f/700,.8,5)*.3;if(!lastF){lam=tl;rate=tr}lastF=f;
+    lam+=(tl-lam)*.02;rate+=(tr-rate)*.02;u.uLam.value=lam;u.uRate.value=rate;
+    u.uPh.value+=reduceMotion?0:dt*rate;u.uPc.value+=(Math.max(3,rate*4)-u.uPc.value)*.02;
     const sp=SPKS[step];u.uSpk.value.x+=(sp[0]-u.uSpk.value.x)*.06;u.uSpk.value.y+=(-sp[1]-u.uSpk.value.y)*.06;
     mouse.x+=(mouse.tx-mouse.x)*.14;mouse.y+=(mouse.ty-mouse.y)*.14;u.uMouse.value.set(mouse.x,-mouse.y);
     renderer.render(scene,camera);
