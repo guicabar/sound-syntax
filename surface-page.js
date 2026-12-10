@@ -65,7 +65,7 @@ const nAllSounds=()=>CS?CS.list().length:0;
 /* the scale level of the volume: where the loudest real sound (train / machinery, 85 dBA) sits just under the receivers'
    ceiling (~51 dB: the ADC maxes out), so the real-world differences below it get as much room as the rig has.
    Set by Calibrate; until then an estimate from the 2026-12-10 test (100% pinned the loudest sounds, ~8 dB too loud). */
-let scaleVol={v:.4,time:null},volCal=false;
+let scaleVol={v:.4,time:null,mode:null},volCal=false;
 try{const o=JSON.parse(localStorage.getItem('surface-scale-volume')||'null');if(o&&o.v>0&&o.v<=1)scaleVol=o}catch(e){}
 const atScale=()=>!!CS&&Math.abs(CS.volume-scaleVol.v)<.005;
 function applyBoard(){if(!CS)return;const ids=CS.list().map(s=>s.id);board=board.filter(id=>ids.includes(id));
@@ -461,7 +461,7 @@ function speakerRows(){if(!CS)return'';const all=CS.list();
   const kindTxt=s=>s.kind==='recorded'?'recorded on site':s.kind==='online'?'recording':s.kind==='generated'?'generated':'your file';
   return`<span>Sounds</span><div class="chips sboard">${all.map(s=>`<button class="sicon" data-snd="${s.id}" aria-pressed="${on(s.id)}" aria-label="${esc(s.name)}" data-name="${esc(s.name)} · ${kindTxt(s)}${s.real!=null?' · real ~'+s.real+' dBA'+(CS.REAL_REF-s.real?', '+(CS.REAL_REF-s.real)+' dB under the loudest':', the loudest'):' · no real level, levelled only'}${on(s.id)?(spkOn?' · playing':' · paused'):''}"${sndTest?' disabled':''}>${sicon(s.id)}${on(s.id)?`<i class="sdot ${spkOn?'on':'pz'}"></i>`:''}</button>`).join('')}</div>
   <span>Speaker</span><div class="chips"><button id="sp-play" class="spk" ${sndTest||!board.length?'disabled':''}>${spkOn&&board.length?'■ Stop':'▶ Play'}${board.length?' · '+board.length+' sound'+(board.length>1?'s':''):''}</button>
-  <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;letter-spacing:.1em;color:#8d8c92;padding:0 6px">VOL <span class="vwrap"><input id="sp-vol" type="range" min="0" max="1" step="0.01" value="${CS.volume}" style="width:96px" ${sndTest||volCal?'disabled':''}><i class="vmark" style="left:calc(${scaleVol.v*100}% + ${(0.5-scaleVol.v)*14}px)" title="Scale level ${Math.round(scaleVol.v*100)}%"></i></span><output id="sp-vo">${Math.round(CS.volume*100)}%</output></label>
+  <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;letter-spacing:.1em;color:#8d8c92;padding:0 6px" title="${CS.system?'Sets the computer\'s output volume'+(CS.system.device?' ('+esc(CS.system.device)+')':'')+', which a Bluetooth speaker follows. The speaker\'s own buttons move this bar too.':'Sets this page\'s volume only. Run python3 serve.py (instead of python -m http.server) to control the computer\'s and the speaker\'s volume.'}">${CS.system?'SYSTEM VOL':'VOL'} <span class="vwrap"><input id="sp-vol" type="range" min="0" max="1" step="0.01" value="${CS.volume}" style="width:96px" ${sndTest||volCal?'disabled':''}><i class="vmark" style="left:calc(${scaleVol.v*100}% + ${(0.5-scaleVol.v)*14}px)" title="Scale level ${Math.round(scaleVol.v*100)}%"></i></span><output id="sp-vo">${Math.round(CS.volume*100)}%${CS.system&&CS.system.muted?' · muted':''}</output>${CS.system&&CS.system.device?`<span style="color:#77767A;letter-spacing:.04em">${esc(CS.system.device)}</span>`:''}</label>
   <button id="sp-scale" aria-pressed="${atScale()}" ${sndTest||volCal?'disabled':''} title="Set the volume to the scale level (${Math.round(scaleVol.v*100)}%, ${scaleVol.time?'calibrated '+new Date(scaleVol.time).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}):'estimated: press Calibrate with the board connected'}): the loudest real sound (85 dBA) sits just under the top of what the receivers can measure">◎ Scale</button>
   <button id="sp-cal" ${sndTest||volCal||S.running||!liveNow()?'disabled':''} title="${liveNow()?'Plays the machinery sound and turns the volume down until the receivers stop maxing out (about 10–20 s). Sets the scale mark.':'Connect Arduino 2 to calibrate'}">${volCal?'Calibrating… '+Math.round(CS.volume*100)+'%':'Calibrate'}</button>
   <button id="sp-add" ${sndTest?'disabled':''}>+ Add sound</button><input id="sp-file" type="file" accept="audio/*" multiple hidden></div>`}
@@ -477,8 +477,8 @@ async function calibrateVolume(){if(!CS||volCal||sndTest||S.running||!liveNow())
       if(pk<CEIL){ok=true;break}v*=STEP;CS.setVolume(v);text()}}
   finally{CS.stop('machinery')}
   volCal=false;
-  if(ok){scaleVol={v:+(v*STEP).toFixed(3),time:new Date().toISOString()};try{localStorage.setItem('surface-scale-volume',JSON.stringify(scaleVol))}catch(e){}
-    CS.setVolume(scaleVol.v);msg=`Scale level set: ${Math.round(scaleVol.v*100)}% (machinery peaked under the ceiling, plus 2 dB for the train's peaks).`}
+  if(ok){scaleVol={v:+(v*STEP).toFixed(3),time:new Date().toISOString(),mode:CS.system?'system':'page',device:CS.system?CS.system.device:''};try{localStorage.setItem('surface-scale-volume',JSON.stringify(scaleVol))}catch(e){}
+    CS.setVolume(scaleVol.v);msg=`Scale level set: ${Math.round(scaleVol.v*100)}%${CS.system?' system volume'+(CS.system.device?' ('+CS.system.device+')':''):' (page volume)'}: machinery peaked under the ceiling, then one step lower for the train's peaks.`}
   else{CS.setVolume(scaleVol.v);msg=S.connected?'Calibration did not find a level under the ceiling; the scale mark is unchanged. Check the speaker is on and pointing into the box.':'The board disconnected; calibration stopped.'}
   spkOn=was;applyBoard();text()}
 
@@ -503,7 +503,7 @@ function sndCollect(p){const T=sndTest;if(!T||!T.phase)return;const settle=perfo
 async function sndDone(){const T=sndTest;sndTest=null;applyBoard();
   const sounds=T.mix.map(id=>CS.list().find(s=>s.id===id)||{id,name:id,kind:''});
   try{const id=await dbAdd({time:new Date().toISOString(),started:wallTime(T.start),kind:'sound',board:'Arduino 2 · surface_test.ino + speaker',setup:T.setup,volume:T.volume,
-    sounds:T.sounds,names:T.names,oneByOne:T.oneByOne,levelled:{target_db:CS.TARGET,real_ref_dba:CS.REAL_REF},scaleVolume:{level:scaleVol.v,calibrated:scaleVol.time,at_scale:Math.abs(T.volume-scaleVol.v)<.005},scale:SCALE,mix:sounds.map(s=>({id:s.id,name:s.name,kind:s.kind,credit:s.credit||'',level_db:s.db??null,real_dba:s.real??null,gain_db:s.gainDb??0})),display:T.display,rig:rigInfo('sound'),health:T.health,readings:T.readings,rows:T.rows});selId=id;msg='Saved as sound test #'+id+'.'}
+    sounds:T.sounds,names:T.names,oneByOne:T.oneByOne,levelled:{target_db:CS.TARGET,real_ref_dba:CS.REAL_REF},scaleVolume:{level:scaleVol.v,calibrated:scaleVol.time,at_scale:Math.abs(T.volume-scaleVol.v)<.005},volumeControl:CS.system?{mode:'system',device:CS.system.device,muted:CS.system.muted}:{mode:'page'},scale:SCALE,mix:sounds.map(s=>({id:s.id,name:s.name,kind:s.kind,credit:s.credit||'',level_db:s.db??null,real_dba:s.real??null,gain_db:s.gainDb??0})),display:T.display,rig:rigInfo('sound'),health:T.health,readings:T.readings,rows:T.rows});selId=id;msg='Saved as sound test #'+id+'.'}
   catch(e){msg='Could not save the sound test in this browser.';console.error(e)}
   await load()}
 function sndStop(why){if(!sndTest)return;clearTimeout(sndTest.timer);CS.stop();sndTest=null;applyBoard();selId='next';msg=why;refreshUi()}
@@ -513,7 +513,11 @@ function showSn(b){sntip.textContent=b.dataset.name;sntip.classList.add('on');co
 const hideSn=()=>sntip.classList.remove('on');
 cap.addEventListener('pointerover',e=>{const b=e.target.closest&&e.target.closest('.sicon');b?showSn(b):hideSn()});cap.addEventListener('pointerleave',hideSn);
 cap.addEventListener('focusin',e=>{const b=e.target.closest&&e.target.closest('.sicon');b?showSn(b):hideSn()});cap.addEventListener('focusout',hideSn);
-if(CS){let lastPlaying=null;CS.on(()=>{const k=mixKey(CS.playing);if(k!==lastPlaying){lastPlaying=k;if(!host.hidden&&mode==='surflive'){text();hzLabel()}}});CS.ready.then(()=>{if(!host.hidden&&mode==='surflive')text()})}
+if(CS){let lastPlaying=null,lastSys=null;CS.on(()=>{const k=mixKey(CS.playing);if(k!==lastPlaying){lastPlaying=k;if(!host.hidden&&mode==='surflive'){text();hzLabel()}}
+  /* the volume moved elsewhere (the speaker's buttons, the Mac's keys) or the system control came or went: follow it, but not mid-drag */
+  const sk=JSON.stringify(CS.system);if(host.hidden||mode!=='surflive')return;
+  if(sk!==lastSys){lastSys=sk;text();return}
+  const vb=$('sp-vol');if(vb&&document.activeElement!==vb){vb.value=CS.volume;$('sp-vo').textContent=Math.round(CS.volume*100)+'%'+(CS.system&&CS.system.muted?' · muted':'');$('sp-scale').setAttribute('aria-pressed',atScale())}});CS.ready.then(()=>{if(!host.hidden&&mode==='surflive')text()})}
 
 function go(i){const n=clamp(i,0,STEPS.length-1);const changed=n!==step;step=n;if(changed)retarget();text()}
 addEventListener('keydown',e=>{if(host.hidden||mode!=='surface'||!box.hidden||e.target.tagName==='INPUT')return;
@@ -638,11 +642,11 @@ const stats=v=>{if(!v.length)return{};const n=v.length,m=v.reduce((a,c)=>a+c,0)/
   return{n,mean:m,sd:n>1?Math.sqrt(v.reduce((a,c)=>a+(c-m)**2,0)/(n-1)):0,min:s[0],max:s[n-1],median:n%2?s[(n-1)/2]:(s[n/2-1]+s[n/2])/2}};
 /* the setup and test columns shared by both files */
 const TEST_COLS=['test_id','source','started_utc','saved_utc','saved_local','timezone','board','board_test_no','firmware','speaker','geometry','material',
-  'model_scale','spacers_left','spacers_right','gap_mm','gap_cm','real_gap_m','orientation_deg','setup','speaker_volume','scale_volume','at_scale_volume','scale_volume_calibrated','sounds_in_mix','sound_types','sound_levels_db','sound_real_dba','sound_gains_db','levelled_to_db','loudest_real_dba','sound_credits',
+  'model_scale','spacers_left','spacers_right','gap_mm','gap_cm','real_gap_m','orientation_deg','setup','volume_control','output_device','speaker_volume','scale_volume','at_scale_volume','scale_volume_calibrated','sounds_in_mix','sound_types','sound_levels_db','sound_real_dba','sound_gains_db','levelled_to_db','loudest_real_dba','sound_credits',
   'mid_resting_at_start','mid_resting_state','far_resting_at_start','far_resting_state','live_smoothing','live_background_mid_db','live_background_far_db','live_background_recorded_at'];
 function testCells(t){const s=t.setup,bare=s.geometry==='bare',rig=t.rig||{},h=t.health||{},d=t.display||{},b=d.background,mix=t.mix||[];
   return[t.id,kindOf(t)==='sound'?'speaker':'buzzer',t.started,t.time,t.time?new Date(t.time).toLocaleString():'',rig.timezone,t.board,t.boardTest,rig.firmware,rig.speaker,
-    s.geometry,bare?'':name(MATS,s.material),t.scale?'1:'+t.scale.toFixed(1):'',s.spL,s.spR,s.gap,s.gap/10,t.scale?+(s.gap*t.scale/1000).toFixed(2):'',bare?'':s.orientation,setupTxt(s),t.volume,t.scaleVolume&&t.scaleVolume.level,t.scaleVolume&&t.scaleVolume.at_scale,t.scaleVolume?(t.scaleVolume.calibrated||'estimated'):'',
+    s.geometry,bare?'':name(MATS,s.material),t.scale?'1:'+t.scale.toFixed(1):'',s.spL,s.spR,s.gap,s.gap/10,t.scale?+(s.gap*t.scale/1000).toFixed(2):'',bare?'':s.orientation,setupTxt(s),t.volumeControl?t.volumeControl.mode:'',t.volumeControl&&t.volumeControl.device,t.volume,t.scaleVolume&&t.scaleVolume.level,t.scaleVolume&&t.scaleVolume.at_scale,t.scaleVolume?(t.scaleVolume.calibrated||'estimated'):'',
     (t.oneByOne?'each on its own: '+mix.map(m=>m.name).join(', '):mix.map(m=>m.name).join(' + '))||(t.sounds?t.sounds.map(k=>sndName(k,t)).join(' + '):''),mix.map(m=>m.kind).join(t.oneByOne?', ':' + '),mix.map(m=>m.level_db??'').join(t.oneByOne?', ':' + '),mix.map(m=>m.real_dba??'').join(t.oneByOne?', ':' + '),mix.map(m=>m.gain_db==null?'':(+m.gain_db).toFixed(1)).join(t.oneByOne?', ':' + '),t.levelled&&t.levelled.target_db,t.levelled&&t.levelled.real_ref_dba,mix.map(m=>m.credit).filter(Boolean).join(' | '),
     h.mid&&h.mid.resting,h.mid&&h.mid.state,h.far&&h.far.resting,h.far&&h.far.state,d.smoothing,b&&b.mid,b&&b.far,b&&b.time]}
 /* per tone (or sound) and receiver: the saved averages, plus spread and checks worked out from the readings (used by the CSV and the report) */
@@ -685,7 +689,7 @@ async function exportReport(){const chosen=pick.size?tests.filter(t=>pick.has(t.
       return{id:t.id,source:kindOf(t)==='sound'?'speaker':'buzzer',started:t.started,time:t.time,setup:setupTxt(s),geometry:s.geometry,geometryName:name(GEOMS,s.geometry),
         material:bare?'':name(MATS,s.material),spL:s.spL,spR:s.spR,gapCm:s.gap/10,angle:bare?null:s.orientation,board:t.board,boardTest:t.boardTest,volume:t.volume,
         sounds:mix.length?(t.oneByOne?'each on its own: ':'')+mix.map(m=>m.name).join(t.oneByOne?', ':' + '):(t.sounds||[]).map(k=>sndName(k,t)).join(', '),
-        credits:mix.map(m=>m.credit).filter(Boolean),levelled:t.levelled?(t.levelled.real_ref_dba?`real-world loudness kept (loudest = ${t.levelled.real_ref_dba} dBA): `+mix.map(m=>m.name+(m.real_dba!=null?' ~'+m.real_dba+' dBA':'')+', gain '+(m.gain_db>0?'+':'')+(+m.gain_db).toFixed(1)+' dB').join('; '):`each sound levelled to ${t.levelled.target_db} dB (gains: ${mix.map(m=>m.name+' '+(m.gain_db>0?'+':'')+(+m.gain_db).toFixed(1)+' dB').join(', ')})`):'',scaled:t.scale||null,scaleVol:t.scaleVolume||null,display:t.display||null,health:t.health||null,rig:t.rig||null,nReadings:(t.readings||[]).length,
+        credits:mix.map(m=>m.credit).filter(Boolean),levelled:t.levelled?(t.levelled.real_ref_dba?`real-world loudness kept (loudest = ${t.levelled.real_ref_dba} dBA): `+mix.map(m=>m.name+(m.real_dba!=null?' ~'+m.real_dba+' dBA':'')+', gain '+(m.gain_db>0?'+':'')+(+m.gain_db).toFixed(1)+' dB').join('; '):`each sound levelled to ${t.levelled.target_db} dB (gains: ${mix.map(m=>m.name+' '+(m.gain_db>0?'+':'')+(+m.gain_db).toFixed(1)+' dB').join(', ')})`):'',scaled:t.scale||null,scaleVol:t.scaleVolume||null,volCtl:t.volumeControl||null,display:t.display||null,health:t.health||null,rig:t.rig||null,nReadings:(t.readings||[]).length,
         keys:keysOf(t).filter(k=>t.rows.some(r=>(r.sound??r.freq)===k)).map(k=>({k,label:keyName(t,k)})),
         rows:metrics(t).map(x=>({key:x.k,label:keyName(t,x.k),mic:x.m,level:x.r.level,bg:x.r.noise,above:x.r.level-x.r.noise,ok:x.r.level-x.r.noise>=MIN_SNR,
           n:x.L.n,sd:x.L.sd,min:x.L.min,median:x.L.median,max:x.L.max,bgSd:x.B.sd,rms:x.rms,bgRms:x.bgRms,rest:x.rest,restState:x.restState,

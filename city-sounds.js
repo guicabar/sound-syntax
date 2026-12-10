@@ -29,7 +29,7 @@ let ctx=null,master=null,noise=null,volume=.8;
 try{const v=parseFloat(localStorage.getItem('city-sounds-volume'));if(v>=0&&v<=1)volume=v}catch(e){}
 
 function audio(){
-  if(!ctx){ctx=new(window.AudioContext||window.webkitAudioContext)();master=ctx.createGain();master.gain.value=volume;master.connect(ctx.destination);
+  if(!ctx){ctx=new(window.AudioContext||window.webkitAudioContext)();master=ctx.createGain();master.gain.value=system?1:volume;master.connect(ctx.destination);
     noise=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate);const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}
   if(ctx.state==='suspended')ctx.resume();return ctx}
 const rand=(a,b)=>a+Math.random()*(b-a);
@@ -101,8 +101,21 @@ async function play(id,{loop=true}={}){
   ctx.createMediaElementSource(el).connect(out);
   el.onended=()=>{if(playing.get(id)===c)stop(id)};
   try{await el.play();return true}catch(e){console.warn('could not play',e);stop(id);return false}}
-function setVolume(v){volume=Math.max(0,Math.min(1,v));if(master)master.gain.setTargetAtTime(volume,ctx.currentTime,.05);API.volume=volume;
-  try{localStorage.setItem('city-sounds-volume',volume)}catch(e){}emit()}
+/* volume: with serve.py running, the computer's output volume (on a Mac with the JBL as output, macOS keeps the speaker's
+   own volume in step), and this page plays at full level; otherwise this page's own level (the speaker's stays as it is).
+   The system volume is checked every 2 s, so the speaker's buttons show up here too. */
+let system=null,sysSent=0,sysTimer=0;
+const sysUrl='/api/volume';
+async function sysGet(){try{const r=await fetch(sysUrl,{cache:'no-store'});if(!r.ok)throw 0;const o=await r.json();if(o.volume==null)throw 0;return o}catch(e){return null}}
+function sysPush(){clearTimeout(sysTimer);sysTimer=setTimeout(async()=>{sysSent=performance.now();
+  try{const r=await fetch(sysUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({volume:Math.round(volume*100)})});
+    if(r.ok){const o=await r.json();system={device:o.device,muted:o.muted};emit()}}catch(e){}},60)}
+async function sysWatch(){const o=await sysGet();if(!o){if(system){system=null;applyMaster();emit()}return}
+  const first=!system;system={device:o.device,muted:o.muted};if(first)applyMaster();
+  if(performance.now()-sysSent>1500&&Math.abs(o.volume/100-volume)>.004){volume=o.volume/100;API.volume=volume;emit()}else if(first)emit()}
+function applyMaster(){if(master)master.gain.setTargetAtTime(system?1:volume,ctx.currentTime,.05)}
+function setVolume(v){volume=Math.max(0,Math.min(1,v));API.volume=volume;
+  if(system)sysPush();else{applyMaster();try{localStorage.setItem('city-sounds-volume',volume)}catch(e){}}emit()}
 
 /* your own files, kept in this browser */
 let dbp=null;
@@ -116,6 +129,7 @@ async function add(file){const rec={id:'u'+Date.now().toString(36),name:file.nam
   await rq((await db()).transaction('files','readwrite').objectStore('files').put(rec));custom.push({...rec,kind:'custom'});emit();return rec.id}
 async function remove(id){stop(id);await rq((await db()).transaction('files','readwrite').objectStore('files').delete(id));custom=custom.filter(s=>s.id!==id);emit()}
 
-const API={list,measure,levelOf,realOf,gainDb,TARGET,REAL_REF,play,stop,isPlaying:id=>playing.has(id),get playing(){return[...playing.keys()]},volume,setVolume,add,remove,on(f){listeners.add(f);return()=>listeners.delete(f)},ready:load()};
+const API={get system(){return system},list,measure,levelOf,realOf,gainDb,TARGET,REAL_REF,play,stop,isPlaying:id=>playing.has(id),get playing(){return[...playing.keys()]},volume,setVolume,add,remove,on(f){listeners.add(f);return()=>listeners.delete(f)},ready:load()};
 window.CITYSOUNDS=API;
+sysWatch();setInterval(sysWatch,2000);
 })();

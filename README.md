@@ -19,7 +19,7 @@ Interface sounds (twist, fill, page changes) are synthesised in the browser and 
 You need Python (or any static file server) and an internet connection, because Three.js is loaded from a CDN. Opening the HTML by double-click does not work. Serve the folder instead:
 
 ```bash
-python -m http.server 8765
+python3 serve.py   # or: python -m http.server 8765 (no speaker volume control)
 ```
 
 Then open http://127.0.0.1:8765/sound-sponge-lab-v03.html

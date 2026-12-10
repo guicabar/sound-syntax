@@ -131,7 +131,7 @@ async function make(D){
     const gc=(D.geoms.find(g=>g[0]===t.geometry)||[,,'#999'])[2];fill(gc==='#F2F1EC'||gc==='#C9C4B8'?'#9a958a':gc);doc.rect(M,y+1.5,3,7,'F');
     font(15,true);col(INK);doc.text(tx(`Test #${t.id}`),M+6,y+7);const tw=doc.getTextWidth(`Test #${t.id}`);font(10);col(MUTE);doc.text(tx(t.setup),M+6+tw+4,y+7);y+=13;
     const h=t.health,d=t.display,bareIds=[...new Set(t.rows.map(r=>r.bareId).filter(Boolean))];
-    facts([['Source',t.source==='buzzer'?'Buzzer tones (passive buzzer on D7)':'Speaker (computer sound output)'+(t.volume!=null?`, volume ${Math.round(t.volume*100)}%`:'')+(t.scaleVol?(t.scaleVol.at_scale?' (the scale level, ':` (scale level ${Math.round(t.scaleVol.level*100)}%, NOT used: `)+(t.scaleVol.calibrated?'calibrated '+when(t.scaleVol.calibrated):'estimated')+')':'')],
+    facts([['Source',t.source==='buzzer'?'Buzzer tones (passive buzzer on D7)':'Speaker (computer sound output'+(t.volCtl&&t.volCtl.device?': '+t.volCtl.device:'')+')'+(t.volume!=null?`, ${t.volCtl&&t.volCtl.mode==='system'?'system':'page'} volume ${Math.round(t.volume*100)}%`:'')+(t.scaleVol?(t.scaleVol.at_scale?' (the scale level, ':` (scale level ${Math.round(t.scaleVol.level*100)}%, NOT used: `)+(t.scaleVol.calibrated?'calibrated '+when(t.scaleVol.calibrated):'estimated')+')':'')],
       ['Sounds',t.source==='speaker'?t.sounds:null],
       ['Loudness',t.source==='speaker'?(t.levelled||'not levelled (test saved before levelling)'):null],
       ['Started / saved',`${when(t.started)} / ${when(t.time)}`],['Board',(t.board||'-')+(t.boardTest?` · board test no. ${t.boardTest}`:'')],
