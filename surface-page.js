@@ -15,14 +15,17 @@ const MID=205,FAR=415;                          /* receiver positions along the 
 const FREQS=[500,1000,2000,3000,4000];
 const GEOMS=[['bare','Bare','#C9C4B8'],['straight','Straight','#F2F1EC'],['zigzag','Zigzag','#FF4F8B'],['concave','Concave','#FFD45E'],['convex','Convex','#9A72FF'],['wave','Wave','#35D8D0']];
 const MATS=[['plastic','Plastic'],['foam','Foam'],['fabric','Fabric']];
-const GAPS=[[120,'120'],[90,'90'],[60,'60'],[30,'30'],[0,'Touching']];
+/* the gap is set with 2.5 cm spacers, 0 to 3 behind each wall; with none the façades touch */
+const SPACER=25,BASE_GAP=0,SPACERS=[0,1,2,3];
+const gapOf=(l,r)=>BASE_GAP+SPACER*(l+r);
 const ANGLES=[0,45,90];
 const COL={mid:'#35D8D0',far:'#FF4F8B'};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const name=(list,k)=>(list.find(x=>x[0]===k)||[k,k])[1];
 const gcol=k=>(GEOMS.find(g=>g[0]===k)||GEOMS[0])[2];
-const gapTxt=g=>g===0?'touching':g+' mm';
-const setupTxt=s=>s.geometry==='bare'?`Bare · ${gapTxt(s.gap)}`:`${name(GEOMS,s.geometry)} · ${name(MATS,s.material)} · ${gapTxt(s.gap)} · ${s.orientation}°`;
+const gapTxt=g=>g===0?'touching':(g/10)+' cm';
+const spTxt=s=>s.spL!=null?`${s.spL}+${s.spR} spacers (${gapTxt(s.gap)})`:gapTxt(s.gap);
+const setupTxt=s=>s.geometry==='bare'?`Bare · ${spTxt(s)}`:`${name(GEOMS,s.geometry)} · ${name(MATS,s.material)} · ${spTxt(s)} · ${s.orientation}°`;
 const tip=t=>`<span class="tip" tabindex="0" aria-label="${esc(t)}" data-tip="${esc(t)}">i</span>`;
 
 /* ---------------------------------------------------------------- storage */
@@ -49,8 +52,9 @@ const saveSpk=()=>{try{localStorage.setItem('surface-speaker',JSON.stringify({so
 const mixKey=ids=>ids.join('+');
 function applyBoard(){if(!CS)return;const ids=CS.list().map(s=>s.id);board=board.filter(id=>ids.includes(id));
   for(const id of ids){const want=spkOn&&board.includes(id);if(want&&!CS.isPlaying(id))CS.play(id,{loop:true});else if(!want&&CS.isPlaying(id))CS.stop(id)}}
-let setup={geometry:'bare',material:'plastic',gap:120,orientation:0};
+let setup={geometry:'bare',material:'plastic',spL:1,spR:1,gap:gapOf(1,1),orientation:0};
 try{const s=JSON.parse(localStorage.getItem('surface-setup')||'null');if(s)setup=Object.assign(setup,s)}catch(e){}
+if(setup.spL==null){setup.spL=setup.spR=1}setup.gap=gapOf(setup.spL,setup.spR);
 const saveSetup=()=>{try{localStorage.setItem('surface-setup',JSON.stringify(setup))}catch(e){}};
 async function load(){tests=(await dbAll()).sort((a,b)=>a.id-b.id);refreshUi()}
 
@@ -62,7 +66,7 @@ function summary(rows){const out={},rk=r=>r.sound??r.freq;
 const shown=()=>selId==='sound'?(sndTest?{live:true,kind:'sound',setup:sndTest.setup,display:sndTest.display,sounds:sndTest.sounds,names:sndTest.names,rows:sndTest.rows}:null):selId==='live'?(S.running||S.rows.length>S.runStart?{live:true,setup:locked||setup,rows:S.rows.slice(S.runStart).filter(r=>r.test===S.test)}:null):selId==='next'?null:tests.find(t=>t.id===selId)||null;
 /* the bare reference for a test: the latest saved bare test at the same gap */
 const kindOf=t=>t.kind||'tone';
-const bareFor=t=>t&&t.setup.geometry!=='bare'?[...tests].reverse().find(b=>b.setup.geometry==='bare'&&b.setup.gap===t.setup.gap&&kindOf(b)===kindOf(t))||null:null;
+const bareFor=t=>t&&t.setup.geometry!=='bare'?[...tests].reverse().find(b=>b.setup.geometry==='bare'&&(t.setup.spL!=null&&b.setup.spL!=null?b.setup.spL===t.setup.spL&&b.setup.spR===t.setup.spR:b.setup.gap===t.setup.gap)&&kindOf(b)===kindOf(t))||null:null;
 /* a test's bars: its tones, or the sounds it played */
 const keysOf=T=>T&&T.kind==='sound'?T.sounds:FREQS;
 const showKey=T=>T&&T.kind==='sound'?(T.sounds.includes(curSound)?curSound:T.sounds[0]):freq;
@@ -87,16 +91,16 @@ const STEPS=[
   body:'One in the middle, 20.5 cm from the speaker (A6), and one at the far end, 41.5 cm (A0).',
   tip:'The rings are an animation: they spread from the speaker and reflect off both façades. The measured levels come from the receivers.'},
  {t:'Gap and angle',lead:'Then the corridor changes.',
-  body:'Gap between the façades: 120, 90, 60 and 30 mm, and touching. Angle between them: 0°, 45° and 90°. Result: how much quieter than bare pods at the same gap.',
+  body:'The gap is set with 2.5 cm spacers, 0 to 3 behind each wall: from touching to 15 cm. Angle between the façades: 0°, 45° and 90°. Result: how much quieter than bare pods with the same spacers.',
   tip:'Positive values mean less sound reaches the receiver. Readings less than 6 dB above the background are treated as unreliable.'}];
 let step=0,mode='surface';
-const DEMO={geometry:'zigzag',material:'plastic',gap:90,orientation:0};
-const GAP_CYCLE=[120,90,60,30,0];
+const DEMO={geometry:'zigzag',material:'plastic',gap:gapOf(2,2),orientation:0};
+const GAP_CYCLE=[150,100,50,25,0];
 const gapNow=()=>GAP_CYCLE[Math.floor((reduceMotion?0:performance.now()*.001)/5)%GAP_CYCLE.length];
 /* the setup drawn: per step in the story, the chosen / saved / running one on the live page */
 function drawnSetup(){
   if(mode==='surflive')return selId==='next'?setup:(shown()||{setup}).setup;
-  if(step===1)return{geometry:'bare',material:'plastic',gap:90,orientation:0};
+  if(step===1)return{geometry:'bare',material:'plastic',gap:gapOf(2,2),orientation:0};
   if(step===5)return{...DEMO,gap:gapNow()};
   return DEMO}
 const viewKey=()=>{const su=drawnSetup();return mode==='surflive'?'live|'+[su.geometry,su.material,su.gap].join('|'):'s'+step+(step===1||step>=4?'|'+su.gap:'')};
@@ -110,7 +114,7 @@ style.textContent=(ref?ref.textContent.replace(/#tcap/g,'#scap').replace(/html\.
 #scap .sgrid{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 14px;align-items:center;margin:6px 0 2px}
 #scap .sgrid>span{font:700 9.5px/1.4 var(--wide);letter-spacing:.18em;text-transform:uppercase;color:#8d8c92}
 #scap .chips{display:flex;flex-wrap:wrap;gap:0 2px}#scap .chips button{padding:5px 7px;font-size:11.5px;letter-spacing:.1em}
-#scap .chips button:disabled{opacity:.35}#scap .chips .st{color:#6CFFAE;text-transform:none;letter-spacing:0}#scap .chips button.spk{border:1px solid #3a3a40;padding:5px 10px}
+#scap .chips button:disabled{opacity:.35}#scap .chips .spl{align-self:center;font-size:11.5px;color:#8d8c92;padding:0 6px 0 4px}#scap .chips .st{color:#6CFFAE;text-transform:none;letter-spacing:0}#scap .chips button.spk{border:1px solid #3a3a40;padding:5px 10px}
 #scap .msg{color:var(--fg);font-size:13px;margin:6px 0 0}
 #scap .tnav .acts{display:flex;gap:6px;flex-wrap:wrap}
 #slg{box-sizing:border-box;position:absolute;z-index:3;left:50%;top:96px;transform:translateX(-50%);width:min(700px,calc(100% - 32px));height:168px;background:rgba(5,5,7,.8);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid #34343a;padding:14px 22px 8px}
@@ -295,7 +299,7 @@ function retarget(){if(!renderer)return;const t=(x=>x*x*(3-2*x))(clamp(mixT,0,1)
   for(let i=0;i<N*3;i++){A.pa[i]+=(A.pb[i]-A.pa[i])*t;A.ca[i]+=(A.cb[i]-A.ca[i])*t;A.fa[i]+=(A.fb[i]-A.fa[i])*t}
   curKey=viewKey();fill();markDirty();mixT=0;drawLabels()}
 /* The drawing (CONTENT, in frame units) is scaled to fill the space between the title and the caption. */
-const CONTENT_STORY={x0:95,x1:965,y0:95,y1:520},CONTENT_LIVE={x0:150,x1:1000,y0:130,y1:480};
+const CONTENT_STORY={x0:95,x1:965,y0:95,y1:520},CONTENT_LIVE={x0:150,x1:1000,y0:105,y1:500};
 const VIEW={k:1,ox:0,oy:0,x0:0,x1:1000,y0:0,y1:625};
 function fit(){const r=frEl.getBoundingClientRect();if(!r.width||!r.height)return;const CONTENT=mode==='surflive'?CONTENT_LIVE:CONTENT_STORY;
   const wide=innerWidth>860,side2=!gcard.hidden&&innerWidth>=900;if(side2&&Math.abs(gcard.offsetHeight-cap.offsetHeight)>1)gcard.style.height=cap.offsetHeight+'px';else if(!side2&&gcard.style.height)gcard.style.height='';
@@ -369,7 +373,7 @@ function text(){if(cap.hidden)return;
   <p class="lead">${esc(showing)}${tip('Choose the setup, press Start test and watch the corridor. Each finished test is saved in this browser. The rings are an animation; the numbers over the receivers are measured.')}</p>
   <div class="sgrid"><span>Geometry</span><div class="chips">${chips(GEOMS,setup.geometry,'geo')}</div>
   <span>Material</span><div class="chips">${chips(MATS,setup.material,'mat',bare)}</div>
-  <span>Gap mm</span><div class="chips">${chips(GAPS,setup.gap,'gap')}</div>
+  <span>Spacers</span><div class="chips"><span class="spl">left</span>${chips(SPACERS.map(n=>[n,n]),setup.spL,'spl')}<span class="spl">right</span>${chips(SPACERS.map(n=>[n,n]),setup.spR,'spr')}<span class="spl">= ${gapTxt(setup.gap)}</span></div>
   <span>Angle</span><div class="chips">${chips(ANGLES.map(a=>[a,a+'°']),setup.orientation,'ang',bare)}</div>
   <span>Source</span><div class="chips">${chips([['tone','Buzzer tones'],['speaker','Speaker (JBL)']],source,'src',S.running||!!sndTest)}</div>
   ${source==='tone'?`<span>Tone</span><div class="chips">${chips(FREQS.map(f=>[f,f+' Hz']),freq,'freq')}</div>`:speakerRows()}</div>
@@ -379,7 +383,8 @@ function text(){if(cap.hidden)return;
   const set=(k,v)=>{setup[k]=v;saveSetup();selId='next';text();drawLabels()};
   cap.querySelectorAll('[data-geo]').forEach(b=>b.onclick=()=>set('geometry',b.dataset.geo));
   cap.querySelectorAll('[data-mat]').forEach(b=>b.onclick=()=>set('material',b.dataset.mat));
-  cap.querySelectorAll('[data-gap]').forEach(b=>b.onclick=()=>set('gap',+b.dataset.gap));
+  cap.querySelectorAll('[data-spl]').forEach(b=>b.onclick=()=>{setup.spL=+b.dataset.spl;set('gap',gapOf(setup.spL,setup.spR))});
+  cap.querySelectorAll('[data-spr]').forEach(b=>b.onclick=()=>{setup.spR=+b.dataset.spr;set('gap',gapOf(setup.spL,setup.spR))});
   cap.querySelectorAll('[data-ang]').forEach(b=>b.onclick=()=>set('orientation',+b.dataset.ang));
   cap.querySelectorAll('[data-freq]').forEach(b=>b.onclick=()=>{freq=+b.dataset.freq;AR.listen(freq);refreshUi()});
   cap.querySelectorAll('[data-src]').forEach(b=>b.onclick=()=>{source=b.dataset.src;if(source==='tone'){spkOn=false;applyBoard()}saveSpk();text()});
@@ -531,9 +536,9 @@ function chart(T,sum,x0,y0,w,h,narrow,live){
   if(!all.length){ctx.fillStyle='#8d8c92';ctx.textAlign='center';ctx.fillText(measure==='red'?(T?'Run a bare test at the same gap to get reductions':'No test chosen'):live?(S.running?'Listening… the first tone is on its way':'Press Start test: the bars fill in as each tone plays'):'No readings yet',x0+w/2,top+bh/2)}}
 
 function exportCsv(){if(!tests.length)return;
-  const head='test_id,time,source,geometry,material,gap_mm,orientation_deg,freq_hz,sound,round,receiver,distance_mm,level_db,noise_db,above_background_db,live_smoothing,live_background_mid_db,live_background_far_db';
+  const head='test_id,time,source,geometry,material,spacers_left,spacers_right,gap_mm,orientation_deg,freq_hz,sound,round,receiver,distance_mm,level_db,noise_db,above_background_db,live_smoothing,live_background_mid_db,live_background_far_db';
   const lines=tests.flatMap(t=>t.rows.map(r=>{const s=t.setup,bare=s.geometry==='bare';
-    return[t.id,t.time,kindOf(t)==='sound'?'speaker':'buzzer',s.geometry,bare?'':s.material,s.gap,bare?'':s.orientation,r.freq??'',r.sound?'"'+sndName(r.sound,t).replace(/"/g,'')+'"':'',r.round,r.mic,r.mic==='mid'?MID:FAR,r.level,r.noise,(r.level-r.noise).toFixed(2),t.display?t.display.smoothing:'',t.display&&t.display.background?t.display.background.mid:'',t.display&&t.display.background?t.display.background.far:''].join(',')}));
+    return[t.id,t.time,kindOf(t)==='sound'?'speaker':'buzzer',s.geometry,bare?'':s.material,s.spL??'',s.spR??'',s.gap,bare?'':s.orientation,r.freq??'',r.sound?'"'+sndName(r.sound,t).replace(/"/g,'')+'"':'',r.round,r.mic,r.mic==='mid'?MID:FAR,r.level,r.noise,(r.level-r.noise).toFixed(2),t.display?t.display.smoothing:'',t.display&&t.display.background?t.display.background.mid:'',t.display&&t.display.background?t.display.background.far:''].join(',')}));
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([head+'\n'+lines.join('\n')+'\n'],{type:'text/csv'}));
   a.download='surface-tests-'+new Date().toISOString().slice(0,16).replace(/[:T]/g,'-')+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 
