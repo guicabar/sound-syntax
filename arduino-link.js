@@ -1,7 +1,8 @@
 "use strict";
 /* Live link to the Arduino test rig over Web Serial (Chrome / Edge, on localhost or https).
    Reads what surface_test.ino (Phase 1, buzzer on D7, receivers A6 middle + A0 far) prints in the Serial Monitor:
-     "S,2000,1,41.2,37.5"                    live, about 10 a second: listening frequency, tone on, middle dB, far dB
+     "S,2000,1,41.2,37.5,12.3,9.8,511,509"   live, about 10 a second: listening frequency, tone on, middle and far dB at that
+                                             frequency, then (newer firmware) middle and far rms of all sound and resting values
      "TEST 3  - ..."                         a test starts
      "Round 1 of 1"                          a round starts
      "   500 Hz  |  mid (A6)    23.4 /  3.1  |  far (A0) ..."   one tone done: average level / background per mic
@@ -34,8 +35,9 @@ function summarise(test){
 
 function line(raw){
   const l=raw.replace(/\r/g,'');let m;
-  if((m=l.match(/^S,(\d+),([01]),(-?[\d.]+),(-?[\d.]+)/))){
-    const r={t:performance.now(),freq:+m[1],on:m[2]==='1',mid:+m[3],far:+m[4]};S.stream.push(r);if(S.stream.length>3000)S.stream.splice(0,500);
+  if((m=l.match(/^S,(\d+),([01]),(-?[\d.]+),(-?[\d.]+)(?:,([\d.]+),([\d.]+),([\d.]+),([\d.]+))?/))){
+    const r={t:performance.now(),freq:+m[1],on:m[2]==='1',mid:+m[3],far:+m[4]};
+    if(m[5]!=null)Object.assign(r,{midRms:+m[5],farRms:+m[6],midC:+m[7],farC:+m[8]});S.stream.push(r);if(S.stream.length>3000)S.stream.splice(0,500);
     S.playing=r.on?r.freq:null;emit('stream');return}
   if(/^READY/.test(l.trim())){S.running=false;S.playing=null;if(S.listenFreq)send('F'+S.listenFreq);setStatus('Connected · listening');return}
   if(l.trim()==='STOPPED'){S.running=false;S.playing=null;setStatus('Test stopped · nothing saved');return}

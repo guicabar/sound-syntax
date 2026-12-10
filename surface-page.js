@@ -99,7 +99,7 @@ style.textContent=(ref?ref.textContent.replace(/#tcap/g,'#scap').replace(/html\.
 #scap .msg{color:var(--fg);font-size:13px;margin:6px 0 0}
 #scap .tnav .acts{display:flex;gap:6px;flex-wrap:wrap}
 #slg{box-sizing:border-box;position:absolute;z-index:3;left:50%;top:96px;transform:translateX(-50%);width:min(700px,calc(100% - 32px));height:168px;background:rgba(5,5,7,.8);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid #34343a;padding:14px 22px 8px}
-#slg[hidden]{display:none}
+#slg[hidden]{display:none}#slg .gtog{position:absolute;top:8px;right:16px;z-index:1;display:flex;gap:2px}#slg .gtog button{padding:4px 7px;font-size:11px;letter-spacing:.1em}
 @media (min-width:900px){#slg{top:auto;bottom:max(18px,env(safe-area-inset-bottom,0px));left:32px;transform:none;width:calc(100% - min(600px,54vw) - 80px)}
   #scap.sl{left:auto;right:32px;transform:none;width:min(600px,54vw)}}#slg canvas{width:100%;height:100%;display:block;cursor:pointer}
 @media (max-width:860px){#slg{position:static;transform:none;width:auto;height:230px;border:0;border-top:1px solid var(--line);background:#000;backdrop-filter:none;padding:16px max(16px,env(safe-area-inset-left,0px)) 8px}}
@@ -124,8 +124,9 @@ stage.appendChild(host);
 const cap=document.createElement('section');cap.id='scap';cap.hidden=true;cap.setAttribute('aria-live','polite');stage.parentNode.appendChild(cap);
 new ResizeObserver(()=>fit()).observe(cap);
 /* live page: what each receiver hears, filled in tone by tone as the Arduino reports it */
-const gcard=document.createElement('section');gcard.id='slg';gcard.hidden=true;gcard.innerHTML='<canvas></canvas>';stage.parentNode.insertBefore(gcard,cap);
-const gcv=gcard.querySelector('canvas');new ResizeObserver(()=>{fit();renderLive()}).observe(gcard);
+const gcard=document.createElement('section');gcard.id='slg';gcard.hidden=true;gcard.innerHTML='<div class="gtog" role="group" aria-label="Graph shows"><button data-gm="tone" aria-pressed="true" title="Level at the tone frequency: what a test records">Tone dB</button><button data-gm="all" aria-pressed="false" title="Every sound, all frequencies: claps show here">All sound</button></div><canvas></canvas>';stage.parentNode.insertBefore(gcard,cap);
+const gcv=gcard.querySelector('canvas');let gmode='tone';
+gcard.querySelectorAll('[data-gm]').forEach(b=>b.onclick=()=>{gmode=b.dataset.gm;gcard.querySelectorAll('[data-gm]').forEach(x=>x.setAttribute('aria-pressed',x===b));renderLive()});new ResizeObserver(()=>{fit();renderLive()}).observe(gcard);
 const frEl=host.querySelector('.fr'),cv=host.querySelector('canvas'),svg=host.querySelector('svg');
 
 /* ---------------------------------------------------------------- layout, in a 1000 × 625 frame; the corridor in mm */
@@ -289,7 +290,8 @@ function drawLabels(){
       const T=mode==='surflive'?shown():null,d=T&&summary(T.rows)[freq];
       [[MID,'mid','middle · A6 · 20.5 cm'],[FAR,'far','far end · A0 · 41.5 cm']].forEach(([x,k,l])=>{
         h+=`<text class="m" x="${fx(x)}" y="${yBot}" text-anchor="middle" style="fill:${COL[k]}">${l}</text>`;
-        const[txt,ok]=valText(k,T,d);h+=`<text id="sw-v-${k}" class="v" x="${fx(x)}" y="${yTop-28}" text-anchor="middle" style="${ok?'':'fill:#8d8c92'}">${txt}</text>`})}
+        const[txt,ok]=valText(k,T,d),[ht,hc]=health(k);h+=`<text id="sw-v-${k}" class="v" x="${fx(x)}" y="${yTop-28}" text-anchor="middle" style="${ok?'':'fill:#8d8c92'}">${txt}</text>`;
+        if(mode==='surflive')h+=`<text id="sw-h-${k}" class="m" x="${fx(x)}" y="${yBot+22}" text-anchor="middle" style="font-size:13px;fill:${hc||'#8d8c92'}">${ht}</text>`})}
     if(mode==='surface'&&step===5)h+=`<text class="m" x="${fx(FAR+58)}" y="${CY+30}">angle 0° · 45° · 90°</text>`}
   svg.innerHTML=`<g class="lab">${h}</g>`;hzLabel()}
 function hzLabel(){const e=$('sw-hz');if(e)e.textContent=liveNow()?(S.playing?S.playing+' Hz · playing':'listening at '+lastLive().freq+' Hz'):tone()+' Hz · animation'}
@@ -380,29 +382,40 @@ const SPAN=30000;
 function renderLive(){if(gcard.hidden)return;const r=gcv.getBoundingClientRect();if(!r.width)return;const d=Math.min(2,devicePixelRatio||1);
   gcv.width=Math.round(r.width*d);gcv.height=Math.round(r.height*d);const c=gcv.getContext('2d');c.setTransform(d,0,0,d,0,0);
   const W=r.width,H=r.height,narrow=W<480,x0=34,x1=W-(narrow?44:64),y0=narrow?44:28,y1=H-22,now=performance.now();
-  c.font='700 10.5px Syncopate, Space Grotesk, sans-serif';c.fillStyle='#F2F1EC';c.textAlign='left';c.fillText(narrow?'RECEIVERS · LIVE (dB)':'WHAT EACH RECEIVER HEARS · LIVE (dB)',0,12);
-  c.font='12px Space Grotesk, sans-serif';[['mid','Middle (A6)'],['far','Far (A0)']].forEach(([m,l],i)=>{const lx=narrow?i*100:W-200+i*100,ly=narrow?32:12;c.fillStyle=COL[m];c.fillRect(lx,ly-9,10,10);c.fillStyle='#bdbcc0';c.fillText(l,lx+15,ly)});
-  const pts=S.stream.filter(p=>p.t>now-SPAN);
+  const all=gmode==='all',key=k=>all?k+'Rms':k,title=narrow?(all?'ALL SOUND · LIVE':'TONE · LIVE (dB)'):(all?'ALL SOUND · LIVE (rms)':'WHAT EACH RECEIVER HEARS · LIVE (dB)');
+  c.font='700 10.5px Syncopate, Space Grotesk, sans-serif';c.fillStyle='#F2F1EC';c.textAlign='left';c.fillText(title,0,12);
+  const tw=c.measureText(title).width;c.font='12px Space Grotesk, sans-serif';
+  [['mid','Middle (A6)'],['far','Far (A0)']].forEach(([m,l],i)=>{const lx=narrow?i*100:tw+24+i*100,ly=narrow?32:12;c.fillStyle=COL[m];c.fillRect(lx,ly-9,10,10);c.fillStyle='#bdbcc0';c.fillText(l,lx+15,ly)});
+  const pts=S.stream.filter(p=>p.t>now-SPAN&&(!all||p.midRms!=null));
   if(!S.connected||!pts.length){c.fillStyle='#8d8c92';c.textAlign='center';c.font='13px Space Grotesk, sans-serif';
-    c.fillText(!S.connected?'Connect Arduino 2 to see both receivers live':'Waiting for readings… is surface_test.ino on the board?',W/2,(y0+y1)/2);return}
-  let lo=Math.min(...pts.map(p=>Math.min(p.mid,p.far))),hi=Math.max(...pts.map(p=>Math.max(p.mid,p.far)));
-  lo=Math.floor((lo-3)/10)*10;hi=Math.ceil((hi+3)/10)*10;if(hi-lo<30)hi=lo+30;
+    c.fillText(!S.connected?'Connect Arduino 2 to see both receivers live':all&&S.stream.length?'This firmware does not send All sound: flash the latest surface_test.ino':'Waiting for readings… is surface_test.ino on the board?',W/2,(y0+y1)/2);return}
+  let lo=Math.min(...pts.map(p=>Math.min(p[key('mid')],p[key('far')]))),hi=Math.max(...pts.map(p=>Math.max(p[key('mid')],p[key('far')])));
+  const step=all?Math.max(20,Math.ceil(hi/4/20)*20):10;
+  if(all){lo=0;hi=Math.max(step*2,Math.ceil(hi*1.1/step)*step)}else{lo=Math.floor((lo-3)/10)*10;hi=Math.ceil((hi+3)/10)*10;if(hi-lo<30)hi=lo+30}
   const X=t=>x1-(now-t)/SPAN*(x1-x0),Y=v=>y1-(v-lo)/(hi-lo)*(y1-y0);
   /* tone-on stretches */
   for(let i=0;i<pts.length;i++){if(!pts[i].on)continue;let j=i;while(j+1<pts.length&&pts[j+1].on&&pts[j+1].freq===pts[i].freq)j++;
     const a=Math.max(x0,X(pts[i].t)),b=X(pts[j].t);c.fillStyle='rgba(255,212,94,.09)';c.fillRect(a,y0,Math.max(2,b-a),y1-y0);
     if(b-a>40){c.fillStyle='#FFD45E';c.font='700 10px Syncopate, sans-serif';c.textAlign='left';c.fillText(pts[i].freq+' HZ',a+5,y0+12)}i=j}
   c.strokeStyle='#26262B';c.fillStyle='#77767A';c.font='11px Space Grotesk, sans-serif';c.textAlign='right';c.lineWidth=1;
-  for(let v=lo;v<=hi;v+=10){c.beginPath();c.moveTo(x0,Y(v));c.lineTo(x1,Y(v));c.stroke();c.fillText(v,x0-6,Y(v)+4)}
+  for(let v=lo;v<=hi;v+=step){c.beginPath();c.moveTo(x0,Y(v));c.lineTo(x1,Y(v));c.stroke();c.fillText(v,x0-6,Y(v)+4)}
   c.textAlign='center';[30,20,10,0].forEach(s=>c.fillText(s?'−'+s+' s':'now',X(now-s*1000),H-4));
   for(const k of['mid','far']){c.strokeStyle=COL[k];c.lineWidth=1.8;c.lineJoin='round';c.beginPath();
-    pts.forEach((p,i)=>{const x=Math.max(x0,X(p.t)),y=Y(p[k]);i?c.lineTo(x,y):c.moveTo(x,y)});c.stroke();
-    const p=pts[pts.length-1];c.fillStyle=COL[k];c.beginPath();c.arc(X(p.t),Y(p[k]),3.5,0,7);c.fill();
-    c.font='700 12px Space Grotesk, sans-serif';c.textAlign='left';c.fillText(p[k].toFixed(1),X(p.t)+7,Y(p[k])+(k==='mid'?-4:12))}}
+    pts.forEach((p,i)=>{const x=Math.max(x0,X(p.t)),y=Y(p[key(k)]);i?c.lineTo(x,y):c.moveTo(x,y)});c.stroke();
+    const p=pts[pts.length-1],v=p[key(k)];c.fillStyle=COL[k];c.beginPath();c.arc(X(p.t),Y(v),3.5,0,7);c.fill();
+    c.font='700 12px Space Grotesk, sans-serif';c.textAlign='left';c.fillText(all?v.toFixed(0):v.toFixed(1),X(p.t)+7,Y(v)+(k==='mid'?-4:12))}}
 /* stream readings arrive ~10 a second: redraw only the graph and the two numbers, at most once a frame */
 let streamQueued=false;
 function onStream(){if(streamQueued||host.hidden||mode!=='surflive')return;streamQueued=true;requestAnimationFrame(()=>{streamQueued=false;renderLive();
-  for(const k of['mid','far']){const e=$('sw-v-'+k);if(e){const[txt,ok]=valText(k,shown(),null);e.textContent=txt;e.style.fill=ok?'':'#8d8c92'}}hzLabel()})}
+  updLive()})}
+function updLive(){if(!liveNow())return;
+  for(const k of['mid','far']){const e=$('sw-v-'+k);if(e){const[txt,ok]=valText(k,shown(),null);e.textContent=txt;e.style.fill=ok?'':'#8d8c92'}
+    const h=$('sw-h-'+k),[ht,hc]=health(k);if(h){h.textContent=ht;h.style.fill=hc}}hzLabel()}
+/* each mic's resting value should be about 512 (half of 5 V); near 0 or 5 V means a wiring or power fault */
+function health(k){const c=liveNow()?lastLive()[k+'C']:null;if(c==null)return['',''];
+  if(c<150||c>870)return['resting '+Math.round(c)+' · check wiring','#ff5a5a'];
+  if(c<400||c>620)return['resting '+Math.round(c)+' · off-centre','#FFD45E'];
+  return['resting '+Math.round(c)+' · ok','#6CFFAE']}
 
 /* bars per frequency: middle and far receiver, dB above background or reduction against bare */
 function chart(T,sum,x0,y0,w,h,narrow,live){
