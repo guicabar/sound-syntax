@@ -89,7 +89,7 @@ async function make(D){
   const times=ts.map(t=>t.started||t.time).filter(Boolean).sort();
   font(8);col(MUTE);doc.text('SOUND SYNTAX · PHASE 1',M,y+3);y+=6;
   h1('Surface test report');
-  para(`${ts.length} test${ts.length===1?'':'s'} (${nB} buzzer, ${nS} speaker) · ${times.length?when(times[0])+' to '+when(times[times.length-1]):''} · report made ${when(D.made)}`,{c:MUTE,sz:9});
+  para(`${ts.length} test${ts.length===1?'':'s'}${D.picked?` chosen from ${D.total} saved: #${ts.map(t=>t.id).join(', #')}`:''} (${nB} buzzer, ${nS} speaker) · ${times.length?when(times[0])+' to '+when(times[times.length-1]):''} · report made ${when(D.made)}`,{c:MUTE,sz:9});
   y+=2;h2('The test');
   para(`A corridor lined on both sides by the tested façade. The sound starts at one end; two receivers listen along it: the middle one (A6) at ${D.mid/10} cm and the far one (A0) at ${D.far/10} cm from the speaker. The source is a passive buzzer on D7 playing five tones, or the computer's speaker playing recorded and generated city sounds. Setups vary by geometry, material, the gap behind each wall (2.5 cm spacers, 0 to 3 per side) and the angle.`);
   facts([['Board','Arduino 2 (Uno clone) running '+(rig?rig.firmware:'surface_test.ino')+', 115200 baud'],
@@ -98,7 +98,7 @@ async function make(D){
     ['Browser',rig&&rig.browser]]);
   h2('How to read the numbers');
   para(`Level: "all sound", the rms of everything a receiver hears, in dB (20 log10 of the rms in ADC counts). Relative dB from the same mics, not dB SPL. Background: the same, in the silence just before. Above background = level - background; below ${D.minSnr} dB a result is too quiet to trust and is shown faded. Reduction vs bare = the bare corridor's level (same spacers, same source) - this test's level: positive means less sound reaches that receiver. Resting value: each mic's idle reading, about 512 when wired right; outside 400-620 it is off-centre, below 150 or above 870 check the wiring.`,{sz:8.8});
-  h2('All tests');
+  h2(D.picked?'Tests in this report':'All tests');
   table([['#',8],['Started',24],['Source',15],['Setup',59],['Above bg',22,'r'],['Reduction',26,'r'],['Mics at start',24]],
     ts.map(t=>{const a=m=>mean(t.rows.filter(r=>r.mic===m).map(r=>r.above)),rd=m=>mean(t.rows.filter(r=>r.mic===m).map(r=>r.red)),h=t.health;
       return[t.id,short(t.started||t.time),t.source,t.setup,f1(a('mid'))+' / '+f1(a('far')),t.geometry==='bare'?'bare reference':t.rows.some(r=>r.red!=null)?sg(rd('mid'))+' / '+sg(rd('far')):'no bare test',
@@ -136,7 +136,7 @@ async function make(D){
       ['Mics at start',h?`middle resting ${h.mid.resting??'-'} (${h.mid.state||'-'}) · far resting ${h.far.resting??'-'} (${h.far.state||'-'})`:'not recorded'],
       ['Live view',d?`smoothing ${(+d.smoothing).toFixed(2)}`+(d.background?` · background middle ${f1(d.background.mid)} dB, far ${f1(d.background.far)} dB`:' · no background recorded'):'not recorded'],
       ['Readings saved',t.nReadings?String(t.nReadings):'none (test saved before readings were kept)'],
-      ['Bare reference',t.geometry==='bare'?'this is a bare reference':bareIds.length?'test #'+bareIds.join(', #'):'none with the same spacers and source']]);
+      ['Bare reference',t.geometry==='bare'?'this is a bare reference':bareIds.length?bareIds.map(id=>'test #'+id+(ts.some(x=>x.id===id)?'':' (not in this report)')).join(', '):'none with the same spacers and source']]);
     const grp=fn=>t.keys.map(({k,label})=>{const v={},fd={};for(const m of['mid','far']){const r=t.rows.find(r=>r.key===k&&r.mic===m);v[m]=r?fn(r):null;fd[m]=r?!r.ok:false}return{label,vals:v,faded:fd}});
     bars('Above background (dB) · dashed = '+D.minSnr+' dB, the least to trust',grp(r=>r.above),{ref:D.minSnr,h:40});
     if(t.rows.some(r=>r.red!=null)){bars('Reduction vs bare (dB) · positive = quieter',t.keys.map(({k,label})=>{const v={},fd={};

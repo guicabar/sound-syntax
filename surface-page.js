@@ -43,7 +43,8 @@ async function dbDel(id){return rq((await db()).transaction('tests','readwrite')
 let tests=[];              /* saved tests, newest last: {id, time, board, setup, rows:[{freq, round, mic, level, noise}]} */
 let selId='next';          /* what the live drawing shows: 'next' = the setup chosen below, 'live' = the test running now, or a saved id */
 let freq=4000,measure='level',locked=null,wasRunning=false,msg='';
-let runT0=0,runHealth=null;   /* when the running test started (performance.now) and its mics then */
+let runT0=0,runHealth=null;
+let pick=new Set();            /* saved tests ticked for the report; none ticked = all */   /* when the running test started (performance.now) and its mics then */
 /* speaker mode: city sounds through the computer's speaker (the JBL), recorded by both receivers */
 const CS=window.CITYSOUNDS;
 /* the mixer: `board` = sounds switched on, `spkOn` = the speaker is playing them (Stop pauses all, the choice is kept) */
@@ -147,6 +148,8 @@ style.textContent=(ref?ref.textContent.replace(/#tcap/g,'#scap').replace(/html\.
 #sres p{margin:0 0 10px;color:var(--mute);font-size:13.5px}#sres canvas{width:100%;height:320px;display:block}
 .sf-list{list-style:none;margin:0 0 10px;padding:0;font-size:13px}.sf-list li{display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--line)}
 .sf-list li button{border:0;padding:7px 2px;text-align:left;flex:1;min-width:0;color:var(--mute)}.sf-list li button[aria-pressed="true"]{color:#fff}
+.sf-list .pk{flex:none;display:grid;place-items:center;padding:7px 2px 7px 0;cursor:pointer}.sf-list .pk input{width:14px;height:14px;margin:0;accent-color:#F2F1EC;cursor:pointer}
+.sf-pick{display:flex;gap:6px;align-items:center;font-size:12px;color:#77767A;margin:-4px 0 10px}.sf-pick button{padding:3px 7px;font-size:11px}
 .sf-list li button.x{flex:none;color:#77767A;padding:7px 6px}.sf-list li button.x:hover{color:#ff3b30}.sf-list small{color:#77767A;margin-left:6px}
 @media (max-width:760px){#sres{padding:0}#sres .gm-box{max-height:100%;height:100%;border:0;padding:16px max(16px,env(safe-area-inset-right,0px)) calc(24px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
   #sres .gm-head{top:-16px}#sres .gm-grid{grid-template-columns:minmax(0,1fr)}#sres canvas{height:260px}}`;
@@ -498,13 +501,15 @@ function renderRes(){if(box.hidden)return;const T=shown();
   <p style="font-size:12px;margin-top:8px">Click a bar to show it in the corridor. Reduction = bare level at the same gap − this level (dB); positive = less sound reaches the receiver. Faded * = less than 6 dB above the background: unreliable.</p>
   </div><div>
   <h3>Saved tests</h3>
-  ${tests.length||selId==='live'?`<ul class="sf-list">${selId==='live'?`<li><button data-sel="live" aria-pressed="true">Running now<small>${esc(setupTxt(locked||setup))}</small></button></li>`:''}${[...tests].reverse().map(t=>`<li><button data-sel="${t.id}" aria-pressed="${selId===t.id}">#${t.id} ${t.kind==='sound'?'♪ ':''}${esc(setupTxt(t.setup))}<small>${new Date(t.time).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</small></button><button class="x" data-del="${t.id}" aria-label="Delete test ${t.id}" title="Delete">✕</button></li>`).join('')}</ul>`:'<p>None yet. Each finished test is saved in this browser.</p>'}
-  <div class="row"><button id="sr-csv" ${tests.length?'':'disabled'} title="One row per test, tone or sound and receiver: setup, averages, spread, mic checks, reduction vs bare">Export CSV</button><button id="sr-raw" ${tests.some(t=>t.readings&&t.readings.length)?'':'disabled'} title="Every live reading (about 8 a second) of every saved test">Export readings CSV</button><button id="sr-pdf" ${tests.length?'':'disabled'} title="A PDF report of every saved test: summary, comparisons, charts and all the metrics">Report PDF</button><button id="sr-next" ${selId==='next'?'disabled':''}>Show next setup</button></div>
+  ${tests.length||selId==='live'?`<ul class="sf-list">${selId==='live'?`<li><button data-sel="live" aria-pressed="true">Running now<small>${esc(setupTxt(locked||setup))}</small></button></li>`:''}${[...tests].reverse().map(t=>`<li><label class="pk" title="Include in the report"><input type="checkbox" data-pick="${t.id}" ${pick.has(t.id)?'checked':''} aria-label="Include test ${t.id} in the report"></label><button data-sel="${t.id}" aria-pressed="${selId===t.id}">#${t.id} ${t.kind==='sound'?'♪ ':''}${esc(setupTxt(t.setup))}<small>${new Date(t.time).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</small></button><button class="x" data-del="${t.id}" aria-label="Delete test ${t.id}" title="Delete">✕</button></li>`).join('')}</ul>${tests.length?`<div class="sf-pick"><span>${pick.size?pick.size+' ticked for the report':'Tick tests to compare them in the report (none ticked = all)'}</span><button id="sr-pall">All</button><button id="sr-pnone" ${pick.size?'':'disabled'}>None</button></div>`:''}`:'<p>None yet. Each finished test is saved in this browser.</p>'}
+  <div class="row"><button id="sr-csv" ${tests.length?'':'disabled'} title="One row per test, tone or sound and receiver: setup, averages, spread, mic checks, reduction vs bare">Export CSV</button><button id="sr-raw" ${tests.some(t=>t.readings&&t.readings.length)?'':'disabled'} title="Every live reading (about 8 a second) of every saved test">Export readings CSV</button><button id="sr-pdf" ${tests.length?'':'disabled'} title="A PDF report of the ticked tests (or all): summary, comparisons, charts and all the metrics">Report PDF · ${pick.size?pick.size+' ticked':'all '+tests.length}</button><button id="sr-next" ${selId==='next'?'disabled':''}>Show next setup</button></div>
   <p style="font-size:12px;margin-top:14px">Firmware: Acoustic_Tests/surface_test/surface_test.ino on Arduino 2, buzzer D7, receivers A6 (middle) and A0 (far), 115200 baud. Chrome or Edge; close the Arduino IDE Serial Monitor first.</p>
   </div></div>`;
   srBody.querySelectorAll('[data-meas]').forEach(b=>b.onclick=()=>{measure=b.dataset.meas;renderRes();drawLabels();renderLive()});
   srBody.querySelectorAll('[data-sel]').forEach(b=>b.onclick=()=>{selId=b.dataset.sel==='live'?'live':+b.dataset.sel;refreshUi()});
-  srBody.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{const id=+b.dataset.del;if(!confirmDel(id,b))return;await dbDel(id);if(selId===id)selId='next';load()});
+  srBody.querySelectorAll('[data-pick]').forEach(c=>c.onchange=()=>{const id=+c.dataset.pick;c.checked?pick.add(id):pick.delete(id);renderRes()});
+  if($('sr-pall'))$('sr-pall').onclick=()=>{pick=new Set(tests.map(t=>t.id));renderRes()};if($('sr-pnone'))$('sr-pnone').onclick=()=>{pick.clear();renderRes()};
+  srBody.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{const id=+b.dataset.del;if(!confirmDel(id,b))return;await dbDel(id);pick.delete(id);if(selId===id)selId='next';load()});
   $('sr-csv').onclick=exportCsv;$('sr-raw').onclick=exportReadingsCsv;$('sr-pdf').onclick=exportReport;$('sr-next').onclick=()=>{selId='next';refreshUi()};
   const c=$('sr-chart'),r=c.getBoundingClientRect(),d=Math.min(2,devicePixelRatio||1);c.width=Math.round(r.width*d);c.height=Math.round(r.height*d);
   ctx=c.getContext('2d');ctx.setTransform(d,0,0,d,0,0);hits=[];const sum=T?summary(T.rows):{};
@@ -634,9 +639,9 @@ function exportReadingsCsv(){const ts=tests.filter(t=>t.readings&&t.readings.len
       snd?'':p.mid,snd?'':p.far,p.midC,p.farC,restState(p.midC),restState(p.farC)])}
   download(csvText(cols,out),'surface-readings')}
 /* the PDF report (surface-report.js draws it): plain data for every saved test */
-async function exportReport(){if(!tests.length||!window.SURFACE_REPORT)return;const b=$('sr-pdf');if(b){b.disabled=true;b.textContent='Making report…'}
-  const data={made:new Date(),mid:MID,far:FAR,minSnr:MIN_SNR,geoms:GEOMS,
-    tests:tests.map(t=>{const s=t.setup,bare=s.geometry==='bare',mix=t.mix||[];
+async function exportReport(){const chosen=pick.size?tests.filter(t=>pick.has(t.id)):tests;if(!chosen.length||!window.SURFACE_REPORT)return;const b=$('sr-pdf');if(b){b.disabled=true;b.textContent='Making report…'}
+  const data={made:new Date(),total:tests.length,picked:pick.size>0,mid:MID,far:FAR,minSnr:MIN_SNR,geoms:GEOMS,
+    tests:chosen.map(t=>{const s=t.setup,bare=s.geometry==='bare',mix=t.mix||[];
       return{id:t.id,source:kindOf(t)==='sound'?'speaker':'buzzer',started:t.started,time:t.time,setup:setupTxt(s),geometry:s.geometry,geometryName:name(GEOMS,s.geometry),
         material:bare?'':name(MATS,s.material),spL:s.spL,spR:s.spR,gapCm:s.gap/10,angle:bare?null:s.orientation,board:t.board,boardTest:t.boardTest,volume:t.volume,
         sounds:mix.length?(t.oneByOne?'each on its own: ':'')+mix.map(m=>m.name).join(t.oneByOne?', ':' + '):(t.sounds||[]).map(k=>sndName(k,t)).join(', '),
@@ -647,7 +652,7 @@ async function exportReport(){if(!tests.length||!window.SURFACE_REPORT)return;co
           bareId:x.bare&&x.bare.id,bareLevel:x.bareLevel,red:x.red&&x.red.db,redOk:x.red&&x.red.ok})),
         series:(t.readings||[]).map(p=>({t:p.ms/1000,mid:allDb(p,'mid'),far:allDb(p,'far'),phase:p.phase}))}})};
   try{await window.SURFACE_REPORT.make(data)}catch(e){console.error(e);msg='Could not make the report: '+e.message}
-  if(b){b.disabled=false;b.textContent='Report PDF'}}
+  if(b){b.disabled=false;renderRes()}}
 
 /* save each finished test with the setup chosen when it started */
 AR.on(async(st,kind)=>{
