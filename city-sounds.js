@@ -5,20 +5,21 @@
    synthesised here with Web Audio and labelled that way, until real recordings replace them. Your own files can be added; they are kept
    in this browser (IndexedDB 'sound-syntax-sounds').
    window.CITYSOUNDS: list(), play(id,{loop}), stop(id) (no id = all), isPlaying(id), playing (ids), volume, setVolume(v),
-   add(file), remove(id), on(fn). Several sounds can play at once. */
+   add(file), remove(id), on(fn), measure(id), gainDb(id). Several sounds can play at once, each levelled to about the same loudness. */
 (()=>{
+/* db: each sound's measured level (rms, dB re full scale), measured 2026-12-10 with CITYSOUNDS.measure() */
 const BUILTIN=[
-  {id:'birdsgen',name:'Birds',kind:'generated'},
-  {id:'birds',name:'Birds (site recording)',kind:'recorded',src:'audio-birds.mp3'},
-  {id:'train',name:'Train passing',kind:'recorded',src:'audio-train.mp3'},
-  {id:'talking',name:'People talking',kind:'online',src:'audio-talking.ogg',credit:'Restaurant ambience, by stephan (pdsounds.org), public domain, via Wikimedia Commons'},
-  {id:'machinery',name:'Industrial machinery',kind:'generated'},
-  {id:'datacenter',name:'Data center',kind:'generated'},
-  {id:'leaves',name:'Leaves rustling',kind:'online',src:'audio-leaves.ogg',credit:'Rustling leaves, by Gravity Sound, CC BY 4.0, via Wikimedia Commons (converted to Ogg)'},
-  {id:'water',name:'Water · calm shore',kind:'online',src:'audio-shore.ogg',credit:'Oceanwavescrushing, by Luftrum, CC BY 3.0, via Wikimedia Commons'},
-  {id:'lake',name:'Water · calm lake',kind:'online',src:'audio-lake.ogg',credit:'Waves (Lake Ontario), by Dsw4, public domain, via Wikimedia Commons (re-encoded)'},
-  {id:'kids',name:'Kids playing in a park',kind:'online',src:'audio-kids.ogg',credit:'Ambient sound children playing in a park, by Panjamo, CC BY-SA 4.0, via Wikimedia Commons'},
-  {id:'traffic',name:'City traffic',kind:'online',src:'audio-traffic.ogg',credit:'Ambient sound street traffic Berlin, by Panjamo, CC BY-SA 4.0, via Wikimedia Commons'}];
+  {id:'birdsgen',db:-33.3,name:'Birds',kind:'generated'},
+  {id:'birds',db:-25.1,name:'Birds (site recording)',kind:'recorded',src:'audio-birds.mp3'},
+  {id:'train',db:-17.4,name:'Train passing',kind:'recorded',src:'audio-train.mp3'},
+  {id:'talking',db:-21.5,name:'People talking',kind:'online',src:'audio-talking.ogg',credit:'Restaurant ambience, by stephan (pdsounds.org), public domain, via Wikimedia Commons'},
+  {id:'machinery',db:-15.6,name:'Industrial machinery',kind:'generated'},
+  {id:'datacenter',db:-19,name:'Data center',kind:'generated'},
+  {id:'leaves',db:-27.9,name:'Leaves rustling',kind:'online',src:'audio-leaves.ogg',credit:'Rustling leaves, by Gravity Sound, CC BY 4.0, via Wikimedia Commons (converted to Ogg)'},
+  {id:'water',db:-27.6,name:'Water · calm shore',kind:'online',src:'audio-shore.ogg',credit:'Oceanwavescrushing, by Luftrum, CC BY 3.0, via Wikimedia Commons'},
+  {id:'lake',db:-26.6,name:'Water · calm lake',kind:'online',src:'audio-lake.ogg',credit:'Waves (Lake Ontario), by Dsw4, public domain, via Wikimedia Commons (re-encoded)'},
+  {id:'kids',db:-20.3,name:'Kids playing in a park',kind:'online',src:'audio-kids.ogg',credit:'Ambient sound children playing in a park, by Panjamo, CC BY-SA 4.0, via Wikimedia Commons'},
+  {id:'traffic',db:-19.8,name:'City traffic',kind:'online',src:'audio-traffic.ogg',credit:'Ambient sound street traffic Berlin, by Panjamo, CC BY-SA 4.0, via Wikimedia Commons'}];
 let custom=[];             /* {id, name, kind:'custom', blob} */
 const listeners=new Set();
 const emit=()=>listeners.forEach(f=>{try{f()}catch(e){console.error(e)}});
@@ -59,7 +60,25 @@ const GEN={
 
 };
 
-function list(){return[...BUILTIN,...custom].map(({id,name,kind,credit})=>({id,name,kind,credit}))}
+function list(){return[...BUILTIN,...custom].map(({id,name,kind,credit})=>({id,name,kind,credit,db:levelOf(id),gainDb:gainDb(id)}))}
+
+/* levelling: every sound is played at about the same loudness. Each one's level is its rms over the whole recording
+   (or 8 s of a generated one) in dB relative to full scale; its gain brings that to TARGET (at most +GAIN_MAX dB, so quiet
+   ones are not pushed into hiss). The built-in levels were measured with measure() and are fixed below; your own files
+   are measured when added. */
+const TARGET=-24,GAIN_MAX=15;
+const levelOf=id=>{const s=find(id);return s?s.db??null:null};
+const gainDb=id=>{const d=levelOf(id);return d==null?0:Math.min(GAIN_MAX,TARGET-d)};
+const toDb=v=>20*Math.log10(Math.max(v,1e-9));
+function rmsOf(buf){let sum=0,n=0;for(let c=0;c<buf.numberOfChannels;c++){const d=buf.getChannelData(c);for(let i=0;i<d.length;i++)sum+=d[i]*d[i];n+=d.length}return Math.sqrt(sum/n)}
+async function measureFile(s){const ab=await(s.blob?s.blob.arrayBuffer():fetch(s.src).then(r=>r.arrayBuffer()));
+  return toDb(rmsOf(await new OfflineAudioContext(1,1,44100).decodeAudioData(ab)))}
+/* a generated sound: play it silently into an analyser for a few seconds */
+async function measureGen(id,secs=8){audio();const out=gain(1),an=ctx.createAnalyser(),mute=gain(0);an.fftSize=2048;chain(out,an,mute,ctx.destination);
+  const timers=GEN[id](out),d=new Float32Array(an.fftSize);let sum=0,n=0;
+  await new Promise(res=>{const iv=setInterval(()=>{an.getFloatTimeDomainData(d);for(const x of d){sum+=x*x;n++}},40);setTimeout(()=>{clearInterval(iv);res()},secs*1000)});
+  timers.forEach(x=>{clearInterval(x);clearTimeout(x)});out.disconnect();return toDb(Math.sqrt(sum/n))}
+const measure=id=>{const s=find(id);if(!s)return Promise.resolve(null);return s.kind==='generated'?measureGen(id):measureFile(s)};
 const find=id=>BUILTIN.find(s=>s.id===id)||custom.find(s=>s.id===id);
 
 /* several sounds can play at once (a mix); each has its own output, faded in and out */
@@ -71,7 +90,7 @@ function stopOne(id){const c=playing.get(id);if(!c)return;playing.delete(id);
 function stop(id){if(id!=null)stopOne(id);else[...playing.keys()].forEach(stopOne);emit()}
 async function play(id,{loop=true}={}){
   const s=find(id);if(!s)return false;if(playing.has(id))return true;audio();
-  const out=gain(0);out.connect(master);out.gain.setTargetAtTime(1,ctx.currentTime,.05);const c={out,timers:[],el:null};playing.set(id,c);emit();
+  const out=gain(0);out.connect(master);out.gain.setTargetAtTime(Math.pow(10,gainDb(id)/20),ctx.currentTime,.05);const c={out,timers:[],el:null};playing.set(id,c);emit();
   if(s.kind==='generated'){c.timers=GEN[id](out);return true}
   const el=new Audio();el.loop=loop;el.src=s.src||URL.createObjectURL(s.blob);c.el=el;
   ctx.createMediaElementSource(el).connect(out);
@@ -85,11 +104,13 @@ let dbp=null;
 function db(){if(dbp)return dbp;dbp=new Promise((res,rej)=>{const r=indexedDB.open('sound-syntax-sounds',1);
   r.onupgradeneeded=()=>r.result.createObjectStore('files',{keyPath:'id'});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});dbp.catch(()=>{dbp=null});return dbp}
 const rq=r=>new Promise((res,rej)=>{r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
-async function load(){try{custom=(await rq((await db()).transaction('files').objectStore('files').getAll())).map(f=>({...f,kind:'custom'}));emit()}catch(e){console.warn(e)}}
+async function load(){try{custom=(await rq((await db()).transaction('files').objectStore('files').getAll())).map(f=>({...f,kind:'custom'}));emit()}catch(e){console.warn(e)}
+  for(const c of custom)if(c.db==null)try{c.db=await measureFile(c);const{kind,...rec}=c;await rq((await db()).transaction('files','readwrite').objectStore('files').put(rec));emit()}catch(e){console.warn(e)}}
 async function add(file){const rec={id:'u'+Date.now().toString(36),name:file.name.replace(/\.[^.]+$/,''),blob:file};
+  try{rec.db=await measureFile(rec)}catch(e){console.warn('could not measure',e)}
   await rq((await db()).transaction('files','readwrite').objectStore('files').put(rec));custom.push({...rec,kind:'custom'});emit();return rec.id}
 async function remove(id){stop(id);await rq((await db()).transaction('files','readwrite').objectStore('files').delete(id));custom=custom.filter(s=>s.id!==id);emit()}
 
-const API={list,play,stop,isPlaying:id=>playing.has(id),get playing(){return[...playing.keys()]},volume,setVolume,add,remove,on(f){listeners.add(f);return()=>listeners.delete(f)},ready:load()};
+const API={list,measure,levelOf,gainDb,TARGET,play,stop,isPlaying:id=>playing.has(id),get playing(){return[...playing.keys()]},volume,setVolume,add,remove,on(f){listeners.add(f);return()=>listeners.delete(f)},ready:load()};
 window.CITYSOUNDS=API;
 })();

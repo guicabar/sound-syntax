@@ -52,6 +52,9 @@ let source='tone',board=[],spkOn=false,curSound=null,sndTest=null;
 try{const o=JSON.parse(localStorage.getItem('surface-speaker')||'null');if(o){source=o.source||source;board=Array.isArray(o.board)?o.board:[]}}catch(e){}
 const saveSpk=()=>{try{localStorage.setItem('surface-speaker',JSON.stringify({source,board}))}catch(e){}};
 const mixKey=ids=>ids.join('+');
+/* a steady colour per sound (or mix) for the live graph's highlight */
+const SPKCOLS=['#35D8D0','#9A72FF','#FF4F8B','#6CFFAE','#FFD45E','#7FB2FF','#FF9F5A','#C9C4B8'];
+const spkCol=k=>{let h=0;for(const ch of String(k))h=(h*31+ch.charCodeAt(0))>>>0;return SPKCOLS[h%SPKCOLS.length]};
 const nAllSounds=()=>CS?CS.list().length:0;
 function applyBoard(){if(!CS)return;const ids=CS.list().map(s=>s.id);board=board.filter(id=>ids.includes(id));
   for(const id of ids){const want=spkOn&&board.includes(id);if(want&&!CS.isPlaying(id))CS.play(id,{loop:true});else if(!want&&CS.isPlaying(id))CS.stop(id)}}
@@ -440,7 +443,7 @@ const sicon=id=>`<svg viewBox="0 0 24 24" width="20" height="20" fill="none" str
 function speakerRows(){if(!CS)return'';const all=CS.list();
   const on=id=>board.includes(id);
   const kindTxt=s=>s.kind==='recorded'?'recorded on site':s.kind==='online'?'recording':s.kind==='generated'?'generated':'your file';
-  return`<span>Sounds</span><div class="chips sboard">${all.map(s=>`<button class="sicon" data-snd="${s.id}" aria-pressed="${on(s.id)}" aria-label="${esc(s.name)}" data-name="${esc(s.name)} · ${kindTxt(s)}${on(s.id)?(spkOn?' · playing':' · paused'):''}"${sndTest?' disabled':''}>${sicon(s.id)}${on(s.id)?`<i class="sdot ${spkOn?'on':'pz'}"></i>`:''}</button>`).join('')}</div>
+  return`<span>Sounds</span><div class="chips sboard">${all.map(s=>`<button class="sicon" data-snd="${s.id}" aria-pressed="${on(s.id)}" aria-label="${esc(s.name)}" data-name="${esc(s.name)} · ${kindTxt(s)}${s.gainDb?' · levelled '+(s.gainDb>0?'+':'−')+Math.abs(s.gainDb).toFixed(0)+' dB':''}${on(s.id)?(spkOn?' · playing':' · paused'):''}"${sndTest?' disabled':''}>${sicon(s.id)}${on(s.id)?`<i class="sdot ${spkOn?'on':'pz'}"></i>`:''}</button>`).join('')}</div>
   <span>Speaker</span><div class="chips"><button id="sp-play" class="spk" ${sndTest||!board.length?'disabled':''}>${spkOn&&board.length?'■ Stop':'▶ Play'}${board.length?' · '+board.length+' sound'+(board.length>1?'s':''):''}</button>
   <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;letter-spacing:.1em;color:#8d8c92;padding:0 6px">VOL <input id="sp-vol" type="range" min="0" max="1" step="0.05" value="${CS.volume}" style="width:90px" ${sndTest?'disabled':''}></label>
   <button id="sp-add" ${sndTest?'disabled':''}>+ Add sound</button><input id="sp-file" type="file" accept="audio/*" multiple hidden></div>`}
@@ -466,7 +469,7 @@ function sndCollect(p){const T=sndTest;if(!T||!T.phase)return;const settle=perfo
 async function sndDone(){const T=sndTest;sndTest=null;applyBoard();
   const sounds=T.mix.map(id=>CS.list().find(s=>s.id===id)||{id,name:id,kind:''});
   try{const id=await dbAdd({time:new Date().toISOString(),started:wallTime(T.start),kind:'sound',board:'Arduino 2 · surface_test.ino + speaker',setup:T.setup,volume:T.volume,
-    sounds:T.sounds,names:T.names,oneByOne:T.oneByOne,mix:sounds.map(s=>({id:s.id,name:s.name,kind:s.kind,credit:s.credit||''})),display:T.display,rig:rigInfo('sound'),health:T.health,readings:T.readings,rows:T.rows});selId=id;msg='Saved as sound test #'+id+'.'}
+    sounds:T.sounds,names:T.names,oneByOne:T.oneByOne,levelled:{target_db:CS.TARGET},mix:sounds.map(s=>({id:s.id,name:s.name,kind:s.kind,credit:s.credit||'',level_db:s.db??null,gain_db:s.gainDb??0})),display:T.display,rig:rigInfo('sound'),health:T.health,readings:T.readings,rows:T.rows});selId=id;msg='Saved as sound test #'+id+'.'}
   catch(e){msg='Could not save the sound test in this browser.';console.error(e)}
   await load()}
 function sndStop(why){if(!sndTest)return;clearTimeout(sndTest.timer);CS.stop();sndTest=null;applyBoard();selId='next';msg=why;refreshUi()}
@@ -534,10 +537,13 @@ function renderLive(){if(gcard.hidden)return;const r=gcv.getBoundingClientRect()
   let lo=Math.min(...vals),hi=Math.max(...vals);
   const step=10;lo=Math.floor((lo-3)/10)*10;hi=Math.ceil((hi+3)/10)*10;if(hi-lo<30)hi=lo+30;
   const X=t=>x1-(now-t)/SPAN*(x1-x0),Y=v=>y1-(v-lo)/(hi-lo)*(y1-y0);
-  /* tone-on stretches */
-  for(let i=0;i<pts.length;i++){if(!pts[i].on)continue;let j=i;while(j+1<pts.length&&pts[j+1].on&&pts[j+1].freq===pts[i].freq)j++;
-    const a=Math.max(x0,X(pts[i].t)),b=X(pts[j].t);c.fillStyle='rgba(255,212,94,.09)';c.fillRect(a,y0,Math.max(2,b-a),y1-y0);
-    if(b-a>40){c.fillStyle='#FFD45E';c.font='700 10px Syncopate, sans-serif';c.textAlign='left';c.fillText(pts[i].freq+' HZ',a+5,y0+12)}i=j}
+  /* stretches where something plays: a buzzer tone (amber) or the speaker (one colour per sound or mix), labelled */
+  const what=p=>p.on?'t'+p.freq:p.spk?'s'+p.spk:'';
+  for(let i=0;i<pts.length;i++){const w=what(pts[i]);if(!w)continue;let j=i;while(j+1<pts.length&&what(pts[j+1])===w)j++;
+    const a=Math.max(x0,X(pts[i].t)),b=X(pts[j].t),cl=w[0]==='t'?'#FFD45E':spkCol(pts[i].spk);
+    c.globalAlpha=.11;c.fillStyle=cl;c.fillRect(a,y0,Math.max(2,b-a),y1-y0);c.globalAlpha=.5;c.fillRect(a,y0,Math.max(2,b-a),2);c.globalAlpha=1;
+    if(b-a>40){c.fillStyle=cl;c.font='700 10px Syncopate, sans-serif';c.textAlign='left';let lab=w[0]==='t'?pts[i].freq+' HZ':sndName(pts[i].spk).toUpperCase();
+      while(lab.length>3&&c.measureText(lab).width>b-a-10)lab=lab.slice(0,-2)+'…';c.fillText(lab,a+5,y0+14)}i=j}
   c.strokeStyle='#26262B';c.fillStyle='#77767A';c.font='11px Space Grotesk, sans-serif';c.textAlign='right';c.lineWidth=1;
   for(let v=lo;v<=hi;v+=step){c.beginPath();c.moveTo(x0,Y(v));c.lineTo(x1,Y(v));c.stroke();c.fillText(v,x0-6,Y(v)+4)}
   c.textAlign='center';[30,20,10,0].forEach(s=>c.fillText(s?'−'+s+' s':'now',X(now-s*1000),H-4));
@@ -598,12 +604,12 @@ const stats=v=>{if(!v.length)return{};const n=v.length,m=v.reduce((a,c)=>a+c,0)/
   return{n,mean:m,sd:n>1?Math.sqrt(v.reduce((a,c)=>a+(c-m)**2,0)/(n-1)):0,min:s[0],max:s[n-1],median:n%2?s[(n-1)/2]:(s[n/2-1]+s[n/2])/2}};
 /* the setup and test columns shared by both files */
 const TEST_COLS=['test_id','source','started_utc','saved_utc','saved_local','timezone','board','board_test_no','firmware','speaker','geometry','material',
-  'spacers_left','spacers_right','gap_mm','gap_cm','orientation_deg','setup','speaker_volume','sounds_in_mix','sound_types','sound_credits',
+  'spacers_left','spacers_right','gap_mm','gap_cm','orientation_deg','setup','speaker_volume','sounds_in_mix','sound_types','sound_levels_db','sound_gains_db','levelled_to_db','sound_credits',
   'mid_resting_at_start','mid_resting_state','far_resting_at_start','far_resting_state','live_smoothing','live_background_mid_db','live_background_far_db','live_background_recorded_at'];
 function testCells(t){const s=t.setup,bare=s.geometry==='bare',rig=t.rig||{},h=t.health||{},d=t.display||{},b=d.background,mix=t.mix||[];
   return[t.id,kindOf(t)==='sound'?'speaker':'buzzer',t.started,t.time,t.time?new Date(t.time).toLocaleString():'',rig.timezone,t.board,t.boardTest,rig.firmware,rig.speaker,
     s.geometry,bare?'':name(MATS,s.material),s.spL,s.spR,s.gap,s.gap/10,bare?'':s.orientation,setupTxt(s),t.volume,
-    (t.oneByOne?'each on its own: '+mix.map(m=>m.name).join(', '):mix.map(m=>m.name).join(' + '))||(t.sounds?t.sounds.map(k=>sndName(k,t)).join(' + '):''),mix.map(m=>m.kind).join(t.oneByOne?', ':' + '),mix.map(m=>m.credit).filter(Boolean).join(' | '),
+    (t.oneByOne?'each on its own: '+mix.map(m=>m.name).join(', '):mix.map(m=>m.name).join(' + '))||(t.sounds?t.sounds.map(k=>sndName(k,t)).join(' + '):''),mix.map(m=>m.kind).join(t.oneByOne?', ':' + '),mix.map(m=>m.level_db??'').join(t.oneByOne?', ':' + '),mix.map(m=>m.gain_db==null?'':(+m.gain_db).toFixed(1)).join(t.oneByOne?', ':' + '),t.levelled&&t.levelled.target_db,mix.map(m=>m.credit).filter(Boolean).join(' | '),
     h.mid&&h.mid.resting,h.mid&&h.mid.state,h.far&&h.far.resting,h.far&&h.far.state,d.smoothing,b&&b.mid,b&&b.far,b&&b.time]}
 /* per tone (or sound) and receiver: the saved averages, plus spread and checks worked out from the readings (used by the CSV and the report) */
 function metrics(t){const R=t.readings||[],bare=bareFor(t),bs=bare?summary(bare.rows):null;
@@ -645,7 +651,7 @@ async function exportReport(){const chosen=pick.size?tests.filter(t=>pick.has(t.
       return{id:t.id,source:kindOf(t)==='sound'?'speaker':'buzzer',started:t.started,time:t.time,setup:setupTxt(s),geometry:s.geometry,geometryName:name(GEOMS,s.geometry),
         material:bare?'':name(MATS,s.material),spL:s.spL,spR:s.spR,gapCm:s.gap/10,angle:bare?null:s.orientation,board:t.board,boardTest:t.boardTest,volume:t.volume,
         sounds:mix.length?(t.oneByOne?'each on its own: ':'')+mix.map(m=>m.name).join(t.oneByOne?', ':' + '):(t.sounds||[]).map(k=>sndName(k,t)).join(', '),
-        credits:mix.map(m=>m.credit).filter(Boolean),display:t.display||null,health:t.health||null,rig:t.rig||null,nReadings:(t.readings||[]).length,
+        credits:mix.map(m=>m.credit).filter(Boolean),levelled:t.levelled?`each sound levelled to ${t.levelled.target_db} dB (gains: ${mix.map(m=>m.name+' '+(m.gain_db>0?'+':'')+(+m.gain_db).toFixed(1)+' dB').join(', ')})`:'',display:t.display||null,health:t.health||null,rig:t.rig||null,nReadings:(t.readings||[]).length,
         keys:keysOf(t).filter(k=>t.rows.some(r=>(r.sound??r.freq)===k)).map(k=>({k,label:keyName(t,k)})),
         rows:metrics(t).map(x=>({key:x.k,label:keyName(t,x.k),mic:x.m,level:x.r.level,bg:x.r.noise,above:x.r.level-x.r.noise,ok:x.r.level-x.r.noise>=MIN_SNR,
           n:x.L.n,sd:x.L.sd,min:x.L.min,median:x.L.median,max:x.L.max,bgSd:x.B.sd,rms:x.rms,bgRms:x.bgRms,rest:x.rest,restState:x.restState,
@@ -656,7 +662,7 @@ async function exportReport(){const chosen=pick.size?tests.filter(t=>pick.has(t.
 
 /* save each finished test with the setup chosen when it started */
 AR.on(async(st,kind)=>{
-  if(kind==='stream'){sndCollect(lastLive());calibCollect(lastLive());onStream();return}
+  if(kind==='stream'){const lp=lastLive();if(lp&&CS)lp.spk=CS.playing.length?mixKey(CS.playing):'';sndCollect(lp);calibCollect(lastLive());onStream();return}
   if(sndTest&&!S.connected)sndStop('The board disconnected during the sound test; nothing was saved.');
   if(S.running&&!wasRunning){runT0=performance.now();runHealth=healthNow();if(selId!=='live'){selId='live';if(!locked)locked={...setup}}}
   if(wasRunning&&!S.running){const rows=S.rows.slice(S.runStart).filter(r=>r.test===S.test);

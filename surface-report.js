@@ -131,6 +131,7 @@ async function make(D){
     const h=t.health,d=t.display,bareIds=[...new Set(t.rows.map(r=>r.bareId).filter(Boolean))];
     facts([['Source',t.source==='buzzer'?'Buzzer tones (passive buzzer on D7)':'Speaker (computer sound output)'+(t.volume!=null?`, volume ${Math.round(t.volume*100)}%`:'')],
       ['Sounds',t.source==='speaker'?t.sounds:null],
+      ['Levelling',t.source==='speaker'?(t.levelled||'not levelled (test saved before levelling)'):null],
       ['Started / saved',`${when(t.started)} / ${when(t.time)}`],['Board',(t.board||'-')+(t.boardTest?` · board test no. ${t.boardTest}`:'')],
       ['Geometry',t.geometryName+(t.material?' · '+t.material:'')],['Gap',`${t.gapCm} cm · ${t.spL??'-'} spacers left, ${t.spR??'-'} right`],['Angle',t.angle==null?'-':t.angle+'°'],
       ['Mics at start',h?`middle resting ${h.mid.resting??'-'} (${h.mid.state||'-'}) · far resting ${h.far.resting??'-'} (${h.far.state||'-'})`:'not recorded'],
