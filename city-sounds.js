@@ -81,8 +81,18 @@ const fileGain=id=>{const r=realOf(id);return baseGain(id)+(r==null?0:r-REAL_REF
 let cal=null;
 try{const o=JSON.parse(localStorage.getItem('city-sounds-cal')||'null');if(o&&o.sounds)cal=o}catch(e){}
 const gainDb=id=>cal&&cal.sounds[id]&&cal.sounds[id].gainDb!=null?cal.sounds[id].gainDb:fileGain(id);
+/* one sound on its own plays at a measurable level: as loud at the receivers as the train, less SOLO_MARGIN for its peaks
+   (needs Calibrate sounds; before that, its levelled file level). Two or more together keep the real-world balance. */
+const SOLO_MARGIN=3;
+/* the train's level at the receivers (dB per 0 dB gain + its gain); calibrations saved before it was stored work it out */
+const anchor=()=>!cal?null:cal.anchor!=null?cal.anchor:cal.sounds.train&&cal.sounds.train.through!=null?cal.sounds.train.through+fileGain('train'):null;
+const soloGain=id=>{const c=cal&&cal.sounds[id],A=anchor();return c&&c.through!=null&&A!=null?+(A-SOLO_MARGIN-c.through).toFixed(1):+baseGain(id).toFixed(1)};
+const mixGain=id=>gainDb(id);
+const usedGain=(id,n)=>n>1?mixGain(id):soloGain(id);
+/* after a sound starts or stops: solo level when one plays, real balance when several do */
+function balance(){if(!ctx)return;const n=playing.size;for(const[id,c]of playing)if(c.fixed==null)c.out.gain.setTargetAtTime(Math.pow(10,usedGain(id,n)/20),ctx.currentTime,.08)}
 function setCal(o){cal=o&&o.sounds?o:null;try{cal?localStorage.setItem('city-sounds-cal',JSON.stringify(cal)):localStorage.removeItem('city-sounds-cal')}catch(e){}
-  for(const[id,c]of playing)c.out.gain.setTargetAtTime(Math.pow(10,(c.fixed??gainDb(id))/20),ctx.currentTime,.05);emit()}
+  for(const[id,c]of playing)if(c.fixed!=null)c.out.gain.setTargetAtTime(Math.pow(10,c.fixed/20),ctx.currentTime,.05);balance();emit()}
 const toDb=v=>20*Math.log10(Math.max(v,1e-9));
 function rmsOf(buf){let sum=0,n=0;for(let c=0;c<buf.numberOfChannels;c++){const d=buf.getChannelData(c);for(let i=0;i<d.length;i++)sum+=d[i]*d[i];n+=d.length}return Math.sqrt(sum/n)}
 async function measureFile(s){const ab=await(s.blob?s.blob.arrayBuffer():fetch(s.src).then(r=>r.arrayBuffer()));
@@ -101,10 +111,10 @@ function stopOne(id){const c=playing.get(id);if(!c)return;playing.delete(id);
   c.timers.forEach(x=>{clearInterval(x);clearTimeout(x)});
   if(c.el){c.el.pause();c.el.removeAttribute('src')}
   const g=c.out;try{g.gain.setTargetAtTime(0,ctx.currentTime,.05)}catch(e){}setTimeout(()=>{try{g.disconnect()}catch(e){}},400)}
-function stop(id){if(id!=null)stopOne(id);else[...playing.keys()].forEach(stopOne);emit()}
+function stop(id){if(id!=null)stopOne(id);else[...playing.keys()].forEach(stopOne);balance();emit()}
 async function play(id,{loop=true,gain:fixed=null}={}){
   const s=find(id);if(!s)return false;if(playing.has(id))return true;audio();
-  const out=gain(0);out.connect(master);out.gain.setTargetAtTime(Math.pow(10,(fixed??gainDb(id))/20),ctx.currentTime,.05);const c={out,timers:[],el:null,fixed};playing.set(id,c);emit();
+  const out=gain(0);out.connect(master);const c={out,timers:[],el:null,fixed};playing.set(id,c);if(fixed!=null)out.gain.setTargetAtTime(Math.pow(10,fixed/20),ctx.currentTime,.05);balance();emit();
   if(s.kind==='generated'){c.timers=GEN[id](out);return true}
   const el=new Audio();el.loop=loop;el.src=s.src||URL.createObjectURL(s.blob);c.el=el;
   ctx.createMediaElementSource(el).connect(out);
@@ -138,7 +148,7 @@ async function add(file){const rec={id:'u'+Date.now().toString(36),name:file.nam
   await rq((await db()).transaction('files','readwrite').objectStore('files').put(rec));custom.push({...rec,kind:'custom'});emit();return rec.id}
 async function remove(id){stop(id);await rq((await db()).transaction('files','readwrite').objectStore('files').delete(id));custom=custom.filter(s=>s.id!==id);emit()}
 
-const API={get system(){return system},get cal(){return cal},setCal,baseGain,fileGain,list,measure,levelOf,realOf,gainDb,TARGET,REAL_REF,play,stop,isPlaying:id=>playing.has(id),get playing(){return[...playing.keys()]},volume,setVolume,add,remove,on(f){listeners.add(f);return()=>listeners.delete(f)},ready:load()};
+const API={get system(){return system},get cal(){return cal},setCal,baseGain,fileGain,soloGain,mixGain,SOLO_MARGIN,list,measure,levelOf,realOf,gainDb,TARGET,REAL_REF,play,stop,isPlaying:id=>playing.has(id),get playing(){return[...playing.keys()]},volume,setVolume,add,remove,on(f){listeners.add(f);return()=>listeners.delete(f)},ready:load()};
 window.CITYSOUNDS=API;
 sysWatch();setInterval(sysWatch,2000);
 })();
