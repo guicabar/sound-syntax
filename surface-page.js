@@ -4,8 +4,8 @@
    full-screen soft particles that flow from one drawing to the next, a caption card, crisp SVG labels on top.
      surface   the method told in six steps
      surflive  the live test: connect Arduino 2 (surface_test.ino), choose the setup, run, save; results in a window.
-   In the corridor the rings of light come from a 2D wave simulation at the real speed of sound and wavelength, so
-   they bounce off the façade shapes. Serial: arduino-link.js. Tests are kept in this browser (IndexedDB). */
+   In the corridor the rings spread from the speaker and reflect once off each façade (an animation, not to scale).
+   Serial: arduino-link.js. Tests are kept in this browser (IndexedDB). */
 (()=>{
 const AR=window.ARDUINO;
 if(!AR){console.error('surface-page: arduino-link.js did not load');return}
@@ -70,7 +70,7 @@ const STEPS=[
  {t:'Three materials',lead:'Each façade can be plastic, foam or fabric.',body:'Same shape, different surface.',tip:''},
  {t:'Listening',lead:'Two receivers listen along the corridor.',
   body:'One in the middle, 20.5 cm from the speaker (A2), and one at the far end, 41.5 cm (A0).',
-  tip:'The rings in the corridor are a wave simulation at the real wavelength, so they bounce off the façades. The measured levels come from the receivers.'},
+  tip:'The rings are an animation: they spread from the speaker and reflect off both façades. The measured levels come from the receivers.'},
  {t:'Gap and angle',lead:'Then the corridor changes.',
   body:'Gap between the façades: 120, 90, 60 and 30 mm, and touching. Angle between them: 0°, 45° and 90°. Result: how much quieter than bare pods at the same gap.',
   tip:'Positive values mean less sound reaches the receiver. Readings less than 6 dB above the background are treated as unreliable.'}];
@@ -124,7 +124,7 @@ const frEl=host.querySelector('.fr'),cv=host.querySelector('canvas'),svg=host.qu
 const MMU=1.55,X0=215,CY=300;                      /* frame units per mm, the speaker's face, the corridor's axis */
 const fx=x=>X0+x*MMU,fy=y=>CY+y*MMU;
 const SPK={x:X0-18,y:CY};
-const DEPTH=24,POD=26;                             /* façade thickness and the pod drawn behind it, mm (schematic) */
+const DEPTH=24;                                    /* façade thickness, mm (schematic; drawn at under half) */
 /* The gap is the narrowest distance between the two façades; recess() is how far the surface sits back from that
    line, in mm. Profiles are schematic until the real dimensions are in. */
 function recess(g,x){if(x<0||x>FAR)return 0;const t=x/FAR;
@@ -137,40 +137,18 @@ const surf=(su,x)=>su.gap/2+(su.geometry==='bare'?0:recess(su.geometry,x));
 const ROWS=[['straight',150],['zigzag',225],['concave',300],['convex',375],['wave',450]];   /* step 3: façades side by side */
 const MROWS=[['plastic',190],['foam',300],['fabric',410]];                                     /* step 4: materials */
 
-/* ---------------------------------------------------------------- sound in the corridor: a 2D wave simulation
-   Finite differences on a 2 mm grid at the real speed of sound and tone frequency (slowed down to be seen). Every
-   surface reflects fully (no material absorption yet); both open ends of the corridor absorb. */
-const DX=2,CFL=.6,C2=CFL*CFL,DT=CFL*DX/343000,SIM_RATE=200;   /* s per step; steps per second of animation */
-let sim=null,simKey='',simAcc=0;
-function buildSim(su,f){
-  if(su.gap<=0)return null;
-  const x0=-40,x1=FAR+40,yh=su.gap/2+14,nx=Math.round((x1-x0)/DX)+1,ny=Math.round(2*yh/DX)+1,n=nx*ny;
-  const solid=new Uint8Array(n),sig=new Float32Array(nx),src=[];
-  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const x=x0+i*DX,y=-yh+j*DX,k=j*nx+i;
-    solid[k]=j===0||j===ny-1||Math.abs(y)>=surf(su,x)?1:0;
-    if(!solid[k]&&Math.abs(x+2)<DX*.6&&Math.abs(y)<Math.max(1,Math.min(6,su.gap/2-1)))src.push(k)}
-  for(let i=0;i<nx;i++){const x=x0+i*DX,e=Math.max(0,(x0+26-x)/26,(x-(FAR+12))/28);sig[i]=.35*e*e}
-  return{f,x0,yh,nx,ny,solid,sig,src,u0:new Float32Array(n),u1:new Float32Array(n),u2:new Float32Array(n),t:0,max:1e-6,exit:0}}
-function simStep(){const{nx,ny,solid,sig}=sim,a=sim.u0,b=sim.u1,c=sim.u2;
-  for(let j=1;j<ny-1;j++)for(let i=1;i<nx-1;i++){const k=j*nx+i;if(solid[k])continue;const v=b[k];
-    const l=(solid[k-1]?v:b[k-1])+(solid[k+1]?v:b[k+1])+(solid[k-nx]?v:b[k-nx])+(solid[k+nx]?v:b[k+nx])-4*v,g=sig[i];
-    c[k]=(2*v-(1-g)*a[k]+C2*l)/(1+g)}
-  const drive=.3*Math.min(1,sim.t*sim.f/3)*Math.sin(2*Math.PI*sim.f*sim.t);
-  for(const k of sim.src)c[k]+=drive;
-  sim.u0=b;sim.u1=c;sim.u2=a;sim.t+=DT}
-const cellAt=(x,y)=>{if(!sim)return-1;const i=Math.round((x-sim.x0)/DX),j=Math.round((y+sim.yh)/DX);
-  if(i<0||j<0||i>=sim.nx||j>=sim.ny)return-1;const k=j*sim.nx+i;return sim.solid[k]?-1:k};
 
 /* ---------------------------------------------------------------- particles (own WebGL canvas, orthographic, frame units)
-   Same shader as How the test works, plus a third flag: lit by the simulation instead of by rings from one point. */
+   Same shader as How the test works, plus a third flag: corridor air, where the rings also reflect off both façades
+   (mirror images of the speaker across each façade line). */
 const N=innerWidth<700?16000:32000;
 const WHITE=[1,.975,.93],WARM=[1,.86,.62],DIM=[.62,.68,.8];
 const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);
 const sc=(c,k)=>[c[0]*k,c[1]*k,c[2]*k];
-let renderer=null,camera,scene,mat,geo,A={},mixT=1,lam=40,rate=1.4,curKey='',simPart=[],simCell=null;
+let renderer=null,camera,scene,mat,geo,A={},mixT=1,lam=40,rate=1.4,curKey='';
 const mouse={x:-999,y:-999,tx:-999,ty:-999};
-const VERT=`attribute vec3 pa;attribute vec3 pb;attribute vec3 ca;attribute vec3 cb;attribute vec3 fa;attribute vec3 fb;attribute vec2 rs;attribute float sw;
-uniform float uMix;uniform float uT;uniform float uLam;uniform float uRate;uniform float uPx;uniform float uMove;uniform float uFx;uniform float uDecay;uniform vec2 uSpk;uniform vec2 uMouse;
+const VERT=`attribute vec3 pa;attribute vec3 pb;attribute vec3 ca;attribute vec3 cb;attribute vec3 fa;attribute vec3 fb;attribute vec2 rs;
+uniform float uMix;uniform float uT;uniform float uLam;uniform float uRate;uniform float uPx;uniform float uMove;uniform float uHw;uniform float uRef;uniform vec2 uSpk;uniform vec2 uMouse;
 varying vec3 vC;varying float vA;
 float ease(float x){return x*x*(3.0-2.0*x);}
 void main(){
@@ -181,10 +159,14 @@ void main(){
  p.xy+=uMove*1.8*vec2(sin(uT*1.3+rs.x*40.0),cos(uT*1.1+rs.y*35.0));
  float a=1.0;
  if(f.x>0.01){vec2 d=p.xy-uSpk;float r=length(d);float ph=r/uLam-uT*uRate;float w=pow(max(0.0,cos(6.2832*ph)),3.0);
-   p.xy+=d/(r+0.001)*w*3.5*uMove;a=mix(a,(0.05+0.95*w*uFx)*exp(-r/uDecay),f.x);}
- if(f.z>0.01){float v=clamp(sw,-1.0,1.0);float w=pow(max(0.0,v),5.0);p.x+=w*3.5*uMove*f.z;a=mix(a,0.05+2.0*w,f.z);}
+   p.xy+=d/(r+0.001)*w*3.5*uMove;a=mix(a,(0.05+0.95*w)*exp(-r/900.0),f.x);}
+ if(f.z>0.01){vec2 d=p.xy-uSpk;float r=length(d);float ph=uT*uRate;
+   float w0=pow(max(0.0,cos(6.2832*(r/uLam-ph))),3.0);
+   float w1=pow(max(0.0,cos(6.2832*(length(p.xy-uSpk-vec2(0.0,2.0*uHw))/uLam-ph))),3.0);
+   float w2=pow(max(0.0,cos(6.2832*(length(p.xy-uSpk+vec2(0.0,2.0*uHw))/uLam-ph))),3.0);
+   p.xy+=d/(r+0.001)*w0*3.5*uMove*f.z;a=mix(a,(0.06+0.94*max(w0,uRef*max(w1,w2)))*exp(-r/1100.0),f.z);}
  if(f.y>0.01)a+=f.y*(0.35+0.45*sin(uT*3.0+rs.x*6.2832));
- if(rs.x>0.93&&f.x<0.5&&f.z<0.5){float l=fract(uT*uMove*(0.04+0.07*rs.y)+rs.y*7.0);p.x+=l*l*80.0;p.y+=sin(l*6.0+rs.y*20.0)*8.0*l;a*=(1.0-l)*smoothstep(0.0,0.08,l);}
+ if(rs.x>0.93&&f.x<0.5&&f.y<0.5&&f.z<0.5){float l=fract(uT*uMove*(0.04+0.07*rs.y)+rs.y*7.0);p.x+=l*l*80.0;p.y+=sin(l*6.0+rs.y*20.0)*8.0*l;a*=(1.0-l)*smoothstep(0.0,0.08,l);}
  vec2 dm=p.xy-uMouse;float m=exp(-dot(dm,dm)/4900.0);p.xy+=dm/(length(dm)+0.001)*m*36.0*(0.5+rs.y);a*=1.0-0.3*m;
  gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0);
  gl_PointSize=uPx*(0.65+0.7*rs.y)*(1.0+0.7*f.y);vC=c;vA=a;}`;
@@ -203,7 +185,7 @@ function speaker(){const x=SPK.x,y=SPK.y,e=[[x-34,y-22,x-8,y-22],[x-8,y-22,x-8,y
   const L=e.map(s=>Math.hypot(s[2]-s[0],s[3]-s[1])),T=L.reduce((a,b)=>a+b);return()=>{let r=R()*T,k=0;while(r>L[k]){r-=L[k];k++}return seg(...e[k],1.6)()}}
 /* a façade seen in plan: its surface line and its body, textured by material. side = -1 above the axis, +1 below.
    surfY(x frame) gives the surface's frame y; the body runs DEPTH mm away from the corridor. */
-function facadeBody(mat,x0,x1,surfY,side){const d=DEPTH*MMU;return()=>{const x=x0+R()*(x1-x0),s=surfY(x);
+function facadeBody(mat,x0,x1,surfY,side){const d=DEPTH*MMU*.45;return()=>{const x=x0+R()*(x1-x0),s=surfY(x);
   if(mat==='foam')return[x+gauss()*1.4,s+side*R()*d+gauss()*1.4];                                  /* loose, porous */
   if(mat==='fabric'){const layer=(Math.floor(R()*6)+.5)/6;return[x,s+side*layer*d+gauss()*.5]}       /* woven layers */
   return[x,s+side*Math.pow(R(),1.7)*d]}}                                                             /* dense at the face */
@@ -212,7 +194,7 @@ const facadeLine=(x0,x1,surfY)=>()=>{const x=x0+R()*(x1-x0);return[x+gauss()*.5,
 function parts(){
   const P=[],add=(w,f,c,flags=[0,0,0])=>P.push({w,f,c,flags});
   /* faint air across the whole screen: rings run through it, so the sound reaches the edges */
-  const m=40;add(.22,band(VIEW.x0-m,VIEW.x1+m,VIEW.y0-m,VIEW.y1+m),sc(WARM,.8),[1,0,0]);
+  const m=40;add(.18,band(VIEW.x0-m,VIEW.x1+m,VIEW.y0-m,VIEW.y1+m),sc(WARM,.8),[1,0,0]);
   const sx=SPK.x+14,sy=SPK.y;
   if(mode==='surface'&&step===0){add(.1,speaker(),sc(WHITE,.9));add(.9,fan(sx,sy,860,985),WARM,[1,0,0])}
   else if(mode==='surface'&&step===2){
@@ -228,14 +210,11 @@ function corridor(add,su,mics){
   const gh=su.gap/2,c=rgb(gcol(su.geometry)),xa=fx(-40),xb=fx(FAR+40);
   add(.05,speaker(),sc(WHITE,.85));
   for(const side of[-1,1]){
-    const back=fy(side*(gh+DEPTH)),podEdge=fy(side*(gh+DEPTH+POD));
-    add(.035,rectEdge(xa,Math.min(back,podEdge),xb-xa,Math.abs(podEdge-back),2),sc(DIM,.6));   /* the pod behind */
-    if(su.geometry==='bare')add(.05,facadeLine(xa,xb,()=>fy(side*gh)),sc(c,.9));
+    if(su.geometry==='bare')add(.04,facadeLine(X0,fx(FAR),()=>fy(side*gh)),sc(c,.85));
     else{const sy2=x=>fy(side*surf(su,(x-X0)/MMU));
-      add(.012,facadeLine(xa,fx(0),()=>fy(side*gh)),sc(DIM,.8));add(.012,facadeLine(fx(FAR),xb,()=>fy(side*gh)),sc(DIM,.8));
-      add(.05,facadeLine(X0,fx(FAR),sy2),sc(c,.95));add(.09,facadeBody(su.material,X0,fx(FAR),sy2,side),sc(c,su.material==='plastic'?.32:.42))}}
-  /* the air in the corridor: lit by the simulation */
-  if(su.gap>0)add(.55*clamp(su.gap/90,.4,1.2),()=>{for(let k=0;k<30;k++){const x=-38+R()*(FAR+76),y=(R()*2-1)*surf(su,x);if(Math.abs(y)<surf(su,x)-.6)return[fx(x),fy(y)]}return[fx(0),fy(0)]},WARM,[0,0,1]);
+      add(.045,facadeLine(X0,fx(FAR),sy2),sc(c,.95));add(.035,facadeBody(su.material,X0,fx(FAR),sy2,side),sc(c,.22))}}
+  /* the air in the corridor: rings from the speaker and their reflections */
+  if(su.gap>0)add(.32*clamp(su.gap/90,.5,1.2),()=>{for(let k=0;k<30;k++){const x=-38+R()*(FAR+76),y=(R()*2-1)*surf(su,x);if(Math.abs(y)<surf(su,x)-.6)return[fx(x),fy(y)]}return[fx(0),fy(0)]},WARM,[0,0,1]);
   if(mics)[[MID,'mid'],[FAR,'far']].forEach(([x,k])=>add(.016,blob(fx(x),CY,3.5),sc(rgb(COL[k]),1),[0,1,0]))}
 
 function build(){
@@ -245,17 +224,14 @@ function build(){
   geo=new THREE.BufferGeometry();
   ['pa','pb','ca','cb','fa','fb'].forEach(n=>{A[n]=new Float32Array(N*3);geo.setAttribute(n,new THREE.BufferAttribute(A[n],3))});
   A.rs=new Float32Array(N*2);for(let i=0;i<N*2;i++)A.rs[i]=R();geo.setAttribute('rs',new THREE.BufferAttribute(A.rs,2));
-  A.sw=new Float32Array(N);geo.setAttribute('sw',new THREE.BufferAttribute(A.sw,1));
   geo.setAttribute('position',geo.getAttribute('pa'));
   mat=new THREE.ShaderMaterial({vertexShader:VERT,fragmentShader:FRAG,transparent:true,depthWrite:false,depthTest:false,blending:THREE.AdditiveBlending,
-    uniforms:{uMix:{value:1},uT:{value:0},uLam:{value:40},uRate:{value:1.4},uPx:{value:2},uMove:{value:reduceMotion?0:1},uFx:{value:1},uDecay:{value:900},
+    uniforms:{uMix:{value:1},uT:{value:0},uLam:{value:40},uRate:{value:1.4},uPx:{value:2},uMove:{value:reduceMotion?0:1},uHw:{value:60},uRef:{value:.35},
       uSpk:{value:new THREE.Vector2(SPK.x+14,-SPK.y)},uMouse:{value:new THREE.Vector2(-999,999)}}});
   const pts=new THREE.Points(geo,mat);pts.frustumCulled=false;scene.add(pts);
   curKey=viewKey();fill();A.pa.set(A.pb);A.ca.set(A.cb);A.fa.set(A.fb);markDirty();fit()}
-function fill(){const P=parts(),p=A.pb,c=A.cb,f=A.fb;let k=0,acc=0;simPart=[];
-  P.forEach((part,pi)=>{acc+=part.w;const end=pi===P.length-1?N:Math.round(acc*N);for(;k<end;k++){const[x,y]=part.f();p[3*k]=x;p[3*k+1]=-y;p[3*k+2]=0;c.set(part.c,3*k);f.set(part.flags,3*k);
-    if(part.flags[2])simPart.push(k,(x-X0)/MMU,(y-CY)/MMU)}});
-  simCell=null}
+function fill(){const P=parts(),p=A.pb,c=A.cb,f=A.fb;let k=0,acc=0;
+  P.forEach((part,pi)=>{acc+=part.w;const end=pi===P.length-1?N:Math.round(acc*N);for(;k<end;k++){const[x,y]=part.f();p[3*k]=x;p[3*k+1]=-y;p[3*k+2]=0;c.set(part.c,3*k);f.set(part.flags,3*k)}})}
 function markDirty(){['pa','pb','ca','cb','fa','fb'].forEach(n=>geo.getAttribute(n).needsUpdate=true)}
 /* morph from wherever the particles are now to the drawing of the current view */
 function retarget(){if(!renderer)return;const t=(x=>x*x*(3-2*x))(clamp(mixT,0,1));
@@ -284,7 +260,7 @@ const usesSim=()=>mode==='surflive'||step===1||step>=4;
 
 /* ---------------------------------------------------------------- crisp labels (SVG) */
 function drawLabels(){
-  const su=drawnSetup(),gh=su.gap/2,yTop=fy(-(gh+DEPTH+POD))-14,yBot=fy(gh+DEPTH+POD)+30;let h='';
+  const su=drawnSetup(),gh=su.gap/2,yTop=fy(-(gh+DEPTH*.45))-20,yBot=fy(gh+DEPTH*.45)+36;let h='';
   const hz=`<text id="sw-hz" class="m" x="${SPK.x-34}" y="${(usesSim()?yBot+24:SPK.y+104)}"></text>`;
   if(mode==='surface'&&step===0)h+=`<text class="k" x="${SPK.x-34}" y="${SPK.y+82}">Speaker</text>${hz}
     <text class="m" x="${SPK.x+80}" y="${SPK.y-170}">low tone → long waves</text><text class="m" x="${SPK.x+80}" y="${SPK.y-146}">high tone → short waves</text>
@@ -295,8 +271,6 @@ function drawLabels(){
     `<text class="m" x="${X0}" y="480">sound →</text><text class="m" x="${fx(FAR)}" y="480" text-anchor="end">same façade · three surfaces</text>`;
   else{
     h+=`<text class="k" x="${SPK.x-34}" y="${yBot}">Speaker</text>${hz}`;
-    h+=`<text class="m" x="${fx(-40)}" y="${yTop}">pod</text>`;
-    h+=`<text class="m" x="${fx(FAR+40)}" y="${yTop}" text-anchor="end">${mode==='surflive'?esc(setupTxt(su)):step===1?'corridor · 41.5 cm':name(GEOMS,su.geometry).toLowerCase()+' façade · both sides'}</text>`;
     if(su.gap<=0)h+=`<text class="m" x="${fx(FAR/2)}" y="${CY+5}" text-anchor="middle">touching: no air gap</text>`;
     else h+=`<path d="M${fx(FAR+52)} ${fy(-gh)}V${fy(gh)}" stroke="#77767A" stroke-width="1"/><text class="m" x="${fx(FAR+58)}" y="${CY+5}">${gapTxt(su.gap)}</text>`;
     if(mode==='surflive'||step>=4){
@@ -309,7 +283,7 @@ function drawLabels(){
         h+=`<text class="v" x="${fx(x)}" y="${yTop-28}" text-anchor="middle" style="${ok?'':'fill:#8d8c92'}">${txt}${ok?'':' *'}</text>`})}
     if(mode==='surface'&&step===5)h+=`<text class="m" x="${fx(FAR+58)}" y="${CY+30}">angle 0° · 45° · 90°</text>`}
   svg.innerHTML=`<g class="lab">${h}</g>`;hzLabel()}
-function hzLabel(){const e=$('sw-hz');if(e)e.textContent=tone()+' Hz · '+(usesSim()?'simulated to scale':'animation')}
+function hzLabel(){const e=$('sw-hz');if(e)e.textContent=tone()+' Hz · animation'}
 
 /* ---------------------------------------------------------------- caption: the story, or the live controls */
 const chips=(list,cur,attr,dis)=>list.map(([k,l])=>`<button data-${attr}="${k}" aria-pressed="${String(k)===String(cur)}" ${dis?'disabled':''}>${l}</button>`).join('');
@@ -327,7 +301,7 @@ function text(){if(cap.hidden)return;
   hudL.innerHTML='<div class="layername">Live surface test</div>';hudR.innerHTML='';hudB.innerHTML='';
   const showing=selId==='live'?'Running now: '+setupTxt(locked||setup):T?'Test #'+T.id+': '+setupTxt(T.setup):'Next test: '+setupTxt(setup);
   cap.innerHTML=`<div class="th"><h2>Arduino 2</h2><small id="sl-status">${esc(S.supported?S.status:'Open the page in Chrome or Edge')}</small></div>
-  <p class="lead">${esc(showing)}${tip('Choose the setup, press Start test and watch the corridor. Each finished test is saved in this browser. The rings are simulated; the numbers over the receivers are measured.')}</p>
+  <p class="lead">${esc(showing)}${tip('Choose the setup, press Start test and watch the corridor. Each finished test is saved in this browser. The rings are an animation; the numbers over the receivers are measured.')}</p>
   <div class="sgrid"><span>Geometry</span><div class="chips">${chips(GEOMS,setup.geometry,'geo')}</div>
   <span>Material</span><div class="chips">${chips(MATS,setup.material,'mat',bare)}</div>
   <span>Gap mm</span><div class="chips">${chips(GAPS,setup.gap,'gap')}</div>
@@ -441,22 +415,12 @@ function page(m){return{view,drag:null,
     const dt=lastT?clamp((t-lastT)/1000,0,.1):0;lastT=t;mixT=Math.min(1,mixT+dt/1.4);u.uMix.value=mixT;u.uT.value=T;
     if(viewKey()!==curKey)retarget();
     const f=tone(),corr=usesSim();
-    /* rings from one point: the speaker (first step), a far-off line source (façade rows), or the corridor's open end */
-    const sp=mode==='surface'&&(step===2||step===3)?[-500,300]:corr?[fx(FAR+40),CY]:[SPK.x+14,SPK.y];
-    const tl=corr?clamp(343000/f*MMU,60,400):clamp(26000/f,16,80),tr=corr?SIM_RATE*1.2*MMU/tl:clamp(f/700,.8,5);
-    lam+=(tl-lam)*.05;rate+=(tr-rate)*.05;u.uLam.value=lam;u.uRate.value=rate;u.uDecay.value=corr?380:900;
+    /* rings from the speaker, or from far off to the left for the façade and material rows */
+    const sp=mode==='surface'&&(step===2||step===3)?[-500,300]:[SPK.x+14,SPK.y];
+    lam+=(clamp(26000/f,16,80)-lam)*.05;rate+=(clamp(f/700,.8,5)-rate)*.05;u.uLam.value=lam;u.uRate.value=rate;
     u.uSpk.value.x+=(sp[0]-u.uSpk.value.x)*.06;u.uSpk.value.y+=(-sp[1]-u.uSpk.value.y)*.06;
-    /* the corridor simulation */
-    const su=drawnSetup(),sk=corr?[su.geometry,su.gap,f].join('|'):'';
-    if(sk!==simKey){simKey=sk;sim=corr?buildSim(su,f):null;simCell=null;simAcc=0}
-    if(sim){simAcc+=reduceMotion?1:dt*SIM_RATE;let n=Math.min(6,Math.floor(simAcc));simAcc-=n;while(n--)simStep();
-      const uu=sim.u1,i0=Math.round((30-sim.x0)/DX),ie=Math.round((FAR+25-sim.x0)/DX);let mx=0,ex=0,ne=0;
-      for(let j=0;j<sim.ny;j++){const r=j*sim.nx;for(let i=i0;i<sim.nx;i++){const a=Math.abs(uu[r+i]);if(a>mx)mx=a}if(!sim.solid[r+ie]){ex+=Math.abs(uu[r+ie]);ne++}}
-      sim.max=Math.max(mx,sim.max*.985,1e-6);sim.exit+=((ne?ex/ne/sim.max*2.2:0)-sim.exit)*.05;
-      if(!simCell){simCell=new Int32Array(simPart.length/3);for(let q=0;q<simCell.length;q++)simCell[q]=cellAt(simPart[3*q+1],simPart[3*q+2])}
-      const w=A.sw,inv=1/sim.max;for(let q=0;q<simCell.length;q++){const c=simCell[q];w[simPart[3*q]]=c<0?0:uu[c]*inv}
-      geo.getAttribute('sw').needsUpdate=true}
-    u.uFx.value=corr?clamp(sim?sim.exit:0,0,1):1;
+    /* reflections off the façade line: its average position across the corridor */
+    if(corr){const su=drawnSetup();let m=0;for(let x=0;x<=FAR;x+=5)m+=surf(su,x);u.uHw.value+=(m/(FAR/5+1)*MMU-u.uHw.value)*.08}
     mouse.x+=(mouse.tx-mouse.x)*.14;mouse.y+=(mouse.ty-mouse.y)*.14;u.uMouse.value.set(mouse.x,-mouse.y);
     renderer.render(scene,camera);
     if(t-lastHz>400){lastHz=t;hzLabel()}}}}
