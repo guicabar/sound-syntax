@@ -1,5 +1,5 @@
 "use strict";
-/* Phase 1 > Surface test: a corridor between two pods, the speaker at one end, a receiver in the middle (A2, 20.5 cm)
+/* Phase 1 > Surface test: a corridor between two pods, the speaker at one end, a receiver in the middle (A6, 20.5 cm)
    and one at the far end (A0, 41.5 cm), the tested façade lining both sides. Built like Phase 2 > How the test works:
    full-screen soft particles that flow from one drawing to the next, a caption card, crisp SVG labels on top.
      surface   the method told in six steps
@@ -69,7 +69,7 @@ const STEPS=[
   body:'Straight, zigzag, concave, convex and wave.',tip:'Drawn here as simplified plans, with the sound running along them from the left.'},
  {t:'Three materials',lead:'Each façade can be plastic, foam or fabric.',body:'Same shape, different surface.',tip:''},
  {t:'Listening',lead:'Two receivers listen along the corridor.',
-  body:'One in the middle, 20.5 cm from the speaker (A2), and one at the far end, 41.5 cm (A0).',
+  body:'One in the middle, 20.5 cm from the speaker (A6), and one at the far end, 41.5 cm (A0).',
   tip:'The rings are an animation: they spread from the speaker and reflect off both façades. The measured levels come from the receivers.'},
  {t:'Gap and angle',lead:'Then the corridor changes.',
   body:'Gap between the façades: 120, 90, 60 and 30 mm, and touching. Angle between them: 0°, 45° and 90°. Result: how much quieter than bare pods at the same gap.',
@@ -278,7 +278,7 @@ function drawLabels(){
     else h+=`<path d="M${fx(FAR+52)} ${fy(-gh)}V${fy(gh)}" stroke="#77767A" stroke-width="1"/><text class="m" x="${fx(FAR+58)}" y="${CY+5}">${gapTxt(su.gap)}</text>`;
     if(mode==='surflive'||step>=4){
       const T=mode==='surflive'?shown():null,d=T&&summary(T.rows)[freq];
-      [[MID,'mid','middle · A2 · 20.5 cm'],[FAR,'far','far end · A0 · 41.5 cm']].forEach(([x,k,l])=>{
+      [[MID,'mid','middle · A6 · 20.5 cm'],[FAR,'far','far end · A0 · 41.5 cm']].forEach(([x,k,l])=>{
         h+=`<text class="m" x="${fx(x)}" y="${yBot}" text-anchor="middle" style="fill:${COL[k]}">${l}</text>`;
         const v=d&&d[k];if(!v)return;let txt,ok=v.snr>=MIN_SNR;
         if(measure==='red'){const rd=reduction(T,freq,k);txt=rd?Math.abs(rd.db).toFixed(1)+' dB '+(rd.db>=0?'quieter':'louder'):'no bare test yet';if(rd)ok=rd.ok}
@@ -347,7 +347,7 @@ function renderRes(){if(box.hidden)return;const T=shown();
   <h3>Saved tests</h3>
   ${tests.length||selId==='live'?`<ul class="sf-list">${selId==='live'?`<li><button data-sel="live" aria-pressed="true">Running now<small>${esc(setupTxt(locked||setup))}</small></button></li>`:''}${[...tests].reverse().map(t=>`<li><button data-sel="${t.id}" aria-pressed="${selId===t.id}">#${t.id} ${esc(setupTxt(t.setup))}<small>${new Date(t.time).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</small></button><button class="x" data-del="${t.id}" aria-label="Delete test ${t.id}" title="Delete">✕</button></li>`).join('')}</ul>`:'<p>None yet. Each finished test is saved in this browser.</p>'}
   <div class="row"><button id="sr-csv" ${tests.length?'':'disabled'}>Export CSV</button><button id="sr-next" ${selId==='next'?'disabled':''}>Show next setup</button></div>
-  <p style="font-size:12px;margin-top:14px">Firmware: Acoustic_Tests/surface_test/surface_test.ino on Arduino 2, buzzer D7, receivers A2 (middle) and A0 (far), 115200 baud. Chrome or Edge; close the Arduino IDE Serial Monitor first.</p>
+  <p style="font-size:12px;margin-top:14px">Firmware: Acoustic_Tests/surface_test/surface_test.ino on Arduino 2, buzzer D7, receivers A6 (middle) and A0 (far), 115200 baud. Chrome or Edge; close the Arduino IDE Serial Monitor first.</p>
   </div></div>`;
   srBody.querySelectorAll('[data-meas]').forEach(b=>b.onclick=()=>{measure=b.dataset.meas;renderRes();drawLabels()});
   srBody.querySelectorAll('[data-sel]').forEach(b=>b.onclick=()=>{selId=b.dataset.sel==='live'?'live':+b.dataset.sel;refreshUi()});
@@ -384,7 +384,7 @@ function chart(T,sum,x0,y0,w,h,narrow){
       if(!o.ok){ctx.fillStyle='#8d8c92';ctx.textAlign='center';ctx.fillText('*',bx+bw/2,ya-4)}});
     ctx.fillStyle=f===freq?'#fff':'#8d8c92';ctx.textAlign='center';ctx.font=(f===freq?'700 ':'')+'12px Space Grotesk, sans-serif';ctx.fillText(f+' Hz',cx,top+bh+18)});
   ctx.textAlign='left';ctx.font='12px Space Grotesk, sans-serif';const ly=narrow?y0+20:y0;
-  [['mid','Middle (A2)'],['far','Far (A0)']].forEach(([m,l],i)=>{const lx=narrow?x0+i*100:x0+w-200+i*100;ctx.fillStyle=COL[m];ctx.fillRect(lx,ly-9,10,10);ctx.fillStyle='#bdbcc0';ctx.fillText(l,lx+15,ly)});
+  [['mid','Middle (A6)'],['far','Far (A0)']].forEach(([m,l],i)=>{const lx=narrow?x0+i*100:x0+w-200+i*100;ctx.fillStyle=COL[m];ctx.fillRect(lx,ly-9,10,10);ctx.fillStyle='#bdbcc0';ctx.fillText(l,lx+15,ly)});
   if(!all.length){ctx.fillStyle='#8d8c92';ctx.textAlign='center';ctx.fillText(measure==='red'?(T?'Run a bare test at the same gap to get reductions':'No test chosen'):'No readings yet',x0+w/2,top+bh/2)}}
 
 function exportCsv(){if(!tests.length)return;

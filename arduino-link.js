@@ -1,16 +1,16 @@
 "use strict";
 /* Live link to the Arduino test rig over Web Serial (Chrome / Edge, on localhost or https).
-   Reads what surface_test.ino (Phase 1, buzzer on D7, receivers A2 middle + A0 far) prints in the Serial Monitor
+   Reads what surface_test.ino (Phase 1, buzzer on D7, receivers A6 middle + A0 far) prints in the Serial Monitor
    (pod_pair_test.ino prints the same format with cube/right/left mics):
      "  TEST 3  - ..."                       a test starts
      "Round 2 of 5"                          a round starts
-     "   500 Hz  |  mid (A2)    23.4 /  3.1  |  far (A0) ..."   one tone: level / background per mic
+     "   500 Hz  |  mid (A6)    23.4 /  3.1  |  far (A0) ..."   one tone: level / background per mic
        (the "   500 Hz" part arrives on its own the moment the tone starts, the rest when it stops)
      "DONE"                                  the test is finished
    and can send "RUN" to start a test.
    Only one program can use the board at a time: close the Arduino IDE's Serial Monitor first. */
 (()=>{
-const MICS=[['mid','Middle (A2) · 20.5 cm'],['far','Far (A0) · 41.5 cm']];
+const MICS=[['mid','Middle (A6) · 20.5 cm'],['far','Far (A0) · 41.5 cm']];
 const MIN_SNR=6;   /* same rule as the sketch: less than this above the background is too quiet to trust */
 const listeners=new Set();
 const S={supported:'serial' in navigator,connected:false,status:'Not connected',test:0,round:0,rounds:0,running:false,
