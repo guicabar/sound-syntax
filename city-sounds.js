@@ -1,0 +1,96 @@
+"use strict";
+/* City sounds for the speaker (a Bluetooth speaker such as the JBL Clip 5: whatever the computer's sound output is).
+   Birds and Train are real recordings from the site. The others are generated stand-ins, synthesised here with
+   Web Audio and labelled that way, until real recordings replace them. Your own files can be added; they are kept
+   in this browser (IndexedDB 'sound-syntax-sounds').
+   window.CITYSOUNDS: list(), play(id,{loop}), stop(), playing, volume, setVolume(v), add(file), remove(id), on(fn) */
+(()=>{
+const BUILTIN=[
+  {id:'birds',name:'Birds',kind:'recorded',src:'audio-birds.mp3'},
+  {id:'train',name:'Train passing',kind:'recorded',src:'audio-train.mp3'},
+  {id:'talking',name:'People talking',kind:'generated'},
+  {id:'machinery',name:'Industrial machinery',kind:'generated'},
+  {id:'datacenter',name:'Data center',kind:'generated'},
+  {id:'leaves',name:'Leaves rustling',kind:'generated'},
+  {id:'water',name:'Water flowing',kind:'generated'}];
+let custom=[];             /* {id, name, kind:'custom', blob} */
+const listeners=new Set();
+const emit=()=>listeners.forEach(f=>{try{f()}catch(e){console.error(e)}});
+let ctx=null,master=null,noise=null,cur=null,volume=.8;
+try{const v=parseFloat(localStorage.getItem('city-sounds-volume'));if(v>=0&&v<=1)volume=v}catch(e){}
+
+function audio(){
+  if(!ctx){ctx=new(window.AudioContext||window.webkitAudioContext)();master=ctx.createGain();master.gain.value=volume;master.connect(ctx.destination);
+    noise=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate);const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}
+  if(ctx.state==='suspended')ctx.resume();return ctx}
+const rand=(a,b)=>a+Math.random()*(b-a);
+function noiseSrc(){const s=ctx.createBufferSource();s.buffer=noise;s.loop=true;s.loopStart=rand(0,1);s.start();return s}
+function filt(type,f,Q=1){const b=ctx.createBiquadFilter();b.type=type;b.frequency.value=f;b.Q.value=Q;return b}
+function gain(v){const g=ctx.createGain();g.gain.value=v;return g}
+function osc(type,f){const o=ctx.createOscillator();o.type=type;o.frequency.value=f;o.start();return o}
+const chain=(...n)=>{for(let i=0;i+1<n.length;i++)n[i].connect(n[i+1]);return n[n.length-1]};
+
+/* generated stand-ins: each builds its graph into `out` and returns timers to clear on stop */
+const GEN={
+  talking(out){const t=[];   /* a few voices: noise through two formant filters, switched on and off in syllables */
+    for(let v=0;v<5;v++){const g=gain(0),f1=filt('bandpass',rand(350,800),5),f2=filt('bandpass',rand(1300,2400),6),src=noiseSrc();
+      src.connect(f1);src.connect(f2);f1.connect(g);f2.connect(g);g.connect(out);
+      const talk=()=>{const now=ctx.currentTime,on=Math.random()<.62;g.gain.setTargetAtTime(on?rand(.25,.6):0,now,.03);
+        f1.frequency.setTargetAtTime(rand(350,800),now,.05);f2.frequency.setTargetAtTime(rand(1300,2400),now,.05)};
+      t.push(setInterval(talk,rand(120,220)))}
+    return t},
+  machinery(out){const t=[];   /* a motor hum, grinding, and a rhythmic clank */
+    chain(osc('sawtooth',55),filt('lowpass',380),gain(.35),out);chain(osc('square',110),filt('lowpass',600),gain(.06),out);
+    const grind=gain(.12),lfo=osc('sine',1.7),depth=gain(.1);chain(noiseSrc(),filt('bandpass',900,2),grind,out);lfo.connect(depth);depth.connect(grind.gain);
+    t.push(setInterval(()=>{const now=ctx.currentTime,g=gain(0);chain(noiseSrc(),filt('highpass',1800),g,out);
+      g.gain.setValueAtTime(.7,now);g.gain.exponentialRampToValueAtTime(.001,now+.12);setTimeout(()=>g.disconnect(),300)},600));
+    return t},
+  datacenter(out){   /* fans (broad noise), an electrical hum and a faint high whine */
+    chain(noiseSrc(),filt('lowpass',1400),gain(.5),out);chain(noiseSrc(),filt('bandpass',260,1),gain(.35),out);
+    chain(osc('sine',120),gain(.06),out);chain(osc('sine',7400),gain(.012),out);return[]},
+  leaves(out){const t=[];   /* high hiss in gusts, with small crackles */
+    const g=gain(.1);chain(noiseSrc(),filt('highpass',2600),g,out);
+    t.push(setInterval(()=>g.gain.setTargetAtTime(rand(.04,.45),ctx.currentTime,.35),700));
+    t.push(setInterval(()=>{if(Math.random()<.5)return;const now=ctx.currentTime,c=gain(0);chain(noiseSrc(),filt('bandpass',rand(3000,6000),3),c,out);
+      c.gain.setValueAtTime(rand(.2,.6),now);c.gain.exponentialRampToValueAtTime(.001,now+.04);setTimeout(()=>c.disconnect(),150)},60));
+    return t},
+  water(out){const t=[];   /* a broad rush and many small bubbles */
+    const g=gain(.3);chain(noiseSrc(),filt('bandpass',750,.7),g,out);
+    t.push(setInterval(()=>g.gain.setTargetAtTime(rand(.2,.4),ctx.currentTime,.08),120));
+    t.push(setInterval(()=>{const now=ctx.currentTime,o=ctx.createOscillator(),b=gain(0),f=rand(400,1300);o.type='sine';
+      o.frequency.setValueAtTime(f,now);o.frequency.exponentialRampToValueAtTime(f*rand(1.4,2.2),now+.06);chain(o,b,out);
+      b.gain.setValueAtTime(rand(.03,.1),now);b.gain.exponentialRampToValueAtTime(.001,now+.07);o.start(now);o.stop(now+.08)},45));
+    return t}};
+
+function list(){return[...BUILTIN,...custom].map(({id,name,kind})=>({id,name,kind}))}
+const find=id=>BUILTIN.find(s=>s.id===id)||custom.find(s=>s.id===id);
+
+function stop(){if(!cur)return;const c=cur;cur=null;
+  c.timers.forEach(clearInterval);
+  if(c.el){c.el.pause();c.el.src=''}
+  const g=c.out;try{g.gain.setTargetAtTime(0,ctx.currentTime,.05)}catch(e){}setTimeout(()=>{try{g.disconnect()}catch(e){}},400);
+  API.playing=null;emit()}
+async function play(id,{loop=true}={}){
+  const s=find(id);if(!s)return false;stop();audio();
+  const out=gain(1);out.connect(master);const c={id,out,timers:[],el:null};cur=c;API.playing=id;emit();
+  if(s.kind==='generated'){c.timers=GEN[id](out);return true}
+  const el=new Audio();el.loop=loop;el.src=s.src||URL.createObjectURL(s.blob);c.el=el;
+  ctx.createMediaElementSource(el).connect(out);
+  el.onended=()=>{if(cur===c)stop()};
+  try{await el.play();return true}catch(e){console.warn('could not play',e);stop();return false}}
+function setVolume(v){volume=Math.max(0,Math.min(1,v));if(master)master.gain.setTargetAtTime(volume,ctx.currentTime,.05);API.volume=volume;
+  try{localStorage.setItem('city-sounds-volume',volume)}catch(e){}emit()}
+
+/* your own files, kept in this browser */
+let dbp=null;
+function db(){if(dbp)return dbp;dbp=new Promise((res,rej)=>{const r=indexedDB.open('sound-syntax-sounds',1);
+  r.onupgradeneeded=()=>r.result.createObjectStore('files',{keyPath:'id'});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});dbp.catch(()=>{dbp=null});return dbp}
+const rq=r=>new Promise((res,rej)=>{r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+async function load(){try{custom=(await rq((await db()).transaction('files').objectStore('files').getAll())).map(f=>({...f,kind:'custom'}));emit()}catch(e){console.warn(e)}}
+async function add(file){const rec={id:'u'+Date.now().toString(36),name:file.name.replace(/\.[^.]+$/,''),blob:file};
+  await rq((await db()).transaction('files','readwrite').objectStore('files').put(rec));custom.push({...rec,kind:'custom'});emit();return rec.id}
+async function remove(id){if(API.playing===id)stop();await rq((await db()).transaction('files','readwrite').objectStore('files').delete(id));custom=custom.filter(s=>s.id!==id);emit()}
+
+const API={list,play,stop,playing:null,volume,setVolume,add,remove,on(f){listeners.add(f);return()=>listeners.delete(f)},ready:load()};
+window.CITYSOUNDS=API;
+})();
