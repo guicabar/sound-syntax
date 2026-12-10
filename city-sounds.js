@@ -29,7 +29,10 @@ let ctx=null,master=null,noise=null,volume=.8;
 try{const v=parseFloat(localStorage.getItem('city-sounds-volume'));if(v>=0&&v<=1)volume=v}catch(e){}
 
 function audio(){
-  if(!ctx){ctx=new(window.AudioContext||window.webkitAudioContext)();master=ctx.createGain();master.gain.value=system?1:volume;master.connect(ctx.destination);
+  if(!ctx){ctx=new(window.AudioContext||window.webkitAudioContext)();master=ctx.createGain();master.gain.value=masterLevel();
+    /* safety limiter: anything still reaching full scale is held just under it instead of clipping */
+    const lim=ctx.createDynamicsCompressor();lim.threshold.value=-3;lim.knee.value=0;lim.ratio.value=20;lim.attack.value=.002;lim.release.value=.1;
+    master.connect(lim);lim.connect(ctx.destination);
     noise=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate);const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}
   if(ctx.state==='suspended')ctx.resume();return ctx}
 const rand=(a,b)=>a+Math.random()*(b-a);
@@ -79,7 +82,7 @@ const fileGain=id=>{const r=realOf(id);return baseGain(id)+(r==null?0:r-REAL_REF
 /* calibrated at the receivers (Calibrate sounds, on the Live surface test page): each sound's gain set so that what the
    receivers hear keeps the real-world differences; replaces the file-based gain. Kept in this browser. */
 let cal=null;
-try{const o=JSON.parse(localStorage.getItem('city-sounds-cal')||'null');if(o&&o.sounds)cal=o}catch(e){}
+try{const o=JSON.parse(localStorage.getItem('city-sounds-cal')||'null');if(o&&o.sounds&&o.headroom===20)cal=o}catch(e){}   /* older calibrations (no headroom) no longer hold */
 const gainDb=id=>cal&&cal.sounds[id]&&cal.sounds[id].gainDb!=null?cal.sounds[id].gainDb:fileGain(id);
 /* one sound on its own plays at a measurable level: as loud at the receivers as the train, less SOLO_MARGIN for its peaks
    (needs Calibrate sounds; before that, its levelled file level). Two or more together keep the real-world balance. */
@@ -132,7 +135,12 @@ function sysPush(){clearTimeout(sysTimer);sysTimer=setTimeout(async()=>{sysSent=
 async function sysWatch(){const o=await sysGet();if(!o){if(system){system=null;applyMaster();emit()}return}
   const first=!system;system={device:o.device,muted:o.muted};if(first)applyMaster();
   if(performance.now()-sysSent>1500&&Math.abs(o.volume/100-volume)>.004){volume=o.volume/100;API.volume=volume;emit()}else if(first)emit()}
-function applyMaster(){if(master)master.gain.setTargetAtTime(system?1:volume,ctx.currentTime,.05)}
+/* headroom: with the system volume in control, the page plays 20 dB under full scale and the Mac's volume (set by
+   Calibrate volume) makes up for it, so quiet sounds boosted to a measurable level (leaves +19 dB) never clip in the
+   computer. Measured 2026-12-10: at 0 dB headroom six recordings peaked 5-17 dB over full scale. */
+const HEADROOM=20;
+const masterLevel=()=>system?Math.pow(10,-HEADROOM/20):volume;
+function applyMaster(){if(master)master.gain.setTargetAtTime(masterLevel(),ctx.currentTime,.05)}
 function setVolume(v){volume=Math.max(0,Math.min(1,v));API.volume=volume;
   if(system)sysPush();else{applyMaster();try{localStorage.setItem('city-sounds-volume',volume)}catch(e){}}emit()}
 
@@ -148,7 +156,7 @@ async function add(file){const rec={id:'u'+Date.now().toString(36),name:file.nam
   await rq((await db()).transaction('files','readwrite').objectStore('files').put(rec));custom.push({...rec,kind:'custom'});emit();return rec.id}
 async function remove(id){stop(id);await rq((await db()).transaction('files','readwrite').objectStore('files').delete(id));custom=custom.filter(s=>s.id!==id);emit()}
 
-const API={get system(){return system},get cal(){return cal},setCal,baseGain,fileGain,soloGain,mixGain,SOLO_MARGIN,list,measure,levelOf,realOf,gainDb,TARGET,REAL_REF,play,stop,isPlaying:id=>playing.has(id),get playing(){return[...playing.keys()]},volume,setVolume,add,remove,on(f){listeners.add(f);return()=>listeners.delete(f)},ready:load()};
+const API={HEADROOM,get system(){return system},get cal(){return cal},setCal,baseGain,fileGain,soloGain,mixGain,SOLO_MARGIN,list,measure,levelOf,realOf,gainDb,TARGET,REAL_REF,play,stop,isPlaying:id=>playing.has(id),get playing(){return[...playing.keys()]},volume,setVolume,add,remove,on(f){listeners.add(f);return()=>listeners.delete(f)},ready:load()};
 window.CITYSOUNDS=API;
 sysWatch();setInterval(sysWatch,2000);
 })();

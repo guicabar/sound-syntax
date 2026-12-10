@@ -66,7 +66,7 @@ const nAllSounds=()=>CS?CS.list().length:0;
    ceiling (~51 dB: the ADC maxes out), so the real-world differences below it get as much room as the rig has.
    Set by Calibrate; until then an estimate from the 2026-12-10 test (100% pinned the loudest sounds, ~8 dB too loud). */
 let scaleVol={v:.4,time:null,mode:null},volCal=false;
-try{const o=JSON.parse(localStorage.getItem('surface-scale-volume')||'null');if(o&&o.v>0&&o.v<=1)scaleVol=o}catch(e){}
+try{const o=JSON.parse(localStorage.getItem('surface-scale-volume')||'null');if(o&&o.v>0&&o.v<=1&&(o.mode!=='system'||o.headroom===20))scaleVol=o}catch(e){}   /* system-volume levels from before the 20 dB headroom no longer hold */
 const atScale=()=>!!CS&&Math.abs(CS.volume-scaleVol.v)<.005;
 function applyBoard(){if(!CS)return;const ids=CS.list().map(s=>s.id);board=board.filter(id=>ids.includes(id));
   for(const id of ids){const want=spkOn&&board.includes(id);if(want&&!CS.isPlaying(id))CS.play(id,{loop:true});else if(!want&&CS.isPlaying(id))CS.stop(id)}}
@@ -483,7 +483,7 @@ async function calibrateVolume(){if(!CS||volCal||sndTest||S.running||!liveNow())
       if(pk<CEIL){lo=pc;found={pc,pk}}else hi=pc;await wait(800)}}
   finally{CS.stop('train')}
   volCal=false;
-  if(found&&S.connected){scaleVol={v:found.pc/100,time:new Date().toISOString(),mode:CS.system?'system':'page',device:CS.system?CS.system.device:'',peak:+found.pk.toFixed(1)};
+  if(found&&S.connected){scaleVol={v:found.pc/100,time:new Date().toISOString(),headroom:CS.HEADROOM,mode:CS.system?'system':'page',device:CS.system?CS.system.device:'',peak:+found.pk.toFixed(1)};
     try{localStorage.setItem('surface-scale-volume',JSON.stringify(scaleVol))}catch(e){}
     CS.setVolume(scaleVol.v);msg=`Scale level set: ${found.pc}%${CS.system?' system volume'+(CS.system.device?' ('+CS.system.device+')':''):' (page volume)'}. The train peaks at ${found.pk.toFixed(1)} dB, just under the ceiling (~51 dB).`}
   else{CS.setVolume(scaleVol.v);msg=S.connected?'Calibration did not find a level under the ceiling; the scale mark is unchanged. Check the speaker is on and pointing into the box.':'The board disconnected; calibration stopped.'}
@@ -507,11 +507,11 @@ async function calibrateSounds(){if(!CS||sndCal||volCal||sndTest||S.running||!li
   const out={};let ok=true,B=null;
   try{B=await bgNow();
     for(const id of ids){if(!S.connected){ok=false;break}let boost=0,res=null;const tried=new Set();
-      for(let k=0;k<5;k++){tried.add(boost);const g=CS.baseGain(id)+boost;sndCalNow=sndName(id)+(boost?` (${boost>0?'+':''}${boost} dB)`:'');text();
+      for(let k=0;k<6;k++){tried.add(boost);const g=CS.baseGain(id)+boost;sndCalNow=sndName(id)+(boost?` (${boost>0?'+':''}${boost} dB)`:'');text();
         await CS.play(id,{loop:true,gain:g});await wait(600);const t0=performance.now();await wait(4000);CS.stop(id);const ps=since(t0);
         const L={mid:level(ps,'mid'),far:level(ps,'far')},ex=Math.min(L.mid-B.mid,L.far-B.far),pk=peak(ps),cf=clipped(ps);
         res={g,L,ex,pk,cf};
-        const step=d=>[d,d/2].map(x=>boost+x).find(b=>b>=-18&&b<=12&&!tried.has(b));
+        const step=d=>[d,d/2].map(x=>boost+x).find(b=>b>=-18&&b<=24&&!tried.has(b));
         if(cf>.05&&step(-6)!=null){boost=step(-6);await wait(400);continue}   /* sitting at the ceiling: quieter (or half a step) */
         if(ex<8&&cf<=.05&&step(6)!=null){boost=step(6);await wait(400);continue}   /* too close to the background: louder (or half a step) */
         break}
@@ -529,7 +529,7 @@ async function calibrateSounds(){if(!CS||sndCal||volCal||sndTest||S.running||!li
     const A=ref.through+CS.fileGain('train');
     for(const id of ids){const o=out[id],r=CS.list().find(x=>x.id===id).real;o.real_dba=r;
       if(o.measured){o.gainDb=+(A-(CS.REAL_REF-r)-o.through).toFixed(1);o.predicted_above_bg=+(A-(CS.REAL_REF-r)-(B.mid+B.far)/2).toFixed(1)}}
-    CS.setCal({time:new Date().toISOString(),volume:CS.volume,anchor:+A.toFixed(2),background:{mid:+B.mid.toFixed(1),far:+B.far.toFixed(1)},sounds:out});
+    CS.setCal({headroom:CS.HEADROOM,time:new Date().toISOString(),volume:CS.volume,anchor:+A.toFixed(2),background:{mid:+B.mid.toFixed(1),far:+B.far.toFixed(1)},sounds:out});
     const n=ids.filter(id=>out[id].measured).length,miss=ids.filter(id=>!out[id].measured).map(id=>sndName(id)),
       under=ids.filter(id=>out[id].measured&&out[id].predicted_above_bg<6).map(id=>sndName(id));
     const soloAbove=A-CS.SOLO_MARGIN-(B.mid+B.far)/2;
