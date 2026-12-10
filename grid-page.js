@@ -24,6 +24,26 @@ style.textContent=`#lgrid{position:absolute;left:0;top:0;bottom:0;right:var(--pa
 .srcbadge.live{border-color:#6CFFAE;color:#6CFFAE}.srcbadge.live i{background:#6CFFAE;box-shadow:0 0 8px #6CFFAE}
 .srcbadge.sim{border-color:#FF9A4D;color:#FF9A4D;background:repeating-linear-gradient(135deg,transparent 0 6px,rgba(255,154,77,.12) 6px 12px)}.srcbadge.sim i{background:#FF9A4D}
 #g-read td{font-variant-numeric:tabular-nums;padding:3px 4px;font-size:12px}
+.gear{display:inline-flex;align-items:center;gap:8px;border:1px solid #55545a;color:#fff;padding:7px 12px}.gear:hover{border-color:#fff}.gear svg{width:15px;height:15px}
+.gchk{list-style:none;margin:0 0 12px;padding:0;font-size:13px}.gchk li{display:flex;gap:9px;align-items:baseline;padding:5px 0;border-bottom:1px solid var(--line)}
+.gchk b{width:14px;flex:none;text-align:center}.gchk .ok{color:#6CFFAE}.gchk .no{color:#77767A}.gchk small{color:var(--mute);margin-left:auto;text-align:right}
+#gset{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:24px}#gset[hidden]{display:none}
+#gset .gm-back{position:absolute;inset:0;background:rgba(0,0,0,.66);backdrop-filter:blur(3px)}
+#gset .gm-box{position:relative;width:min(1080px,100%);max-height:calc(100vh - 48px);overflow:auto;background:#08080a;border:1px solid #3a3a40;padding:20px 26px 26px;box-shadow:0 20px 70px rgba(0,0,0,.8);scrollbar-width:thin;scrollbar-color:#333 transparent}
+#gset .gm-head{display:flex;justify-content:space-between;align-items:center;gap:12px;position:sticky;top:-20px;background:#08080a;padding:4px 0 12px;margin-bottom:6px;border-bottom:1px solid var(--line);z-index:1}
+#gset .gm-head h2{font:700 15px/1.4 var(--wide);letter-spacing:.12em;text-transform:uppercase;margin:0}
+#gset .gm-x{font-size:13px;white-space:nowrap;flex:none;border:1px solid #3a3a40;padding:6px 11px}
+#gset .gm-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.45fr);gap:8px 40px}
+#gset h3{font:700 10px/1.4 var(--wide);letter-spacing:.2em;text-transform:uppercase;color:var(--fg);border-top:1px solid var(--line);padding-top:14px;margin:18px 0 10px}
+#gset .gm-col>h3:first-child{border-top:0;margin-top:8px;padding-top:0}
+#gset p{margin:0 0 10px;color:var(--mute);font-size:13.5px}
+#gset table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+#gset th{font:600 10.5px var(--sans);letter-spacing:.1em;text-transform:uppercase;color:#8d8c92;text-align:right;padding:0 6px 8px;border-bottom:1px solid var(--line)}
+#gset td{text-align:right;padding:6px;border-bottom:1px solid #1a1a1e}#gset th:first-child,#gset td:first-child,#gset th:nth-child(2),#gset td:nth-child(2){text-align:left}
+#gset td.lv{color:#fff;font-weight:700}#gset .hl{font-size:11.5px;letter-spacing:.06em;text-transform:uppercase}
+#gset .hl.h-ok{color:#6CFFAE}#gset .hl.h-bad{color:#ff3b30}#gset .hl.h-warn{color:#FFD45E}
+@media (max-width:760px){#gset{padding:0}#gset .gm-box{max-height:100%;height:100%;border:0;padding:16px max(16px,env(safe-area-inset-right,0px)) calc(24px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
+  #gset .gm-head{top:-16px}#gset .gm-grid{grid-template-columns:minmax(0,1fr)}#gset .gm-wide{overflow-x:auto}#gset table{min-width:560px}}
 @media (max-width:860px){#lgrid{right:0;padding:54px 6px 6px}}
 @media (max-width:600px){body.pg-live .stage{height:calc((100vw - 12px) * 2.15 + 60px);max-height:none}}`;
 document.head.appendChild(style);
@@ -108,8 +128,6 @@ function drawChart(){const max=scaleMax(),now=Date.now(),t0=now-WINDOW_S*1000,hs
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const badge=()=>S.source==='live'?'<span class="srcbadge live"><i></i>Live · Arduino</span>':S.source==='sim'?'<span class="srcbadge sim"><i></i>Simulation · not real</span>':'<span class="srcbadge"><i></i>No source</span>';
 function stats(){return`${D.fps.toFixed(1)} frames/s · ${S.frames} frames · ${D.dropped} dropped · ${S.badLines} unreadable lines · history ${D.history.length}`}
-function readRows(){return D.sensors.map(s=>{const r=s.raw,on=s.connected&&r;
-  return`<tr style="${on?'':'color:var(--mute)'}"><td><i style="display:inline-block;width:8px;height:8px;background:${CH_COL[s.id]};margin-right:5px"></i>C${s.id}</td><td>${s.x==null?'—':(s.x+1)+','+(s.y+1)}</td><td>${on?r.rms.toFixed(1):'—'}</td><td>${on?s.smooth.toFixed(1):'—'}</td><td>${s.baseline?s.baseline.toFixed(1):'—'}</td><td><b>${on?s.level.toFixed(1):'—'}</b></td><td>${on?r.amplitude:'—'}</td><td>${on?(DATA.clipping(s)?'<b style="color:#ff3b30">clip</b>':'ok'):'—'}</td></tr>`}).join('')}
 
 /* ---------------------------------------------------------------- calibration: which mic sits in which cube */
 const calRunning=()=>CAL&&(CAL.state.phase==='quiet'||CAL.state.phase==='tap');
@@ -171,42 +189,100 @@ function bindCal(){if(!CAL)return;const b=id=>$(id);
   if(b('g-cal-s'))b('g-cal-s').onclick=()=>CAL.skip();
   if(b('g-cal-b'))b('g-cal-b').onclick=()=>CAL.back()}
 
+const GEAR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
+const when=t=>esc(new Date(t).toLocaleString([], {dateStyle:'short',timeStyle:'short'}));
+
+/* side panel: only what is needed while working with the box; everything else is in the settings window */
 function text(){
   hudL.innerHTML='<div class="layername">Live receiver grid</div><div style="color:var(--mute)">Prototype · 3 × 3 vertical grid</div>';hudR.innerHTML='';hudB.innerHTML='';
-  const live=S.source==='live',sim=S.source==='sim',cal=D.calib;
-  panel.innerHTML=`<h2>Live grid</h2><p class="lead">Nine receivers on the 3 × 3 vertical grid, read one after another through the multiplexer.</p>
+  const live=S.source==='live',sim=S.source==='sim',L=D.layout,g=D.gains,C=CAL&&CAL.state;
+  if(busy()){panel.innerHTML=`<h2>Live grid</h2>${gainRunning()?gainPanel():calPanel()}`;bindCal();bindGain();return}
+  const n=L?L.place.filter(Boolean).length:0,ng=g&&g.refs?g.refs.filter(v=>v!=null).length:0,base=D.sensors.some(s=>s.baseline);
+  const item=(on,label,note)=>`<li><b class="${on?'ok':'no'}">${on?'✓':'○'}</b><span>${label}</span><small>${note}</small></li>`;
+  panel.innerHTML=`<h2>Live grid</h2><p class="lead">Nine receivers on the 3 × 3 vertical grid, read live from the Arduino.</p>
   <h3>Source</h3>
   <p>${badge()}</p>
   <p id="g-status" style="color:var(--mute)">${esc(S.status)}</p>
   <div class="row"><button id="g-con" aria-pressed="${live}">${live?'Disconnect':'Connect Arduino'}</button>${live?`<button id="g-add" title="Two Unos (grid_direct.ino): connect the second one here">Add ${S.boards>1?'another':'second'} board</button>`:''}<button id="g-sim" aria-pressed="${sim}" ${live?'disabled':''}>${sim?'Stop simulation':'Simulate'}</button></div>
-  <p id="g-stats" style="font-size:12px;color:var(--mute)">${stats()}</p>
-  ${gainRunning()?gainPanel():calPanel()+gainIntro()}
-  ${busy()?'':`<h3>Processing</h3>`}
-  ${busy()?'':`<div class="ctl"><label for="g-smooth">Smoothing</label><output id="g-smooth-o">${D.smoothing.toFixed(2)}</output><input id="g-smooth" type="range" min="0" max="0.95" step="0.05" value="${D.smoothing}"></div>
-  <p>Baseline: record 3 s of quiet, then that background RMS is subtracted from each receiver.</p>
-  <div class="row"><button id="g-cal" ${D.source&&!cal?'':'disabled'}>${cal?'Recording quiet…':'Calibrate baseline'}</button><button id="g-calx" ${D.sensors.some(s=>s.baseline)?'':'disabled'}>Clear baseline</button></div>
-  <div class="row"><button data-scale="auto" aria-pressed="${scaleMode==='auto'}">Auto scale</button>${[30,60,120,250].map(v=>`<button data-scale="${v}" aria-pressed="${scaleMode==='fixed'&&fixedScale===v}">${v}</button>`).join('')}</div>
-  <h3>Readings</h3>
-  <table id="g-read"><tr><td><b>Ch</b></td><td><b>x,y</b></td><td><b>RMS</b></td><td><b>Smooth</b></td><td><b>Base</b></td><td><b>Level</b></td><td><b>p-p</b></td><td><b>ADC</b></td></tr><tbody id="g-rows">${readRows()}</tbody></table>
-  <h3>History</h3>
-  <p>Every frame is kept in this tab (last 6000) for the graph and export. Switching between live and simulation clears it.</p>
-  <div class="row"><button id="g-csv" ${D.history.length?'':'disabled'}>Export CSV</button><button id="g-clr" ${D.history.length?'':'disabled'}>Clear history</button></div>`}
-  <div class="note">Firmware: Acoustic_Tests/grid_monitor/grid_monitor.ino (Arduino Uno, CD74HC4067, GY-MAX4466 mics, 115200 baud). Values are relative ADC counts, read in turn, not calibrated dB. Calibrate once to tell the page which mic sits in which cube; it is saved in this browser. Chrome or Edge only; close the Arduino IDE Serial Monitor first. Simulated data is drawn with dashed lines and an orange badge.</div>`;
+  <h3>Setup</h3>
+  <ul class="gchk">${item(!!L,'Mic positions',L?`${n} of 9 · ${when(L.time)}`:'not calibrated')}${item(ng>1,'Gains matched',ng>1?`${ng} mics · ${when(g.time)}`:'not matched')}${item(base,'Background removed',base?'baseline set':'none')}</ul>
+  ${C&&(C.phase==='done'||C.phase==='idle')&&C.msg?`<p style="color:var(--fg)">${esc(C.msg)}</p>`:''}${CAL&&CAL.gain.msg?`<p style="color:var(--fg)">${esc(CAL.gain.msg)}</p>`:''}
+  <div class="row"><button class="gear" id="g-set" aria-haspopup="dialog">${GEAR}Settings &amp; data</button></div>
+  <p id="g-stats" style="font-size:12px;color:var(--mute)">${stats()}</p>`;
   $('g-con').onclick=()=>live?SER.disconnect():SER.connect();
   if($('g-add'))$('g-add').onclick=()=>SER.connect();
   $('g-sim').onclick=()=>sim?SER.disconnect():SER.startSim();
-  bindCal();bindGain();if(busy())return;
-  $('g-smooth').oninput=e=>{DATA.setSmoothing(e.target.value);$('g-smooth-o').textContent=(+e.target.value).toFixed(2)};
-  $('g-cal').onclick=()=>DATA.calibrate(3);$('g-calx').onclick=()=>DATA.clearBaseline();
-  panel.querySelectorAll('[data-scale]').forEach(b=>b.onclick=()=>{const v=b.dataset.scale;if(v==='auto')scaleMode='auto';else{scaleMode='fixed';fixedScale=+v}text();drawCells()});
-  $('g-csv').onclick=()=>DATA.exportCsv();$('g-clr').onclick=()=>DATA.clearHistory()}
+  $('g-set').onclick=openSettings}
+
+/* ---------------------------------------------------------------- settings window: calibration, gains, processing, readings, history */
+const box=document.createElement('div');box.id='gset';box.hidden=true;
+box.innerHTML='<div class="gm-back"></div><div class="gm-box" role="dialog" aria-modal="true" aria-labelledby="gm-title"><div class="gm-head"><h2 id="gm-title">Live grid · settings &amp; data</h2><button class="gm-x" aria-label="Close settings">Close ✕</button></div><div id="gm-body"></div></div>';
+document.body.appendChild(box);
+const gmBody=box.querySelector('#gm-body');let opener=null;
+function openSettings(){opener=document.activeElement;box.hidden=false;renderSettings();box.querySelector('.gm-x').focus()}
+function closeSettings(){if(box.hidden)return;box.hidden=true;if(opener&&opener.isConnected)opener.focus();else{const b=$('g-set');if(b)b.focus()}}
+box.querySelector('.gm-back').onclick=closeSettings;box.querySelector('.gm-x').onclick=closeSettings;
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!box.hidden){e.stopPropagation();closeSettings()}},true);
+/* keep Tab inside the window while it is open */
+box.addEventListener('keydown',e=>{if(e.key!=='Tab')return;const f=[...box.querySelectorAll('button:not([disabled]),input,[tabindex="0"]')];if(!f.length)return;
+  const a=f[0],z=f[f.length-1];if(e.shiftKey&&document.activeElement===a){e.preventDefault();z.focus()}else if(!e.shiftKey&&document.activeElement===z){e.preventDefault();a.focus()}});
+
+/* a quick health check per mic, from what went wrong on the bench: stuck near 0 or 5 V means a wiring fault;
+   a recorded background far below the others' means a low gain screw (or a broken one). While a sound plays a far mic
+   is quieter anyway, so "weak" is only judged from the background. */
+function health(s,medBase){const r=s.raw;if(!s.connected||!r)return['—',''];
+  if(r.average<150||r.average>870)return['wiring?','h-bad'];
+  if(DATA.clipping(s))return['clipping','h-bad'];
+  if(medBase&&s.baseline&&s.baseline<medBase*.4)return['weak?','h-warn'];
+  return['ok','h-ok']}
+function medBase(){const v=D.sensors.filter(s=>s.connected&&s.baseline).map(s=>s.baseline).sort((a,b)=>a-b);return v.length>2?v[v.length>>1]:0}
+function wideRows(){const med=medBase(),g=D.gains&&D.gains.gain;
+  return D.sensors.map(s=>{const r=s.raw,on=s.connected&&r,[h,c]=health(s,med);
+  return`<tr style="${on?'':'color:var(--mute)'}"><td><i style="display:inline-block;width:8px;height:8px;background:${CH_COL[s.id]};margin-right:6px"></i>C${s.id}</td><td>${s.x==null?'—':(s.x+1)+','+(s.y+1)}</td><td>${on?r.average.toFixed(0):'—'}</td><td>${on?r.rms.toFixed(1):'—'}</td><td>${on?s.smooth.toFixed(1):'—'}</td><td>${s.baseline?s.baseline.toFixed(1):'—'}</td><td>${g?'×'+(g[s.id]||1).toFixed(2):'—'}</td><td class="lv">${on?s.level.toFixed(1):'—'}</td><td>${on?r.amplitude:'—'}</td><td><span class="hl ${c}">${h}</span></td></tr>`}).join('')}
+function renderSettings(){
+  if(box.hidden)return;
+  const live=S.source==='live',L=D.layout,g=D.gains,C=CAL&&CAL.state,cal=D.calib,n=L?L.place.filter(Boolean).length:0;
+  gmBody.innerHTML=`<div class="gm-grid"><div class="gm-col">
+  <h3>Mic positions</h3>
+  <p>${L?`Calibrated ${when(L.time)} · ${n} of 9 cubes have a mic.`:'Not calibrated: the grid uses the wiring order, which may not match the cubes.'} Tap each cube in turn so the page learns which mic sits where.</p>
+  <div class="row"><button id="gm-cal" ${live&&CAL?'':'disabled'}>${L?'Calibrate again':'Calibrate'}</button>${L?'<button id="gm-cal-clr">Forget positions</button>':''}</div>
+  ${live?'':'<p style="font-size:12px">Connect the Arduino to calibrate or match gains.</p>'}
+  <h3>Match mic gains</h3>
+  <p>${g?`Matched ${when(g.time)}. The multipliers are in the table.`:'Not matched: each mic\'s screw sets its own gain, so the same sound reads differently.'} One mic at a time, with the same phone tone at the same distance.</p>
+  <div class="row"><button id="gm-gain" ${live&&CAL?'':'disabled'}>Check mics one by one</button>${g?'<button id="gm-gain-clr">Forget gains</button>':''}</div>
+  <h3>Processing</h3>
+  <div class="ctl"><label for="gm-smooth">Smoothing</label><output id="gm-smooth-o">${D.smoothing.toFixed(2)}</output><input id="gm-smooth" type="range" min="0" max="0.95" step="0.05" value="${D.smoothing}"></div>
+  <p>Background: record 3 s of quiet, then each mic's background level is taken away from its readings.</p>
+  <div class="row"><button id="gm-base" ${D.source&&!cal?'':'disabled'}>${cal?'Recording quiet…':'Record background'}</button><button id="gm-base-x" ${D.sensors.some(s=>s.baseline)?'':'disabled'}>Clear background</button></div>
+  <h3>Colour scale</h3>
+  <p>The level that shows as the hottest colour on the grid and the top of the graph.</p>
+  <div class="row"><button data-scale="auto" aria-pressed="${scaleMode==='auto'}">Auto</button>${[30,60,120,250].map(v=>`<button data-scale="${v}" aria-pressed="${scaleMode==='fixed'&&fixedScale===v}">${v}</button>`).join('')}</div>
+  </div><div class="gm-col">
+  <h3>Readings</h3>
+  <div class="gm-wide"><table><thead><tr><th>Mic</th><th>Cube</th><th title="Resting value: about 512 when the mic is wired right">Centre</th><th>RMS</th><th>Smooth</th><th title="Background taken away">Bkgd</th><th>Gain</th><th>Level</th><th title="Peak to peak swing">p-p</th><th>Health</th></tr></thead><tbody id="gm-rows">${wideRows()}</tbody></table></div>
+  <p style="font-size:12px;margin-top:10px">Level = (smoothed RMS − background) × gain, in ADC counts, not dB. Health: <span class="hl h-ok">ok</span> · <span class="hl h-warn">weak?</span> its background hiss is far below the others (after Record background), so check its screw · <span class="hl h-bad">wiring?</span> stuck near 0 or 5 V · <span class="hl h-bad">clipping</span> too loud, turn its screw right.</p>
+  <h3>History</h3>
+  <p id="gm-stats">${stats()}</p>
+  <p>Every frame is kept in this tab (last 6000) for the graph and the CSV. Switching between live and simulation clears it.</p>
+  <div class="row"><button id="gm-csv" ${D.history.length?'':'disabled'}>Export CSV</button><button id="gm-clr" ${D.history.length?'':'disabled'}>Clear history</button></div>
+  <p style="font-size:12px;margin-top:14px">Firmware: Acoustic_Tests/grid_direct/grid_direct.ino on two Arduino Unos (or grid_monitor.ino with the multiplexer), GY-MAX4466 mics, 115200 baud. Chrome or Edge only; close the Arduino IDE Serial Monitor first. Simulated data is drawn with dashed lines and an orange badge.</p>
+  </div></div>`;
+  const b=id=>$(id);
+  if(b('gm-cal'))b('gm-cal').onclick=()=>{closeSettings();CAL.start()};
+  if(b('gm-cal-clr'))b('gm-cal-clr').onclick=()=>DATA.clearLayout();
+  if(b('gm-gain'))b('gm-gain').onclick=()=>{closeSettings();CAL.gainStart()};
+  if(b('gm-gain-clr'))b('gm-gain-clr').onclick=()=>DATA.clearGains();
+  b('gm-smooth').oninput=e=>{DATA.setSmoothing(e.target.value);b('gm-smooth-o').textContent=(+e.target.value).toFixed(2)};
+  b('gm-base').onclick=()=>DATA.calibrate(3);b('gm-base-x').onclick=()=>DATA.clearBaseline();
+  gmBody.querySelectorAll('[data-scale]').forEach(x=>x.onclick=()=>{const v=x.dataset.scale;if(v==='auto')scaleMode='auto';else{scaleMode='fixed';fixedScale=+v}renderSettings();drawCells();drawChart()});
+  b('gm-csv').onclick=()=>DATA.exportCsv();b('gm-clr').onclick=()=>DATA.clearHistory()}
 
 /* rebuild the panel only when its buttons change; numbers are updated in place */
 let key='';
 const panelKey=()=>[CAL?[CAL.state.phase,CAL.state.pos,CAL.state.msg,Math.round(CAL.state.progress*20),CAL.gain.phase,CAL.gain.ch,CAL.gain.refs.join('/'),CAL.gain.measuring,CAL.gain.msg,Math.round(CAL.gain.progress*20)].join():'',D.gains&&D.gains.time,D.layout&&D.layout.time,S.source,S.status,S.boards,!!D.calib,D.sensors.some(s=>s.baseline),D.history.length>0,D.source].join('|');
 function refresh(){if(host.hidden)return;
-  const k=panelKey();if(k!==key){key=k;text()}
-  else{const r=$('g-rows');if(r)r.innerHTML=readRows();const st=$('g-stats');if(st)st.textContent=stats()}
+  const k=panelKey();if(k!==key){key=k;text();renderSettings()}
+  else{const st=$('g-stats');if(st)st.textContent=stats();const r=$('gm-rows');if(r)r.innerHTML=wideRows();const gs=$('gm-stats');if(gs)gs.textContent=stats()}
   drawCells();const t=performance.now();if(t-lastChart>200){lastChart=t;drawChart()}}
 SER.on(type=>{if(type==='status')refresh()});
 DATA.on(refresh);
@@ -214,7 +290,7 @@ if(CAL)CAL.on(()=>{refresh();const h=$('g-heard');if(h)h.innerHTML=heardBars();c
 
 PAGES.live={view,drag:null,
   show(){host.hidden=false;document.body.classList.add('pg-live');key='';refresh();drawChart()},
-  hide(){host.hidden=true;document.body.classList.remove('pg-live')},
+  hide(){host.hidden=true;document.body.classList.remove('pg-live');closeSettings()},
   trackers(){return[]},
   tick(t){if(t-lastChart>200){lastChart=t;drawChart()}}};
 resize();
