@@ -500,6 +500,8 @@ let sndCal=false,sndCalNow='';
 async function calibrateSounds(){if(!CS||sndCal||volCal||sndTest||S.running||!liveNow())return;sndCal=true;const was=spkOn;spkOn=false;applyBoard();CS.stop();
   const wait=ms=>new Promise(r=>setTimeout(r,ms)),since=t0=>S.stream.filter(p=>p.t>t0&&p.midRms!=null);
   const level=(ps,m)=>powDb(ps.map(p=>allDb(p,m)).filter(x=>x!=null)),peak=ps=>Math.max(-99,...ps.flatMap(p=>[allDb(p,'mid'),allDb(p,'far')]));
+  /* share of readings at the ceiling: a passing car's peak touching it briefly is fine, sitting there is not */
+  const clipped=ps=>ps.length?ps.filter(p=>Math.max(allDb(p,'mid'),allDb(p,'far'))>=50).length/ps.length:0;
   const bgNow=async()=>{sndCalNow='background';text();const t0=performance.now()+300;await wait(3000);const ps=since(t0);return{mid:level(ps,'mid'),far:level(ps,'far')}};
   const ids=CS.list().filter(x=>x.real!=null).map(x=>x.id).sort((a,b)=>(a==='train'?-1:0)-(b==='train'?-1:0));
   const out={};let ok=true,B=null;
@@ -507,15 +509,16 @@ async function calibrateSounds(){if(!CS||sndCal||volCal||sndTest||S.running||!li
     for(const id of ids){if(!S.connected){ok=false;break}let boost=0,res=null;const tried=new Set();
       for(let k=0;k<5;k++){tried.add(boost);const g=CS.baseGain(id)+boost;sndCalNow=sndName(id)+(boost?` (${boost>0?'+':''}${boost} dB)`:'');text();
         await CS.play(id,{loop:true,gain:g});await wait(600);const t0=performance.now();await wait(4000);CS.stop(id);const ps=since(t0);
-        const L={mid:level(ps,'mid'),far:level(ps,'far')},ex=Math.min(L.mid-B.mid,L.far-B.far),pk=peak(ps);
-        res={g,L,ex,pk};
-        if(pk>=50&&boost>-18&&!tried.has(boost-6)){boost-=6;await wait(400);continue}   /* at the ceiling: quieter */
-        if(ex<8&&boost<12&&!tried.has(boost+6)){boost+=6;await wait(400);continue}      /* too close to the background: louder */
+        const L={mid:level(ps,'mid'),far:level(ps,'far')},ex=Math.min(L.mid-B.mid,L.far-B.far),pk=peak(ps),cf=clipped(ps);
+        res={g,L,ex,pk,cf};
+        const step=d=>[d,d/2].map(x=>boost+x).find(b=>b>=-18&&b<=12&&!tried.has(b));
+        if(cf>.05&&step(-6)!=null){boost=step(-6);await wait(400);continue}   /* sitting at the ceiling: quieter (or half a step) */
+        if(ex<8&&cf<=.05&&step(6)!=null){boost=step(6);await wait(400);continue}   /* too close to the background: louder (or half a step) */
         break}
       /* the sound's own part of the level (background taken away, as power), averaged over both receivers, per dB of gain */
       const sig=m=>10*Math.log10(Math.max(1e-9,Math.pow(10,res.L[m]/10)-Math.pow(10,B[m]/10)));
-      const meas=res.ex>=6&&res.pk<50;
-      out[id]={measured:meas,through:meas?+((sig('mid')+sig('far'))/2-res.g).toFixed(2):null,tested_gain:+res.g.toFixed(1),above_bg:+res.ex.toFixed(1),peak:+res.pk.toFixed(1)};
+      const meas=res.ex>=6&&res.cf<=.05;
+      out[id]={measured:meas,through:meas?+((sig('mid')+sig('far'))/2-res.g).toFixed(2):null,tested_gain:+res.g.toFixed(1),above_bg:+res.ex.toFixed(1),peak:+res.pk.toFixed(1),at_ceiling:+res.cf.toFixed(3)};
       await wait(500)}
     const B2=await bgNow();B={mid:(B.mid+B2.mid)/2,far:(B.far+B2.far)/2}}
   catch(e){console.error(e);ok=false}
