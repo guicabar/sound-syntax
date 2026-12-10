@@ -13,7 +13,7 @@ const BUILTIN=[
   {id:'machinery',name:'Industrial machinery',kind:'generated'},
   {id:'datacenter',name:'Data center',kind:'generated'},
   {id:'leaves',name:'Leaves rustling',kind:'generated'},
-  {id:'water',name:'Water flowing',kind:'generated'}];
+  {id:'water',name:'Water · calm shore',kind:'generated'}];
 let custom=[];             /* {id, name, kind:'custom', blob} */
 const listeners=new Set();
 const emit=()=>listeners.forEach(f=>{try{f()}catch(e){console.error(e)}});
@@ -64,19 +64,23 @@ const GEN={
     t.push(setInterval(()=>{if(Math.random()<.5)return;const now=ctx.currentTime,c=gain(0);chain(noiseSrc(),filt('bandpass',rand(3000,6000),3),c,out);
       c.gain.setValueAtTime(rand(.2,.6),now);c.gain.exponentialRampToValueAtTime(.001,now+.04);setTimeout(()=>c.disconnect(),150)},60));
     return t},
-  water(out){const t=[];   /* a broad rush and many small bubbles */
-    const g=gain(.3);chain(noiseSrc(),filt('bandpass',750,.7),g,out);
-    t.push(setInterval(()=>g.gain.setTargetAtTime(rand(.2,.4),ctx.currentTime,.08),120));
-    t.push(setInterval(()=>{const now=ctx.currentTime,o=ctx.createOscillator(),b=gain(0),f=rand(400,1300);o.type='sine';
-      o.frequency.setValueAtTime(f,now);o.frequency.exponentialRampToValueAtTime(f*rand(1.4,2.2),now+.06);chain(o,b,out);
-      b.gain.setValueAtTime(rand(.03,.1),now);b.gain.exponentialRampToValueAtTime(.001,now+.07);o.start(now);o.stop(now+.08)},45));
+  water(out){const t=[];   /* a calm lake or sea shore: slow swells that wash up with a soft hiss, and quiet lapping between them */
+    const swell=gain(.06),wash=gain(0);
+    chain(noiseSrc(),filt('lowpass',420),swell,out);chain(noiseSrc(),filt('bandpass',1700,.6),wash,out);
+    const wave=()=>{const now=ctx.currentTime,up=rand(2.2,3.2),down=rand(3,4.5),peak=rand(.32,.5);
+      swell.gain.cancelScheduledValues(now);swell.gain.setValueAtTime(swell.gain.value,now);swell.gain.linearRampToValueAtTime(peak,now+up);swell.gain.linearRampToValueAtTime(.06,now+up+down);
+      wash.gain.cancelScheduledValues(now);wash.gain.setValueAtTime(0,now);wash.gain.setValueAtTime(0,now+up*.7);wash.gain.linearRampToValueAtTime(peak*.35,now+up+.4);wash.gain.linearRampToValueAtTime(0,now+up+down*.8);
+      t.push(setTimeout(wave,(up+down+rand(-.5,1.5))*1000))};
+    wave();
+    t.push(setInterval(()=>{if(Math.random()<.5)return;const now=ctx.currentTime,g=gain(0);chain(noiseSrc(),filt('lowpass',rand(500,900)),g,out);
+      g.gain.setValueAtTime(0,now);g.gain.linearRampToValueAtTime(rand(.05,.12),now+.05);g.gain.exponentialRampToValueAtTime(.001,now+rand(.25,.45));setTimeout(()=>g.disconnect(),700)},900));
     return t}};
 
 function list(){return[...BUILTIN,...custom].map(({id,name,kind})=>({id,name,kind}))}
 const find=id=>BUILTIN.find(s=>s.id===id)||custom.find(s=>s.id===id);
 
 function stop(){if(!cur)return;const c=cur;cur=null;
-  c.timers.forEach(clearInterval);
+  c.timers.forEach(x=>{clearInterval(x);clearTimeout(x)});
   if(c.el){c.el.pause();c.el.src=''}
   const g=c.out;try{g.gain.setTargetAtTime(0,ctx.currentTime,.05)}catch(e){}setTimeout(()=>{try{g.disconnect()}catch(e){}},400);
   API.playing=null;emit()}
