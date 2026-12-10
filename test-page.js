@@ -299,9 +299,9 @@ function text(){
   ${step===5?runPanel():''}
   <div class="tnav"><button id="t-prev" ${step?'':'disabled'}>← Back</button>
   <div class="tdots">${STEPS.map((x,i)=>`<button data-step="${i}" aria-pressed="${i===step}" aria-label="Step ${i+1}: ${x.t}"><i></i></button>`).join('')}</div>
-  <button id="t-next" ${step<STEPS.length-1?'':'disabled'}>Next →</button></div>`;
+  <button id="t-next">${step<STEPS.length-1?'Next →':'Live grid →'}</button></div>`;
   cap.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>go(+b.dataset.step));
-  $('t-prev').onclick=()=>go(step-1);$('t-next').onclick=()=>go(step+1);
+  $('t-prev').onclick=()=>go(step-1);$('t-next').onclick=()=>step<STEPS.length-1?go(step+1):route('live');
   if(step===5){cap.querySelectorAll('[data-pod]').forEach(b=>b.onclick=()=>openInv(b.dataset.pod,b));$('t-live').onclick=()=>route('live')}}
 function go(i){const n=clamp(i,0,STEPS.length-1);const changed=n!==step;step=n;if(changed)retarget();closeInv();hideTip();applyVis();text()}
 
