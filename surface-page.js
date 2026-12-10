@@ -86,7 +86,7 @@ const shown=()=>selId==='sound'?(sndTest?{live:true,kind:'sound',setup:sndTest.s
 const kindOf=t=>t.kind||'tone';
 /* a speaker test is only compared with a bare one played the same way: same volume (and volume control) and same loudness balance */
 const playedAlike=(a,b)=>kindOf(a)!=='sound'||(Math.abs((a.volume??-1)-(b.volume??-1))<.005&&(a.volumeControl&&a.volumeControl.mode)===(b.volumeControl&&b.volumeControl.mode)
-  &&!!(a.levelled&&a.levelled.real_ref_dba)===!!(b.levelled&&b.levelled.real_ref_dba));
+  &&!!(a.levelled&&a.levelled.real_ref_dba)===!!(b.levelled&&b.levelled.real_ref_dba)&&(a.soundCal&&a.soundCal.time)===(b.soundCal&&b.soundCal.time));
 const bareFor=t=>t&&t.setup.geometry!=='bare'?[...tests].reverse().find(b=>b.setup.geometry==='bare'&&(t.setup.spL!=null&&b.setup.spL!=null?b.setup.spL===t.setup.spL&&b.setup.spR===t.setup.spR:b.setup.gap===t.setup.gap)&&kindOf(b)===kindOf(t)&&playedAlike(t,b))||null:null;
 /* a test's bars: its tones, or the sounds it played */
 const keysOf=T=>T&&T.kind==='sound'?T.sounds:FREQS;
@@ -437,7 +437,7 @@ function text(){if(cap.hidden)return;
   if($('sp-play'))$('sp-play').onclick=()=>{spkOn=!spkOn;applyBoard();text()};
   if($('sp-vol'))$('sp-vol').oninput=e=>{CS.setVolume(+e.target.value);$('sp-vo').textContent=Math.round(CS.volume*100)+'%';$('sp-scale').setAttribute('aria-pressed',atScale())};
   if($('sp-scale'))$('sp-scale').onclick=()=>{CS.setVolume(scaleVol.v);text()};
-  if($('sp-cal'))$('sp-cal').onclick=calibrateVolume;
+  if($('sp-cal'))$('sp-cal').onclick=calibrateVolume;if($('sp-scal'))$('sp-scal').onclick=calibrateSounds;
   if($('sp-add')){const f=$('sp-file');$('sp-add').onclick=()=>f.click();f.onchange=async()=>{for(const file of f.files)await CS.add(file);saveSpk();f.value='';text()}}
   if($('sl-srun'))$('sl-srun').onclick=sndRun;if($('sl-sstop'))$('sl-sstop').onclick=()=>sndStop('Sound test stopped; nothing was saved.');
   $('sl-con').onclick=()=>live?AR.disconnect():AR.connect();
@@ -462,11 +462,12 @@ const sicon=id=>`<svg viewBox="0 0 24 24" width="20" height="20" fill="none" str
 function speakerRows(){if(!CS)return'';const all=CS.list();
   const on=id=>board.includes(id);
   const kindTxt=s=>s.kind==='recorded'?'recorded on site':s.kind==='online'?'recording':s.kind==='generated'?'generated':'your file';
-  return`<span>Sounds</span><div class="chips sboard">${all.map(s=>`<button class="sicon" data-snd="${s.id}" aria-pressed="${on(s.id)}" aria-label="${esc(s.name)}" data-name="${esc(s.name)} · ${kindTxt(s)}${s.real!=null?' · real ~'+s.real+' dBA'+(CS.REAL_REF-s.real?', '+(CS.REAL_REF-s.real)+' dB under the loudest':', the loudest'):' · no real level, levelled only'}${on(s.id)?(spkOn?' · playing':' · paused'):''}"${sndTest?' disabled':''}>${sicon(s.id)}${on(s.id)?`<i class="sdot ${spkOn?'on':'pz'}"></i>`:''}</button>`).join('')}</div>
+  return`<span>Sounds</span><div class="chips sboard">${all.map(s=>`<button class="sicon" data-snd="${s.id}" aria-pressed="${on(s.id)}" aria-label="${esc(s.name)}" data-name="${esc(s.name)} · ${kindTxt(s)}${s.real!=null?' · real ~'+s.real+' dBA'+(CS.REAL_REF-s.real?', '+(CS.REAL_REF-s.real)+' dB under the loudest':', the loudest')+(s.calibrated?' · calibrated at the receivers':CS.cal?' · not heard in calibration, file level':''):' · no real level, levelled only'}${on(s.id)?(spkOn?' · playing':' · paused'):''}"${sndTest?' disabled':''}>${sicon(s.id)}${on(s.id)?`<i class="sdot ${spkOn?'on':'pz'}"></i>`:''}</button>`).join('')}</div>
   <span>Speaker</span><div class="chips"><button id="sp-play" class="spk" ${sndTest||!board.length?'disabled':''}>${spkOn&&board.length?'■ Stop':'▶ Play'}${board.length?' · '+board.length+' sound'+(board.length>1?'s':''):''}</button>
   <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;letter-spacing:.1em;color:#8d8c92;padding:0 6px" title="${CS.system?'Sets the computer\'s output volume'+(CS.system.device?' ('+esc(CS.system.device)+')':'')+', which a Bluetooth speaker follows. The speaker\'s own buttons move this bar too.':'Sets this page\'s volume only. Run python3 serve.py (instead of python -m http.server) to control the computer\'s and the speaker\'s volume.'}">${CS.system?'SYSTEM VOL':'VOL'} <span class="vwrap"><input id="sp-vol" type="range" min="0" max="1" step="0.01" value="${CS.volume}" style="width:96px" ${sndTest||volCal?'disabled':''}><i class="vmark" style="left:calc(${scaleVol.v*100}% + ${(0.5-scaleVol.v)*14}px)" title="Scale level ${Math.round(scaleVol.v*100)}%"></i></span><output id="sp-vo">${Math.round(CS.volume*100)}%${CS.system&&CS.system.muted?' · muted':''}</output>${CS.system&&CS.system.device?`<span style="color:#77767A;letter-spacing:.04em">${esc(CS.system.device)}</span>`:''}</label>
   <button id="sp-scale" aria-pressed="${atScale()}" ${sndTest||volCal?'disabled':''} title="Set the volume to the scale level (${Math.round(scaleVol.v*100)}%, ${scaleVol.time?'calibrated '+new Date(scaleVol.time).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}):'estimated: press Calibrate with the board connected'}): the loudest real sound (85 dBA) sits just under the top of what the receivers can measure">◎ Scale</button>
-  <button id="sp-cal" ${sndTest||volCal||S.running||!liveNow()?'disabled':''} title="${liveNow()?'Plays the first 10 s of the train (the loudest sound) at different volumes and keeps the highest one that stays under the receivers\' ceiling (about 1–1.5 min). Sets the scale mark.':'Connect Arduino 2 to calibrate'}">${volCal?'Calibrating… '+Math.round(CS.volume*100)+'%':'Calibrate'}</button>
+  <button id="sp-cal" ${sndTest||volCal||sndCal||S.running||!liveNow()?'disabled':''} title="${liveNow()?'Plays the first 10 s of the train (the loudest sound) at different volumes and keeps the highest one that stays under the receivers\' ceiling (about 1–1.5 min). Sets the scale mark.':'Connect Arduino 2 to calibrate'}">${volCal?'Calibrating… '+Math.round(CS.volume*100)+'%':'1 · Calibrate volume'}</button>
+  <button id="sp-scal" ${sndTest||volCal||sndCal||S.running||!liveNow()?'disabled':''} title="${liveNow()?'Plays each sound, measures what the receivers hear, and sets each sound\'s gain so that, as heard, it keeps its real-world difference from the train (about 2 min). Do it after the volume, at the scale level.'+(CS.cal?' Last calibrated '+new Date(CS.cal.time).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})+' at '+Math.round(CS.cal.volume*100)+'% volume.':' Not calibrated yet: sounds use their file-based levels.'):'Connect Arduino 2 to calibrate'}">${sndCal?'Calibrating… '+esc(sndCalNow):'2 · Calibrate sounds'+(CS.cal?' ✓':'')}</button>
   <button id="sp-add" ${sndTest?'disabled':''}>+ Add sound</button><input id="sp-file" type="file" accept="audio/*" multiple hidden></div>`}
 
 /* calibrate: find the highest volume at which the train (the loudest sound, with the biggest peaks) stays under the
@@ -488,11 +489,56 @@ async function calibrateVolume(){if(!CS||volCal||sndTest||S.running||!liveNow())
   else{CS.setVolume(scaleVol.v);msg=S.connected?'Calibration did not find a level under the ceiling; the scale mark is unchanged. Check the speaker is on and pointing into the box.':'The board disconnected; calibration stopped.'}
   spkOn=was;applyBoard();text()}
 
+/* calibrate sounds: what the receivers hear of each sound, not just how loud its file is. The JBL and the mics favour
+   some pitches (a low hum gets through better than a high chirp), so for each sound with a real level: play it (boosted
+   until it is clearly above the background), measure the receivers, and work out how much of it gets through
+   (dB at the receivers per dB of gain). Then set its gain so that at the receivers it sits exactly its real-world
+   difference below the train: train ~85 dBA, leaves ~35 dBA = 50 dB under it, as heard. Digital gain is exact, so a
+   level below the background is still set right, even if a test cannot measure it. About 1.5–2 min. */
+const powDb=v=>10*Math.log10(v.reduce((a,x)=>a+Math.pow(10,x/10),0)/v.length);
+let sndCal=false,sndCalNow='';
+async function calibrateSounds(){if(!CS||sndCal||volCal||sndTest||S.running||!liveNow())return;sndCal=true;const was=spkOn;spkOn=false;applyBoard();CS.stop();
+  const wait=ms=>new Promise(r=>setTimeout(r,ms)),since=t0=>S.stream.filter(p=>p.t>t0&&p.midRms!=null);
+  const level=(ps,m)=>powDb(ps.map(p=>allDb(p,m)).filter(x=>x!=null)),peak=ps=>Math.max(-99,...ps.flatMap(p=>[allDb(p,'mid'),allDb(p,'far')]));
+  const bgNow=async()=>{sndCalNow='background';text();const t0=performance.now()+300;await wait(3000);const ps=since(t0);return{mid:level(ps,'mid'),far:level(ps,'far')}};
+  const ids=CS.list().filter(x=>x.real!=null).map(x=>x.id).sort((a,b)=>(a==='train'?-1:0)-(b==='train'?-1:0));
+  const out={};let ok=true;
+  try{let B=await bgNow();
+    for(const id of ids){if(!S.connected){ok=false;break}let boost=0,res=null;const tried=new Set();
+      for(let k=0;k<5;k++){tried.add(boost);const g=CS.baseGain(id)+boost;sndCalNow=sndName(id)+(boost?` (${boost>0?'+':''}${boost} dB)`:'');text();
+        await CS.play(id,{loop:true,gain:g});await wait(600);const t0=performance.now();await wait(4000);CS.stop(id);const ps=since(t0);
+        const L={mid:level(ps,'mid'),far:level(ps,'far')},ex=Math.min(L.mid-B.mid,L.far-B.far),pk=peak(ps);
+        res={g,L,ex,pk};
+        if(pk>=50&&boost>-18&&!tried.has(boost-6)){boost-=6;await wait(400);continue}   /* at the ceiling: quieter */
+        if(ex<8&&boost<12&&!tried.has(boost+6)){boost+=6;await wait(400);continue}      /* too close to the background: louder */
+        break}
+      /* the sound's own part of the level (background taken away, as power), averaged over both receivers, per dB of gain */
+      const sig=m=>10*Math.log10(Math.max(1e-9,Math.pow(10,res.L[m]/10)-Math.pow(10,B[m]/10)));
+      const meas=res.ex>=6&&res.pk<50;
+      out[id]={measured:meas,through:meas?+((sig('mid')+sig('far'))/2-res.g).toFixed(2):null,tested_gain:+res.g.toFixed(1),above_bg:+res.ex.toFixed(1),peak:+res.pk.toFixed(1)};
+      await wait(500)}
+    const B2=await bgNow();B={mid:(B.mid+B2.mid)/2,far:(B.far+B2.far)/2}}
+  finally{CS.stop();sndCal=false;sndCalNow=''}
+  const ref=out.train;
+  if(ok&&ref&&ref.measured){
+    /* the train plays at its file-based gain; everything else is set relative to it, as heard */
+    const A=ref.through+CS.fileGain('train');
+    for(const id of ids){const o=out[id],r=CS.list().find(x=>x.id===id).real;o.real_dba=r;
+      if(o.measured){o.gainDb=+(A-(CS.REAL_REF-r)-o.through).toFixed(1);o.predicted_above_bg=+(A-(CS.REAL_REF-r)-(B.mid+B.far)/2).toFixed(1)}}
+    CS.setCal({time:new Date().toISOString(),volume:CS.volume,background:{mid:+B.mid.toFixed(1),far:+B.far.toFixed(1)},sounds:out});
+    const n=ids.filter(id=>out[id].measured).length,miss=ids.filter(id=>!out[id].measured).map(id=>sndName(id)),
+      under=ids.filter(id=>out[id].measured&&out[id].predicted_above_bg<6).map(id=>sndName(id));
+    msg=`Sounds calibrated at the receivers: ${n} of ${ids.length}.`+(miss.length?` Could not hear ${miss.join(', ')} even boosted, so ${miss.length>1?'they keep':'it keeps'} the file-based level.`:'')
+      +(under.length?` At this volume ${under.join(', ')} will sit under the background in tests (set right, just too quiet to measure).`:'')}
+  else msg=S.connected?'Sound calibration needs the train to be heard clearly; nothing was changed. Calibrate the volume first.':'The board disconnected; sound calibration stopped, nothing was changed.';
+  spkOn=was;applyBoard();text()}
+function soundCalInfo(){const c=CS&&CS.cal;return c?{time:c.time,volume:c.volume}:null}
+
 /* ---------------------------------------------------------------- sound test: for each chosen sound, 2 s of silence (background)
    then 10 s of the sound through the speaker; both receivers' live readings are averaged (all sound, dB) */
 const avgBuf=b=>{const o={};for(const m of['mid','far']){const v=b.map(p=>allDb(p,m)).filter(x=>x!=null);o[m]=v.length?v.reduce((a,c)=>a+c,0)/v.length:null}return o};
 /* with sounds switched on: one test of that mix; with none: every sound in turn, each on its own (silence, then 10 s) */
-function sndRun(){if(!CS||sndTest||S.running||!liveNow())return;const all=CS.list().map(s=>s.id),on=all.filter(id=>board.includes(id));
+function sndRun(){if(!CS||sndTest||sndCal||volCal||S.running||!liveNow())return;const all=CS.list().map(s=>s.id),on=all.filter(id=>board.includes(id));
   const keys=on.length?[mixKey(on)]:all,mix=on.length?on:all;if(!keys.length)return;
   const names=Object.fromEntries(keys.map(k=>[k,sndName(k)]));
   sndTest={sounds:keys,mix,oneByOne:!on.length,names,setup:{...setup},display:displayInfo(),volume:CS.volume,rows:[],i:0,phase:null,t0:0,buf:[],noise:null,timer:0,
@@ -509,7 +555,7 @@ function sndCollect(p){const T=sndTest;if(!T||!T.phase)return;const settle=perfo
 async function sndDone(){const T=sndTest;sndTest=null;applyBoard();
   const sounds=T.mix.map(id=>CS.list().find(s=>s.id===id)||{id,name:id,kind:''});
   try{const id=await dbAdd({time:new Date().toISOString(),started:wallTime(T.start),kind:'sound',board:'Arduino 2 · surface_test.ino + speaker',setup:T.setup,volume:T.volume,
-    sounds:T.sounds,names:T.names,oneByOne:T.oneByOne,levelled:{target_db:CS.TARGET,real_ref_dba:CS.REAL_REF},scaleVolume:{level:scaleVol.v,calibrated:scaleVol.time,at_scale:Math.abs(T.volume-scaleVol.v)<.005},volumeControl:CS.system?{mode:'system',device:CS.system.device,muted:CS.system.muted}:{mode:'page'},scale:SCALE,mix:sounds.map(s=>({id:s.id,name:s.name,kind:s.kind,credit:s.credit||'',level_db:s.db??null,real_dba:s.real??null,gain_db:s.gainDb??0})),display:T.display,rig:rigInfo('sound'),health:T.health,readings:T.readings,rows:T.rows});selId=id;msg='Saved as sound test #'+id+'.'}
+    sounds:T.sounds,names:T.names,oneByOne:T.oneByOne,levelled:{target_db:CS.TARGET,real_ref_dba:CS.REAL_REF},scaleVolume:{level:scaleVol.v,calibrated:scaleVol.time,at_scale:Math.abs(T.volume-scaleVol.v)<.005},volumeControl:CS.system?{mode:'system',device:CS.system.device,muted:CS.system.muted}:{mode:'page'},scale:SCALE,soundCal:soundCalInfo(),mix:sounds.map(s=>({id:s.id,name:s.name,kind:s.kind,credit:s.credit||'',level_db:s.db??null,real_dba:s.real??null,gain_db:s.gainDb??0,calibrated:!!s.calibrated})),display:T.display,rig:rigInfo('sound'),health:T.health,readings:T.readings,rows:T.rows});selId=id;msg='Saved as sound test #'+id+'.'}
   catch(e){msg='Could not save the sound test in this browser.';console.error(e)}
   await load()}
 function sndStop(why){if(!sndTest)return;clearTimeout(sndTest.timer);CS.stop();sndTest=null;applyBoard();selId='next';msg=why;refreshUi()}
@@ -648,11 +694,11 @@ const stats=v=>{if(!v.length)return{};const n=v.length,m=v.reduce((a,c)=>a+c,0)/
   return{n,mean:m,sd:n>1?Math.sqrt(v.reduce((a,c)=>a+(c-m)**2,0)/(n-1)):0,min:s[0],max:s[n-1],median:n%2?s[(n-1)/2]:(s[n/2-1]+s[n/2])/2}};
 /* the setup and test columns shared by both files */
 const TEST_COLS=['test_id','source','started_utc','saved_utc','saved_local','timezone','board','board_test_no','firmware','speaker','geometry','material',
-  'model_scale','spacers_left','spacers_right','gap_mm','gap_cm','real_gap_m','orientation_deg','setup','volume_control','output_device','speaker_volume','scale_volume','at_scale_volume','scale_volume_calibrated','sounds_in_mix','sound_types','sound_levels_db','sound_real_dba','sound_gains_db','levelled_to_db','loudest_real_dba','sound_credits',
+  'model_scale','spacers_left','spacers_right','gap_mm','gap_cm','real_gap_m','orientation_deg','setup','volume_control','output_device','speaker_volume','scale_volume','at_scale_volume','scale_volume_calibrated','sounds_calibrated_at_receivers','sounds_in_mix','sound_types','sound_levels_db','sound_real_dba','sound_gains_db','levelled_to_db','loudest_real_dba','sound_credits',
   'mid_resting_at_start','mid_resting_state','far_resting_at_start','far_resting_state','live_smoothing','live_background_mid_db','live_background_far_db','live_background_recorded_at'];
 function testCells(t){const s=t.setup,bare=s.geometry==='bare',rig=t.rig||{},h=t.health||{},d=t.display||{},b=d.background,mix=t.mix||[];
   return[t.id,kindOf(t)==='sound'?'speaker':'buzzer',t.started,t.time,t.time?new Date(t.time).toLocaleString():'',rig.timezone,t.board,t.boardTest,rig.firmware,rig.speaker,
-    s.geometry,bare?'':name(MATS,s.material),t.scale?'1:'+t.scale.toFixed(1):'',s.spL,s.spR,s.gap,s.gap/10,t.scale?+(s.gap*t.scale/1000).toFixed(2):'',bare?'':s.orientation,setupTxt(s),t.volumeControl?t.volumeControl.mode:'',t.volumeControl&&t.volumeControl.device,t.volume,t.scaleVolume&&t.scaleVolume.level,t.scaleVolume&&t.scaleVolume.at_scale,t.scaleVolume?(t.scaleVolume.calibrated||'estimated'):'',
+    s.geometry,bare?'':name(MATS,s.material),t.scale?'1:'+t.scale.toFixed(1):'',s.spL,s.spR,s.gap,s.gap/10,t.scale?+(s.gap*t.scale/1000).toFixed(2):'',bare?'':s.orientation,setupTxt(s),t.volumeControl?t.volumeControl.mode:'',t.volumeControl&&t.volumeControl.device,t.volume,t.scaleVolume&&t.scaleVolume.level,t.scaleVolume&&t.scaleVolume.at_scale,t.scaleVolume?(t.scaleVolume.calibrated||'estimated'):'',t.soundCal?t.soundCal.time:(kindOf(t)==='sound'?'no (file-based levels)':''),
     (t.oneByOne?'each on its own: '+mix.map(m=>m.name).join(', '):mix.map(m=>m.name).join(' + '))||(t.sounds?t.sounds.map(k=>sndName(k,t)).join(' + '):''),mix.map(m=>m.kind).join(t.oneByOne?', ':' + '),mix.map(m=>m.level_db??'').join(t.oneByOne?', ':' + '),mix.map(m=>m.real_dba??'').join(t.oneByOne?', ':' + '),mix.map(m=>m.gain_db==null?'':(+m.gain_db).toFixed(1)).join(t.oneByOne?', ':' + '),t.levelled&&t.levelled.target_db,t.levelled&&t.levelled.real_ref_dba,mix.map(m=>m.credit).filter(Boolean).join(' | '),
     h.mid&&h.mid.resting,h.mid&&h.mid.state,h.far&&h.far.resting,h.far&&h.far.state,d.smoothing,b&&b.mid,b&&b.far,b&&b.time]}
 /* per tone (or sound) and receiver: the saved averages, plus spread and checks worked out from the readings (used by the CSV and the report) */
@@ -695,7 +741,7 @@ async function exportReport(){const chosen=pick.size?tests.filter(t=>pick.has(t.
       return{id:t.id,source:kindOf(t)==='sound'?'speaker':'buzzer',started:t.started,time:t.time,setup:setupTxt(s),geometry:s.geometry,geometryName:name(GEOMS,s.geometry),
         material:bare?'':name(MATS,s.material),spL:s.spL,spR:s.spR,gapCm:s.gap/10,angle:bare?null:s.orientation,board:t.board,boardTest:t.boardTest,volume:t.volume,
         sounds:mix.length?(t.oneByOne?'each on its own: ':'')+mix.map(m=>m.name).join(t.oneByOne?', ':' + '):(t.sounds||[]).map(k=>sndName(k,t)).join(', '),
-        credits:mix.map(m=>m.credit).filter(Boolean),levelled:t.levelled?(t.levelled.real_ref_dba?`real-world loudness kept (loudest = ${t.levelled.real_ref_dba} dBA): `+mix.map(m=>m.name+(m.real_dba!=null?' ~'+m.real_dba+' dBA':'')+', gain '+(m.gain_db>0?'+':'')+(+m.gain_db).toFixed(1)+' dB').join('; '):`each sound levelled to ${t.levelled.target_db} dB (gains: ${mix.map(m=>m.name+' '+(m.gain_db>0?'+':'')+(+m.gain_db).toFixed(1)+' dB').join(', ')})`):'',scaled:t.scale||null,scaleVol:t.scaleVolume||null,volCtl:t.volumeControl||null,display:t.display||null,health:t.health||null,rig:t.rig||null,nReadings:(t.readings||[]).length,
+        credits:mix.map(m=>m.credit).filter(Boolean),levelled:t.levelled?(t.levelled.real_ref_dba?`real-world loudness kept (loudest = ${t.levelled.real_ref_dba} dBA${t.soundCal?', calibrated at the receivers '+new Date(t.soundCal.time).toLocaleString():', from the files only'}): `+mix.map(m=>m.name+(m.real_dba!=null?' ~'+m.real_dba+' dBA':'')+', gain '+(m.gain_db>0?'+':'')+(+m.gain_db).toFixed(1)+' dB').join('; '):`each sound levelled to ${t.levelled.target_db} dB (gains: ${mix.map(m=>m.name+' '+(m.gain_db>0?'+':'')+(+m.gain_db).toFixed(1)+' dB').join(', ')})`):'',scaled:t.scale||null,soundCal:t.soundCal||null,scaleVol:t.scaleVolume||null,volCtl:t.volumeControl||null,display:t.display||null,health:t.health||null,rig:t.rig||null,nReadings:(t.readings||[]).length,
         keys:keysOf(t).filter(k=>t.rows.some(r=>(r.sound??r.freq)===k)).map(k=>({k,label:keyName(t,k)})),
         rows:metrics(t).map(x=>({key:x.k,label:keyName(t,x.k),mic:x.m,level:x.r.level,bg:x.r.noise,above:x.r.level-x.r.noise,ok:x.r.level-x.r.noise>=MIN_SNR,
           n:x.L.n,sd:x.L.sd,min:x.L.min,median:x.L.median,max:x.L.max,bgSd:x.B.sd,rms:x.rms,bgRms:x.bgRms,rest:x.rest,restState:x.restState,
