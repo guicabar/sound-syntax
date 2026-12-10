@@ -57,7 +57,7 @@ function reduction(t,f,m){const b=bareFor(t);if(!b)return null;const A=summary(b
 
 /* ---------------------------------------------------------------- stage */
 const style=document.createElement('style');
-style.textContent=`#sfc{position:absolute;left:0;top:0;bottom:0;right:var(--panelw)}#sfc[hidden]{display:none}#sfc canvas{width:100%;height:100%;display:block}
+style.textContent=`#sfc{position:absolute;left:0;top:0;bottom:0;right:var(--panelw)}#sfc[hidden]{display:none}#sfc canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .sf-list{list-style:none;margin:0 0 10px;padding:0;font-size:13px}.sf-list li{display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--line)}
 .sf-list li button{border:0;padding:7px 2px;text-align:left;flex:1;min-width:0;color:var(--mute)}.sf-list li button[aria-pressed="true"]{color:#fff}
 .sf-list li button.x{flex:none;color:#77767A;padding:7px 6px}.sf-list li button.x:hover{color:#ff3b30}
@@ -69,66 +69,137 @@ body.pg-surf #frame{display:none}
 @media (max-width:860px){#sfc{right:0}}`;
 document.head.appendChild(style);
 const host=document.createElement('div');host.id='sfc';host.hidden=true;
-const cv=document.createElement('canvas');host.appendChild(cv);stage.appendChild(host);
+const gcv=document.createElement('canvas'),cv=document.createElement('canvas');host.append(gcv,cv);stage.appendChild(host);
 const ctx=cv.getContext('2d');
 let W=0,H=0,mode='surface',hits=[];
-function size(){const r=host.getBoundingClientRect(),d=Math.min(2,devicePixelRatio||1);W=r.width;H=r.height;cv.width=Math.round(W*d);cv.height=Math.round(H*d);ctx.setTransform(d,0,0,d,0,0)}
+function size(){const r=host.getBoundingClientRect(),d=Math.min(2,devicePixelRatio||1);W=r.width;H=r.height;cv.width=Math.round(W*d);cv.height=Math.round(H*d);ctx.setTransform(d,0,0,d,0,0);
+  if(gl){gl.renderer.setPixelRatio(d);gl.renderer.setSize(W,H,false);Object.assign(gl.camera,{left:0,right:W,top:0,bottom:-H});gl.camera.updateProjectionMatrix()}}
 new ResizeObserver(()=>{if(!host.hidden)size()}).observe(host);
 
-/* façade surface offset into the corridor (mm) at x along it. The profiles are schematic: real depths and periods are not drawn to scale. */
-function prof(g,x){if(x<0||x>FAR)return 0;const t=x/FAR;
-  switch(g){case'zigzag':{const p=((x/30)%1+1)%1;return 9*(1-Math.abs(2*p-1))}
+/* ---------------------------------------------------------------- the corridor
+   Plan in mm: the speaker faces +x at x = 0, the façades run from 0 to 41.5 cm on both sides. The gap is the narrowest
+   distance between the two façades; recess() is how far the surface sits back from that line. Profiles are schematic. */
+function recess(g,x){if(x<0||x>FAR)return 0;const t=x/FAR;
+  switch(g){case'zigzag':{const p=((x/30)%1+1)%1;return 9*Math.abs(2*p-1)}
     case'wave':return 4.5+4.5*Math.sin(2*Math.PI*x/40);
-    case'concave':return 12*(1-Math.sin(Math.PI*t));
-    case'convex':return 12*Math.sin(Math.PI*t);
+    case'convex':return 12*(1-Math.sin(Math.PI*t));    /* bulges into the corridor in the middle */
+    case'concave':return 12*Math.sin(Math.PI*t);       /* dishes away from it */
     default:return 0}}
 const DEPTH=24;   /* façade thickness drawn, mm (schematic) */
-function fill(mat,x0,y0,s){if(mat==='foam'){const c=document.createElement('canvas');c.width=c.height=8;const k=c.getContext('2d');k.fillStyle='rgba(255,212,94,.22)';k.fillRect(0,0,8,8);k.fillStyle='rgba(255,212,94,.75)';k.fillRect(1,1,2,2);k.fillRect(5,5,2,2);return ctx.createPattern(c,'repeat')}
-  if(mat==='fabric'){const c=document.createElement('canvas');c.width=c.height=8;const k=c.getContext('2d');k.fillStyle='rgba(154,114,255,.18)';k.fillRect(0,0,8,8);k.strokeStyle='rgba(185,160,255,.8)';k.lineWidth=1;k.beginPath();k.moveTo(0,8);k.lineTo(8,0);k.stroke();return ctx.createPattern(c,'repeat')}
-  return'rgba(220,222,230,.55)'}
-const alphaOf=(snr,top)=>clamp(snr/top,.07,1);
+const ILLUS={geometry:'zigzag',material:'plastic',gap:90,orientation:0};   /* method page picture */
+const curSetup=()=>mode==='surface'?ILLUS:selId==='next'?setup:(shown()||{setup}).setup;
+const surf=(su,x)=>su.gap/2+(su.geometry==='bare'?0:recess(su.geometry,x));
+const MATCOL={plastic:[.86,.88,.95],foam:[1,.83,.37],fabric:[.6,.45,1]};
+function layout(){const showChart=mode==='surflive',narrow=W<560,top=narrow?20:56,plotH=showChart?(H-top)*(narrow?.5:.56):H-top-40;
+  const s=Math.min((W-(narrow?24:80))/540,(plotH-60)/(120+2*DEPTH+60)),ox=(W-540*s)/2+70*s,oy=top+plotH/2;return{showChart,narrow,top,plotH,s,ox,oy}}
+
+/* ---------------------------------------------------------------- sound: a 2D wave simulation of the corridor
+   Finite differences on a 2 mm grid at the real speed of sound and the real tone frequency. Every surface reflects
+   fully (no material absorption yet), the two open ends of the corridor absorb. It shows how the waves bounce off
+   the façade shapes; the numbers at the receivers are the measured ones. */
+const DX=2,CFL=.6,C2=CFL*CFL,DT=CFL*DX/343000;   /* s per step */
+let sim=null;
+function buildSim(su,f){
+  if(su.gap<=0)return null;
+  const x0=-40,x1=FAR+40,yh=su.gap/2+14,nx=Math.round((x1-x0)/DX)+1,ny=Math.round(2*yh/DX)+1,n=nx*ny;
+  const solid=new Uint8Array(n),sig=new Float32Array(nx),src=[];
+  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const x=x0+i*DX,y=-yh+j*DX,k=j*nx+i;
+    solid[k]=j===0||j===ny-1||Math.abs(y)>=surf(su,x)?1:0;
+    if(!solid[k]&&Math.abs(x+2)<DX*.6&&Math.abs(y)<Math.max(1,Math.min(6,su.gap/2-1)))src.push(k)}
+  for(let i=0;i<nx;i++){const x=x0+i*DX,e=Math.max(0,(x0+26-x)/26,(x-(FAR+12))/28);sig[i]=.35*e*e}
+  return{su,f,x0,yh,nx,ny,solid,sig,src,u0:new Float32Array(n),u1:new Float32Array(n),u2:new Float32Array(n),t:0,max:1e-6}}
+function simStep(){const{nx,ny,solid,sig}=sim,a=sim.u0,b=sim.u1,c=sim.u2;
+  for(let j=1;j<ny-1;j++)for(let i=1;i<nx-1;i++){const k=j*nx+i;if(solid[k])continue;const v=b[k];
+    const l=(solid[k-1]?v:b[k-1])+(solid[k+1]?v:b[k+1])+(solid[k-nx]?v:b[k-nx])+(solid[k+nx]?v:b[k+nx])-4*v,g=sig[i];
+    c[k]=(2*v-(1-g)*a[k]+C2*l)/(1+g)}
+  const ramp=Math.min(1,sim.t*sim.f/3),drive=.3*ramp*Math.sin(2*Math.PI*sim.f*sim.t);
+  for(const k of sim.src)c[k]+=drive;
+  sim.u0=b;sim.u1=c;sim.u2=a;sim.t+=DT}
+const fieldAt=(x,y)=>{if(!sim)return-1;const i=Math.round((x-sim.x0)/DX),j=Math.round((y+sim.yh)/DX);
+  if(i<0||j<0||i>=sim.nx||j>=sim.ny)return-1;const k=j*sim.nx+i;return sim.solid[k]?-1:k};
+
+/* ---------------------------------------------------------------- particles: the same soft mist as the cover and the test page */
+let gl=null,glKey='',simKey='';
+const R=rng(415);
+const gauss=()=>(R()+R()+R()-1.5)*.9;
+const PVERT=`attribute vec3 col;attribute vec2 rs;attribute float kind;attribute float w;
+uniform vec2 uO;uniform float uS;uniform float uT;uniform float uPx;uniform float uMove;uniform float uPlay;
+varying vec3 vC;varying float vA;
+void main(){vec3 p=position;float a=1.0;vec3 c=col;
+ p.xy+=uMove*0.9*vec2(sin(uT*1.3+rs.x*40.0),cos(uT*1.1+rs.y*35.0))/max(uS,0.4);
+ if(kind>0.5&&kind<1.5){float v=clamp(w,-1.0,1.0);a=0.05+1.25*pow(max(0.0,v),0.85)+0.10*max(0.0,-v);p.x+=v*1.4;}
+ else if(kind>1.5&&kind<2.5){a=0.10+0.06*sin(uT*0.8+rs.x*30.0);}
+ else if(kind>2.5){c=mix(c,vec3(1.0,0.83,0.45),uPlay);a=0.7+0.3*uPlay;}
+ gl_Position=projectionMatrix*modelViewMatrix*vec4(uO.x+p.x*uS,-(uO.y+p.y*uS),0.0,1.0);
+ gl_PointSize=uPx*(0.65+0.7*rs.y);vC=c;vA=a;}`;
+const PFRAG=`varying vec3 vC;varying float vA;void main(){vec2 c=gl_PointCoord-0.5;float d=length(c);if(d>0.5)discard;gl_FragColor=vec4(vC,smoothstep(0.5,0.08,d)*vA*0.62);}`;
+function glInit(){
+  try{const renderer=new THREE.WebGLRenderer({canvas:gcv,antialias:false,alpha:true});renderer.setClearColor(0,0);
+    const scene=new THREE.Scene(),camera=new THREE.OrthographicCamera(0,1,0,-1,-10,10);
+    const mat=new THREE.ShaderMaterial({vertexShader:PVERT,fragmentShader:PFRAG,transparent:true,depthWrite:false,depthTest:false,blending:THREE.AdditiveBlending,
+      uniforms:{uO:{value:new THREE.Vector2()},uS:{value:1},uT:{value:0},uPx:{value:2},uMove:{value:reduceMotion?0:1},uPlay:{value:0}}});
+    gl={renderer,scene,camera,mat,pts:null,air:null,wAttr:null};size()}
+  catch(e){console.warn('surface page: no WebGL',e);gl=false}}
+/* rebuild the particle picture for a setup: air in the corridor (lit by the simulated waves), façades, walls, speaker, receivers */
+function glBuild(su,L){
+  const P=[],add=(n,fn,c,kind=0)=>{for(let i=0;i<n;i++){const[x,y]=fn();P.push(x,y,c,kind)}};
+  const big=innerWidth>=700,k=big?1:.55,gh=su.gap/2,mat=MATCOL[su.material]||MATCOL.plastic;
+  /* faint air across the drawing, outside the corridor */
+  const vx0=-L.ox/L.s,vx1=(W-L.ox)/L.s,vy0=(L.top-L.oy)/L.s,vy1=(L.top+L.plotH-L.oy)/L.s;
+  add(Math.round(5000*k),()=>{for(let t=0;t<20;t++){const x=vx0+R()*(vx1-vx0),y=vy0+R()*(vy1-vy0);if(Math.abs(y)>gh+DEPTH+3||x<-44||x>FAR+44)return[x,y]}return[vx0,vy0]},[1,.86,.62],2);
+  /* air in the corridor */
+  if(su.gap>0)add(Math.round(22000*k*clamp(su.gap/90,.45,1.15)),()=>{for(let t=0;t<30;t++){const x=-38+R()*(FAR+76),y=(R()*2-1)*(surf(su,x));if(Math.abs(y)<surf(su,x)-.5)return[x,y]}return[0,0]},[1,.86,.62],1);
+  for(const side of[-1,1]){
+    /* the box wall behind each façade */
+    add(Math.round(500*k),()=>[-40+R()*(FAR+80),side*(gh+DEPTH)+gauss()*.5],[.42,.42,.46]);
+    if(su.geometry==='bare')add(Math.round(1300*k),()=>[-40+R()*(FAR+80),side*gh+gauss()*.5],[.8,.78,.73]);
+    else{
+      add(Math.round(260*k),()=>{const x=-40+R()*40;return[R()<.5?x:FAR+40-x+0,side*gh+gauss()*.5]},[.8,.78,.73]);
+      add(Math.round(1800*k),()=>{const x=R()*FAR,s0=surf(su,x),y=s0+Math.pow(R(),1.7)*(gh+DEPTH-s0);return[x,side*y]},mat.map(v=>v*.32));
+      add(Math.round(1300*k),()=>{const x=R()*FAR;return[x,side*surf(su,x)+gauss()*.45]},mat)}}
+  /* speaker: a box and a cone, facing the corridor */
+  const segs=[[-34,-12,-10,-12],[-10,-12,-10,12],[-10,12,-34,12],[-34,12,-34,-12],[-10,-12,0,-20],[0,-20,0,20],[0,20,-10,12]],lens=segs.map(q=>Math.hypot(q[2]-q[0],q[3]-q[1])),tot=lens.reduce((a,b)=>a+b);
+  add(Math.round(900*k),()=>{let r=R()*tot,i=0;while(r>lens[i]){r-=lens[i];i++}const q=segs[i],u=r/lens[i];return[q[0]+(q[2]-q[0])*u+gauss()*.5,q[1]+(q[3]-q[1])*u+gauss()*.5]},[.98,.96,.92],3);
+  /* receivers */
+  [[MID,'mid'],[FAR,'far']].forEach(([x,m])=>add(Math.round(420*k),()=>[x+gauss()*2.4,gauss()*2.4],rgb(COL[m])));
+  const n=P.length/4,pos=new Float32Array(n*3),col=new Float32Array(n*3),rs=new Float32Array(n*2),kind=new Float32Array(n),w=new Float32Array(n),air=[];
+  for(let i=0;i<n;i++){const[x,y,c,kd]=P.slice(i*4,i*4+4);pos[3*i]=x;pos[3*i+1]=y;col.set(c,3*i);rs[2*i]=R();rs[2*i+1]=R();kind[i]=kd;if(kd===1)air.push(i,x,y)}
+  if(gl.pts){gl.scene.remove(gl.pts);gl.pts.geometry.dispose()}
+  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.setAttribute('col',new THREE.BufferAttribute(col,3));
+  geo.setAttribute('rs',new THREE.BufferAttribute(rs,2));geo.setAttribute('kind',new THREE.BufferAttribute(kind,1));geo.setAttribute('w',gl.wAttr=new THREE.BufferAttribute(w,1));
+  gl.pts=new THREE.Points(geo,gl.mat);gl.pts.frustumCulled=false;gl.scene.add(gl.pts);gl.air=air;gl.cell=null}
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);
+function glFrame(t,L,su,f){
+  if(gl===null)glInit();if(!gl)return;
+  const key=[su.geometry,su.material,su.gap,W,H,mode].join('|');if(key!==glKey){glKey=key;glBuild(su,L)}
+  const sk=[su.geometry,su.gap,f].join('|');if(sk!==simKey){simKey=sk;sim=buildSim({...su},f);gl.cell=null}
+  if(sim){for(let i=0;i<(reduceMotion?1:3);i++)simStep();
+    let m=0;const u=sim.u1,i0=Math.round(30/DX);for(let j=0;j<sim.ny;j++)for(let i=i0;i<sim.nx;i++){const a=Math.abs(u[j*sim.nx+i]);if(a>m)m=a}sim.max=Math.max(m,sim.max*.985,1e-6);
+    if(!gl.cell){gl.cell=new Int32Array(gl.air.length/3);for(let q=0;q<gl.cell.length;q++)gl.cell[q]=fieldAt(gl.air[3*q+1],gl.air[3*q+2])}
+    const w=gl.wAttr.array,inv=1/sim.max;for(let q=0;q<gl.cell.length;q++){const c=gl.cell[q];w[gl.air[3*q]]=c<0?0:u[c]*inv}gl.wAttr.needsUpdate=true}
+  const U=gl.mat.uniforms,d=Math.min(2,devicePixelRatio||1);U.uO.value.set(L.ox,L.oy);U.uS.value=L.s;U.uT.value=reduceMotion?0:t*.001;U.uPx.value=2.2*d*clamp(L.s/1.3,.7,1.5);
+  U.uPlay.value+=((mode==='surflive'&&S.playing?1:0)-U.uPlay.value)*.15;
+  gl.renderer.render(gl.scene,gl.camera)}
 
 function draw(t){
   if(!W)size();ctx.clearRect(0,0,W,H);hits=[];
-  const T=shown(),sum=T?summary(T.rows):{},su=mode==='surface'?{geometry:'straight',material:'plastic',gap:90,orientation:0}:(T?T.setup:setup);
-  const showChart=mode==='surflive',narrow=W<560;
-  const top=narrow?20:56,plotH=showChart?(H-top)*(narrow?.5:.56):H-top-40;
-  /* plan: x from -70 to 470 mm, y fits the widest setup (gap 120) so the gap reads at true scale */
-  const s=Math.min((W-(narrow?24:80))/540,(plotH-60)/(120+2*DEPTH+60)),ox=(W-540*s)/2+70*s,oy=top+plotH/2;
-  const X=x=>ox+x*s,Y=y=>oy+y*s,g=Math.max(su.gap,2)/2,geo=su.geometry;
-  const edge=(side,x)=>side*(g+DEPTH)-side*(geo==='bare'?DEPTH:DEPTH-prof(geo,x));   /* corridor surface y at x, side = -1 top, +1 bottom */
+  const T=shown(),sum=T?summary(T.rows):{},su=curSetup(),L=layout(),{showChart,narrow,top,plotH,s,ox,oy}=L;
+  const f=mode==='surface'?2000:freq;
+  glFrame(t,L,su,f);
+  const X=x=>ox+x*s,Y=y=>oy+y*s,g=su.gap/2;
   /* title */
   ctx.font='700 11px Syncopate, Space Grotesk, sans-serif';ctx.fillStyle='#F2F1EC';ctx.textAlign='left';
-  ctx.fillText((mode==='surface'?'PLAN · CORRIDOR TEST':(T?(T.live?'RUNNING NOW · ':'TEST '+T.id+' · ')+setupTxt(T.setup).toUpperCase():'NO TEST YET')),narrow?12:40,top-(narrow?2:18));
-  /* pod walls (the box outline behind each façade) */
-  ctx.strokeStyle='#55545a';ctx.lineWidth=1;
-  for(const side of[-1,1]){ctx.beginPath();ctx.moveTo(X(-40),Y(side*(g+DEPTH)));ctx.lineTo(X(FAR+40),Y(side*(g+DEPTH)));ctx.stroke()}
-  /* façades */
-  if(geo!=='bare')for(const side of[-1,1]){ctx.beginPath();ctx.moveTo(X(0),Y(side*(g+DEPTH)));
-    for(let x=0;x<=FAR;x+=2)ctx.lineTo(X(x),Y(edge(side,x)));ctx.lineTo(X(FAR),Y(side*(g+DEPTH)));ctx.closePath();
-    ctx.fillStyle=fill(su.material);ctx.fill();ctx.strokeStyle='#F2F1EC';ctx.lineWidth=1.2;ctx.beginPath();for(let x=0;x<=FAR;x+=2)ctx[x?'lineTo':'moveTo'](X(x),Y(edge(side,x)));ctx.stroke()}
-  else for(const side of[-1,1]){ctx.strokeStyle='#bdbcc0';ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(X(0),Y(side*g));ctx.lineTo(X(FAR),Y(side*g));ctx.stroke()}
-  /* sound: wavefronts at the real wavelength of the tone, brightness from the readings (linear between the receivers) */
-  const f=mode==='surface'?1000:freq,lam=343000/f,phase=(t/1000*(mode==='surface'?.5:.35))%1;
-  const d=sum[f],has=d&&d.mid&&d.far,topDb=Math.max(20,...Object.values(sum).flatMap(o=>Object.values(o).map(v=>v.snr)));
-  ctx.save();ctx.beginPath();for(let x=-20;x<=FAR+50;x+=2)ctx[x>-20?'lineTo':'moveTo'](X(x),Y(edge(-1,x)));for(let x=FAR+50;x>=-20;x-=2)ctx.lineTo(X(x),Y(edge(1,x)));ctx.closePath();ctx.clip();
-  const gr=ctx.createLinearGradient(X(0),0,X(FAR+50),0);
-  if(mode==='surface')[[0,.9],[1,.25]].forEach(([p,a])=>gr.addColorStop(p,`rgba(255,212,94,${a})`));
-  else if(has){const am=alphaOf(d.mid.snr,topDb),af=alphaOf(d.far.snr,topDb),q=FAR+50;
-    gr.addColorStop(0,`rgba(255,212,94,${am*.55})`);gr.addColorStop(MID/q,`rgba(255,212,94,${am})`);gr.addColorStop(FAR/q,`rgba(255,212,94,${af})`);gr.addColorStop(1,'rgba(255,212,94,0)')}
-  else gr.addColorStop(0,'rgba(255,255,255,.08)'),gr.addColorStop(1,'rgba(255,255,255,.02)');
-  ctx.strokeStyle=gr;ctx.lineWidth=2;
-  for(let r=phase*lam;r<FAR+60;r+=lam){if(r<3)continue;ctx.beginPath();ctx.arc(X(0),Y(0),r*s,-Math.PI/2,Math.PI/2);ctx.stroke()}
-  ctx.restore();
+  ctx.fillText((mode==='surface'?'PLAN · CORRIDOR TEST':selId==='next'||!T?'NEXT TEST · '+setupTxt(su).toUpperCase():(T.live?'RUNNING NOW · ':'TEST '+T.id+' · ')+setupTxt(T.setup).toUpperCase()),narrow?12:40,top-(narrow?2:18));
+  const d=sum[f];
+  if(su.gap<=0){ctx.font='12.5px Space Grotesk, sans-serif';ctx.fillStyle='#8d8c92';ctx.textAlign='center';ctx.fillText('touching: no air gap, so no waves to simulate',X(FAR/2),Y(0)+4)}
   /* speaker */
   const play=mode==='surflive'&&S.playing;
-  ctx.fillStyle=play?'#FFD45E':'#F2F1EC';ctx.fillRect(X(-34),Y(-12),24,24);ctx.beginPath();ctx.moveTo(X(-10),Y(-12));ctx.lineTo(X(0),Y(-20));ctx.lineTo(X(0),Y(20));ctx.lineTo(X(-10),Y(12));ctx.fill();
   ctx.font='12.5px Space Grotesk, sans-serif';ctx.textAlign='center';ctx.fillStyle='#bdbcc0';
   const below=Y(g+DEPTH)+22;
   ctx.fillText(play?`${play} Hz`:(narrow?'D7':'speaker · D7'),X(-20),below);
   /* receivers */
   for(const[m,x]of[['mid',MID],['far',FAR]]){const v=d&&d[m];
-    ctx.beginPath();ctx.arc(X(x),Y(0),7,0,7);ctx.fillStyle=COL[m];ctx.fill();ctx.strokeStyle='#000';ctx.lineWidth=2;ctx.stroke();
+    ctx.beginPath();ctx.arc(X(x),Y(0),8,0,7);ctx.strokeStyle=COL[m];ctx.lineWidth=1.2;ctx.stroke();
     ctx.fillStyle='#bdbcc0';ctx.font='12.5px Space Grotesk, sans-serif';ctx.fillText((narrow?MIC_SHORT:MIC_TXT)[m],X(x),below);
     if(mode==='surflive'&&v){let txt,ok=v.snr>=MIN_SNR;
       if(measure==='red'){const rd=reduction(T,f,m);txt=rd?Math.abs(rd.db).toFixed(1)+' dB '+(rd.db>=0?'quieter':'louder')+(narrow?'':' than bare'):(narrow?'no bare':'no bare reference');if(rd)ok=rd.ok}
@@ -140,7 +211,7 @@ function draw(t){
   ctx.textAlign='left';
   const gx=X(FAR+30);if(!narrow||mode==='surface'){ctx.beginPath();ctx.moveTo(gx,Y(-g));ctx.lineTo(gx,Y(g));ctx.stroke();ctx.fillText(mode==='surface'?'gap':gapTxt(su.gap),gx+6,Y(0)+4)}
   if(mode==='surface'){ctx.fillStyle='#8d8c92';ctx.fillText('façade (both sides)',X(150),Y(-(g+DEPTH))-10)}
-  else if(T&&T.setup.geometry!=='bare'&&!narrow){ctx.fillStyle='#77767A';ctx.fillText('façade profile schematic · gap to scale',narrow?12:40,Y(g+DEPTH)+66)}
+  if(!narrow){ctx.fillStyle='#77767A';ctx.fillText(`simulated ${f} Hz waves, 2D plan, surfaces fully reflective${mode==='surflive'?' · numbers above the receivers are measured':''} · façade profiles schematic, gap to scale`,40,Y(g+DEPTH)+66)}
   if(showChart)chart(T,sum,narrow?12:40,top+plotH+18,W-(narrow?24:80),H-(top+plotH+18)-(narrow?14:34),narrow);}
 
 /* bars per frequency: middle and far receiver, dB above background or reduction against bare */
@@ -219,10 +290,10 @@ function liveText(){
   <p class="sf-note" style="margin-top:12px">Firmware: Acoustic_Tests/surface_test/surface_test.ino, 115200 baud. Close the Arduino IDE Serial Monitor first. * = less than 6 dB above the background: too quiet to trust. Between the two receivers the drawing interpolates in a straight line; from the speaker to the middle there is no receiver.</p>`;
   $('sf-con').onclick=()=>live?AR.disconnect():AR.connect();
   $('sf-run').onclick=()=>{locked={...setup};selId='live';msg='';AR.start()};
-  panel.querySelectorAll('[data-geo]').forEach(b=>b.onclick=()=>{setup.geometry=b.dataset.geo;saveSetup();text()});
-  panel.querySelectorAll('[data-mat]').forEach(b=>b.onclick=()=>{setup.material=b.dataset.mat;saveSetup();text()});
-  panel.querySelectorAll('[data-gap]').forEach(b=>b.onclick=()=>{setup.gap=+b.dataset.gap;saveSetup();text()});
-  panel.querySelectorAll('[data-ang]').forEach(b=>b.onclick=()=>{setup.orientation=+b.dataset.ang;saveSetup();text()});
+  panel.querySelectorAll('[data-geo]').forEach(b=>b.onclick=()=>{selId='next';setup.geometry=b.dataset.geo;saveSetup();text()});
+  panel.querySelectorAll('[data-mat]').forEach(b=>b.onclick=()=>{selId='next';setup.material=b.dataset.mat;saveSetup();text()});
+  panel.querySelectorAll('[data-gap]').forEach(b=>b.onclick=()=>{selId='next';setup.gap=+b.dataset.gap;saveSetup();text()});
+  panel.querySelectorAll('[data-ang]').forEach(b=>b.onclick=()=>{selId='next';setup.orientation=+b.dataset.ang;saveSetup();text()});
   panel.querySelectorAll('[data-freq]').forEach(b=>b.onclick=()=>{freq=+b.dataset.freq;text()});
   panel.querySelectorAll('[data-meas]').forEach(b=>b.onclick=()=>{measure=b.dataset.meas;text()});
   panel.querySelectorAll('[data-sel]').forEach(b=>b.onclick=()=>{selId=b.dataset.sel==='live'?'live':+b.dataset.sel;text()});
