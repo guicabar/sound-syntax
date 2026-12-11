@@ -2,7 +2,8 @@
 /* Network > Network builder (first draft): place zone points on a block plan; each point grows a Voronoi cell and every
    shared edge becomes a façade face chosen from the Phase 1 surface tests. Each pair of zones also needs a distance,
    worked out from the zones' dB ranges, the face between them and spreading with distance. "Safest layout" moves the
-   points so as many pairs as possible get their distance and Zone 2 stays enclosed.
+   points so as many pairs as possible get their distance and Zone 2 stays enclosed. Generate tries random zone mixes;
+   starter layers are fixed mixes with a fixed random seed; saved layers and a step-by-step guide live in this browser.
    Face numbers: Phase 1 analysis of tests #20-#82 (10-11 Dec 2026), far receiver vs the bare corridor, clean runs only.
    Anything marked * is a draft choice to check, not a test result. Points and rules are kept in this browser. */
 (()=>{
@@ -11,12 +12,24 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 
 /* ---------------------------------------------------------------- zones (zone descriptions) */
 const ZONES=[
-  {id:1,name:'Biophilic core',short:'Core',db:[40,65],plus:false,col:'#6CFFAE'},
-  {id:2,name:'Quiet residential',short:'Quiet',db:[30,45],plus:false,col:'#43B8FF'},
-  {id:3,name:'Collective & cultural',short:'Collective',db:[45,55],plus:false,col:'#FFD45E'},
-  {id:4,name:'District civic & commons',short:'Civic',db:[55,65],plus:true,col:'#FF9A4D'},
-  {id:5,name:'Fabrication & repair',short:'Fabrication',db:[65,75],plus:false,col:'#FF4F8B'},
-  {id:6,name:'Industrial & infrastructure',short:'Industrial',db:[75,90],plus:true,col:'#9A72FF'}];
+  {id:1,name:'Biophilic core',short:'Core',db:[40,65],plus:false,col:'#6CFFAE',kind:'Good sound',
+    what:'Forest pockets, bird habitat walls, pollinator gardens, rain cascades and pools, children\'s playgrounds.',
+    job:'Makes the good sounds (birds, leaves, water, play) and sends them out toward the streets. The centre of each neighbourhood.'},
+  {id:2,name:'Quiet residential',short:'Quiet',db:[30,45],plus:false,col:'#43B8FF',kind:'Homes and calm',
+    what:'Apartments (80 m², 2–3 people), a branch library, study pods, meditation halls, yoga studios, sensory refuges.',
+    job:'The most sensitive zone. It sits right around the Core and must be wrapped by Core and Collective, never touching louder zones or the street.'},
+  {id:3,name:'Collective & cultural',short:'Collective',db:[45,55],plus:false,col:'#FFD45E',kind:'Shared living',
+    what:'Shared kitchens, dining halls, daycare and nurseries, playrooms, community classrooms, craft studios.',
+    job:'The buffer ring. It wraps Quiet to block outside noise and, at the block edge, lets good sound out.'},
+  {id:4,name:'District civic & commons',short:'Civic',db:[55,65],plus:true,col:'#FF9A4D',kind:'Active commons',
+    what:'Sports courts, sewing co-ops, tailoring ateliers, fashion incubators, co-working, galleries, textile bazaar, upcycled market, terraces.',
+    job:'The shared hub of a district, one for every 3–5 neighbourhoods. Lively and loud by day.'},
+  {id:5,name:'Fabrication & utilities',short:'Fabrication',db:[65,75],plus:false,col:'#FF4F8B',kind:'Making and utilities',
+    what:'Public makerspaces, the acoustic prototyping workshop, a live performance venue, high-noise civic utilities.',
+    job:'Every network needs at least one. Loud, with a lot of low sound (machines, bass).'},
+  {id:6,name:'Industrial & infrastructure',short:'Industrial',db:[75,90],plus:true,col:'#9A72FF',kind:'Heavy industry',
+    what:'Rail hoist and textile intake, sorting and shredding, acoustic wall manufacturing, steel assembly, data center, MEP plant.',
+    job:'The loudest zone and mostly deep rumble, which no wall in the tests could control. Keep it far from Quiet.'}];
 const Z=id=>ZONES[id-1],mid=z=>(z.db[0]+z.db[1])/2;
 const LOW=new Set([5,6]);
 /* which Phase 1 sound group stands in for each zone as a source* (high: birds, leaves, shore · mid: traffic, kids, lake · low: train, machinery, data center, talking) */
@@ -66,9 +79,9 @@ const area=p=>Math.abs(p.reduce((s,a,i)=>{const b=p[(i+1)%p.length];return s+a[0
 
 /* ---------------------------------------------------------------- state */
 const KEY='sound-syntax-network-v1';
-const st={points:[],rules:draftRules(),zone:1,r0:1,spread:6,counts:null,example:false};
-try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.points)){st.points=s.points;st.rules=Object.assign(draftRules(),s.rules||{});if(s.r0)st.r0=s.r0;if(s.spread)st.spread=s.spread;if(s.counts)st.counts=s.counts}}catch(e){}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({points:st.points,rules:st.rules,r0:st.r0,spread:st.spread,counts:st.counts}))}catch(e){}};
+const st={points:[],rules:draftRules(),zone:1,r0:1,spread:6,counts:null,name:''};
+try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.points)){st.points=s.points;st.rules=Object.assign(draftRules(),s.rules||{});if(s.r0)st.r0=s.r0;if(s.spread)st.spread=s.spread;if(s.counts)st.counts=s.counts;st.name=s.name||''}}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({points:st.points,rules:st.rules,r0:st.r0,spread:st.spread,counts:st.counts,name:st.name}))}catch(e){}};
 
 /* ---------------------------------------------------------------- distance each pair of zones needs*
    source = the louder zone's top level, target = the quieter zone's top level (worst case). The level falls by
@@ -85,7 +98,7 @@ function examplePoints(){const pts=[],add=(x,y,z)=>{const p=[x,y];if(inside(p)&&
     for(let k=0;k<7;k++){const a=k*2*Math.PI/7;add(cx+24*Math.cos(a),cy+24*Math.sin(a),3)}};
   hood(34,38);hood(80,78);add(84,26,4);add(28,88,4);add(104,48,5);add(52,106,5);add(8,62,6);add(100,100,6);
   return pts.map(p=>({x:+p.x.toFixed(2),y:+p.y.toFixed(2),zone:p.zone}))}
-if(!st.points.length){st.points=examplePoints();st.example=true}
+if(!st.points.length){st.points=examplePoints();st.name='Example'}
 const countsNow=()=>ZONES.map(z=>st.points.filter(p=>p.zone===z.id).length);
 if(!st.counts)st.counts=countsNow();
 
@@ -117,6 +130,8 @@ function pairs(){const P=st.points,out=[];
   return out}
 
 /* ---------------------------------------------------------------- safest layout: simulated annealing */
+let rnd=Math.random;   /* swapped for a seeded generator so starter layers come out the same every time */
+const seeded=s=>()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
 function cost(P){let c=0;const n=P.length;
   for(let i=0;i<n;i++)for(let j=i+1;j<n;j++){const d=Math.hypot(P[i][0]-P[j][0],P[i][1]-P[j][1]);
     if(P[i][2]!==P[j][2]){const q=NEED[P[i][2]][P[j][2]];if(q>0){const v=Math.max(0,Math.min(q,DIAG)-d)/Math.min(q,DIAG);c+=v*v*(q>DIAG?1:10)}}   /* pairs that can't fit anyway count less */
@@ -129,28 +144,67 @@ const needTable=()=>{NEED={};for(const a of ZONES){NEED[a.id]={};for(const b of 
 function seed(zones){const n=k=>zones.filter(z=>z===k).length,cores=n(1),out=[];
   const centres=[];for(let k=0;k<cores;k++)centres.push(randomIn());
   centres.forEach(c=>out.push([...c,1]));
-  const ring=(z,r)=>{const m=n(z);for(let k=0;k<m;k++){const c=centres.length?centres[k%centres.length]:randomIn(),per=Math.ceil(m/Math.max(1,centres.length)),a=2*Math.PI*Math.floor(k/Math.max(1,centres.length))/per+Math.random()*.3;
+  const ring=(z,r)=>{const m=n(z);for(let k=0;k<m;k++){const c=centres.length?centres[k%centres.length]:randomIn(),per=Math.ceil(m/Math.max(1,centres.length)),a=2*Math.PI*Math.floor(k/Math.max(1,centres.length))/per+rnd()*.3;
     let p=[c[0]+r*Math.cos(a),c[1]+r*Math.sin(a)];if(!inside(p,MARGIN))p=randomIn();out.push([...p,z])}};
   ring(2,12);ring(3,26);for(const z of[4,5,6])for(let k=0;k<n(z);k++)out.push([...randomIn(),z]);
   return out}
-function randomIn(){for(;;){const p=[Math.random()*S,Math.random()*S];if(inside(p,MARGIN))return p}}
+function randomIn(){for(;;){const p=[rnd()*S,rnd()*S];if(inside(p,MARGIN))return p}}
 function anneal(P,iters){let c=cost(P),best=P.map(p=>p.slice()),bc=c;
-  for(let k=0;k<iters;k++){const T=1.2*Math.pow(0.003,k/iters),i=Math.floor(Math.random()*P.length),o=P[i].slice();
-    if(Math.random()<.3){const j=Math.floor(Math.random()*P.length);if(P[j][2]===P[i][2])continue;   /* swap two zones */
+  for(let k=0;k<iters;k++){const T=1.2*Math.pow(0.003,k/iters),i=Math.floor(rnd()*P.length),o=P[i].slice();
+    if(rnd()<.3){const j=Math.floor(rnd()*P.length);if(P[j][2]===P[i][2])continue;   /* swap two zones */
       [P[i][2],P[j][2]]=[P[j][2],P[i][2]];const n=cost(P);
-      if(n<=c||Math.random()<Math.exp((c-n)/Math.max(T,1e-4))){c=n;if(c<bc){bc=c;best=P.map(p=>p.slice())}}else[P[i][2],P[j][2]]=[P[j][2],P[i][2]];continue}
-    const s=4+T*30;P[i][0]+= (Math.random()+Math.random()+Math.random()-1.5)*s;P[i][1]+=(Math.random()+Math.random()+Math.random()-1.5)*s;
+      if(n<=c||rnd()<Math.exp((c-n)/Math.max(T,1e-4))){c=n;if(c<bc){bc=c;best=P.map(p=>p.slice())}}else[P[i][2],P[j][2]]=[P[j][2],P[i][2]];continue}
+    const s=4+T*30;P[i][0]+= (rnd()+rnd()+rnd()-1.5)*s;P[i][1]+=(rnd()+rnd()+rnd()-1.5)*s;
     if(!inside(P[i],MARGIN)){P[i][0]=o[0];P[i][1]=o[1];continue}
-    const n=cost(P);if(n<=c||Math.random()<Math.exp((c-n)/Math.max(T,1e-4))){c=n;if(c<bc){bc=c;best=P.map(p=>p.slice())}}else{P[i][0]=o[0];P[i][1]=o[1]}}
+    const n=cost(P);if(n<=c||rnd()<Math.exp((c-n)/Math.max(T,1e-4))){c=n;if(c<bc){bc=c;best=P.map(p=>p.slice())}}else{P[i][0]=o[0];P[i][1]=o[1]}}
   return{P:best,c:bc}}
-function layout(fresh){needTable();
+function layout(fresh,restarts=5){needTable();
   let zones=[];if(fresh)st.counts.forEach((n,k)=>{for(let q=0;q<n;q++)zones.push(k+1)});else zones=st.points.map(p=>p.zone);
-  if(!zones.length)return'Set how many points of each zone to place.';
+  if(!zones.length)return'Add some points to the mix first.';
   let best=null;
-  for(let r=0;r<(fresh?5:1);r++){const P=fresh?seed(zones):st.points.map(p=>[p.x,p.y,p.zone]);
+  for(let r=0;r<(fresh?restarts:1);r++){const P=fresh?seed(zones):st.points.map(p=>[p.x,p.y,p.zone]);
     const res=anneal(P,fresh?2600:2200);if(!best||res.c<best.c)best=res}
-  st.points=best.P.map(p=>({x:+p[0].toFixed(2),y:+p[1].toFixed(2),zone:p[2]}));st.example=false;
+  st.points=best.P.map(p=>({x:+p[0].toFixed(2),y:+p[1].toFixed(2),zone:p[2]}));
   return null}
+
+/* ---------------------------------------------------------------- safety score */
+/* Safe: every Zone 2 cell wrapped by Zones 1-3, and every pair that can fit in the block is at its distance */
+function score(){const fit=PR.filter(q=>q.n.m<=DIAG),ok=fit.filter(q=>q.ok).length;
+  const z2=st.points.map((p,i)=>i).filter(i=>st.points[i].zone===2),z2ok=z2.filter(i=>!exposed(i).length).length;
+  const cant=[...new Set(PR.filter(q=>q.n.m>DIAG).map(q=>pk(st.points[q.i].zone,st.points[q.j].zone)))];
+  const all6=ZONES.every(z=>st.points.some(p=>p.zone===z.id));
+  const label=!st.points.length?'Empty':z2ok<z2.length?'Unsafe':ok<fit.length?'Close':'Safe';
+  return{label,ok,fit:fit.length,z2:z2.length,z2ok,cant,low:G.edges.filter(e=>e.low).length,all6}}
+
+/* ---------------------------------------------------------------- starter layers and saved layers */
+/* zone mixes for one block* (every layer has all six zones, at least one Fabrication & utilities) */
+const STARTERS=[
+  {id:'hood',name:'Neighbourhood',counts:[2,8,12,1,1,1],seed:11,tip:'Mostly living: two cores, each with homes around them and a shared-living ring. One of each loud zone.'},
+  {id:'civic',name:'Commercial',counts:[1,4,8,4,2,1],seed:23,tip:'A district hub: four civic commons, a smaller neighbourhood, two fabrication points.'},
+  {id:'ind',name:'Industrial',counts:[1,3,7,2,4,3],seed:37,tip:'Making and industry first, with a small protected neighbourhood.'},
+  {id:'mix',name:'Balanced',counts:[2,6,10,2,2,2],seed:53,tip:'An even mix of every zone.'}];
+const SKEY='sound-syntax-network-saved-v1';
+let saved=[];try{saved=JSON.parse(localStorage.getItem(SKEY)||'[]')||[]}catch(e){saved=[]}
+const storeSaved=()=>{try{localStorage.setItem(SKEY,JSON.stringify(saved));return true}catch(e){return false}};
+/* random mix for Generate*: every zone at least once */
+const RANGE=[[1,3],[3,10],[6,16],[1,3],[1,3],[1,2]];
+const randMix=()=>RANGE.map(([a,b])=>a+Math.floor(Math.random()*(b-a+1)));
+
+/* ---------------------------------------------------------------- icons */
+const IC={
+  gen:'<path d="M8 1.5l1.6 4.2 4.4 1.3-4.4 1.3L8 12.5 6.4 8.3 2 7l4.4-1.3z"/><path d="M13 11.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z"/>',
+  safe:'<path d="M8 1.5l5.5 2v4.2c0 3.3-2.4 5.7-5.5 6.8-3.1-1.1-5.5-3.5-5.5-6.8V3.5z"/><path d="M5.4 8.1l1.9 1.9 3.4-3.6"/>',
+  imp:'<path d="M13.2 6.2A5.4 5.4 0 1 0 13.5 9"/><path d="M13.6 2.6v3.8H9.8"/>',
+  clear:'<path d="M3 4.5h10M6.2 4.5V3h3.6v1.5M4.4 4.5l.7 9h5.8l.7-9"/>',
+  copy:'<rect x="5.5" y="5.5" width="8" height="8"/><path d="M10.5 5.5v-3h-8v8h3"/>',
+  save:'<path d="M4 2h8v12l-4-3-4 3z"/>',
+  help:'<circle cx="8" cy="8" r="6.3"/><path d="M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.6.3-.8.7-.8 1.4"/><circle cx="8" cy="11.6" r=".35" fill="currentColor"/>',
+  pairs:'<circle cx="4" cy="8" r="2"/><circle cx="12" cy="8" r="2"/><path d="M6 8h4" stroke-dasharray="1.5 1.5"/>',
+  wrap:'<circle cx="8" cy="8" r="2.2"/><circle cx="8" cy="8" r="5.8"/>',
+  low:'<path d="M8 2.5l5.5 5.5L8 13.5 2.5 8z"/>',
+  cant:'<path d="M3 13L13 3M3 3l10 10"/>',
+  x:'<path d="M4 4l8 8M12 4l-8 8"/>'};
+const icon=(k,s=16)=>`<svg width="${s}" height="${s}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k]}</svg>`;
 
 /* ---------------------------------------------------------------- stage */
 const style=document.createElement('style');
@@ -158,16 +212,35 @@ style.textContent=`#nwk{position:absolute;left:0;top:0;bottom:0;right:var(--pane
 #nwk[hidden]{display:none}#nwk canvas{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
 #nwk .nw-tip{position:absolute;pointer-events:none;background:#08080a;border:1px solid #3a3a40;padding:7px 10px;font-size:12px;line-height:1.45;max-width:280px;color:#F2F1EC;z-index:3}
 #nwk .nw-tip b{font:700 10px/1.4 var(--wide);letter-spacing:.16em;text-transform:uppercase;display:block;margin-bottom:2px}
-.nw-z{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;margin-bottom:6px}
-.nw-z button{display:flex;align-items:center;gap:8px;text-align:left;padding:6px 4px;font-size:11px;letter-spacing:.08em}
-.nw-z button i{width:9px;height:9px;border-radius:50%;flex:none;box-shadow:0 0 8px currentColor}
-.nw-z button small{margin-left:auto;color:#77767A;letter-spacing:0;font-size:10.5px}
-.nw-cnt{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-bottom:8px}
-.nw-cnt div{display:grid;justify-items:center;gap:2px;font-size:11px;color:var(--mute)}
-.nw-cnt i{width:8px;height:8px;border-radius:50%}.nw-cnt b{font:700 15px var(--wide);color:#fff}
-.nw-cnt button{padding:0 6px;font-size:14px;line-height:1.2}
-.nw-sum{list-style:none;margin:0 0 10px;padding:0;font-size:13px}.nw-sum li{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid var(--line)}
-.nw-sum b{font-variant-numeric:tabular-nums;color:#fff}.nw-sum .bad{color:${BAD}}.nw-sum .ok{color:#6CFFAE}.nw-sum .wn{color:${WARN}}
+#nw-tt{position:fixed;z-index:80;pointer-events:none;background:#08080a;border:1px solid #4a4a50;padding:8px 11px;font:13px/1.45 var(--sans);color:#F2F1EC;max-width:290px;box-shadow:0 10px 30px rgba(0,0,0,.7)}
+#nw-tt[hidden]{display:none}#nw-tt b{font:700 10px/1.5 var(--wide);letter-spacing:.16em;text-transform:uppercase;display:block;margin-bottom:3px}
+.nw-head{display:flex;justify-content:space-between;align-items:center;gap:10px}.nw-head h2{margin:0}
+.nw-ic{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid #3a3a40;color:#fff}.nw-ic:hover{border-color:#fff}
+.nw-z{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.nw-z button{display:grid;justify-items:start;gap:3px;padding:7px 6px;border:1px solid #1f1f24;font-size:10.5px;letter-spacing:.1em;text-align:left}
+.nw-z button i{width:9px;height:9px;border-radius:50%;box-shadow:0 0 8px currentColor}
+.nw-z button small{color:#77767A;letter-spacing:.02em;font-size:10.5px;text-transform:none}
+.nw-z button[aria-pressed="true"]{border:1px solid #fff;border-bottom:1px solid #fff}
+.nw-mix{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin:4px 0 10px}
+.nw-mix div{display:grid;justify-items:center;gap:1px;border-top:2px solid var(--c);padding-top:5px}
+.nw-mix b{font:700 15px var(--wide);color:#fff;font-variant-numeric:tabular-nums}
+.nw-mix span{display:flex}.nw-mix button{padding:0 6px;font-size:15px;line-height:1.1;color:#8d8c92}.nw-mix button:hover{color:#fff}
+.nw-acts{display:grid;grid-template-columns:1.6fr 1fr 1fr 1fr;gap:4px;margin-bottom:6px}
+.nw-acts button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:9px 2px;border:1px solid #2a2a30;font-size:10px;letter-spacing:.12em;color:#cfcec8}
+.nw-acts button:hover{border-color:#fff;color:#fff}.nw-acts button.main{background:#F2F1EC;color:#000;border-color:#F2F1EC;font-weight:700}.nw-acts button.main:hover{color:#000}
+.nw-starters{display:flex;flex-wrap:wrap;gap:4px}.nw-starters button{border:1px solid #2a2a30;padding:6px 9px;font-size:11px}.nw-starters button:hover{border-color:#fff}
+.nw-badge{display:inline-block;font:700 11px/1 var(--wide);letter-spacing:.16em;padding:6px 9px;text-transform:uppercase}
+.nw-badge.Safe{background:#6CFFAE;color:#000}.nw-badge.Close{background:#FFD45E;color:#000}.nw-badge.Unsafe{background:${BAD};color:#000}.nw-badge.Empty{border:1px solid #3a3a40;color:#8d8c92}
+.nw-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:8px}
+.nw-tiles div{display:grid;justify-items:center;gap:4px;padding:8px 2px;border:1px solid #1f1f24;color:#8d8c92}
+.nw-tiles b{font:700 13px var(--sans);color:#fff;font-variant-numeric:tabular-nums}.nw-tiles .bad b,.nw-tiles .bad{color:${BAD}}.nw-tiles .wn b{color:${WARN}}.nw-tiles .ok b{color:#6CFFAE}
+.nw-save{display:flex;gap:6px;margin-bottom:6px}.nw-save input{flex:1;min-width:0;background:#000;color:#fff;border:1px solid #3a3a3f;padding:6px 8px;font:inherit;font-size:13px}
+.nw-save button{border:1px solid #55545a;color:#fff;display:inline-flex;align-items:center;gap:6px}
+.nw-list{list-style:none;margin:0;padding:0;max-height:220px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#333 transparent}
+.nw-list li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;border-bottom:1px solid #1a1a1e}
+.nw-list .ld{text-align:left;padding:8px 2px;font-size:12.5px;letter-spacing:.02em;text-transform:none;color:#F2F1EC;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nw-list .ld small{color:#77767A;margin-left:6px}.nw-list .dl{padding:4px;color:#77767A}.nw-list .dl:hover{color:${BAD}}.nw-list .dl.arm{color:${BAD};font-size:10.5px}
+.nw-list .nw-badge{font-size:9px;padding:4px 6px}
 .nw-kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:13px;margin:0 0 8px}.nw-kv dt{color:var(--mute)}.nw-kv dd{margin:0}
 .nw-pill{display:inline-block;padding:0 7px;border:1px solid #3a3a40;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;margin-left:6px}
 .nw-pill.measured{border-color:#6CFFAE;color:#6CFFAE}.nw-pill.likely{border-color:#43B8FF;color:#43B8FF}.nw-pill.none{border-color:${BAD};color:${BAD}}
@@ -175,23 +248,55 @@ style.textContent=`#nwk{position:absolute;left:0;top:0;bottom:0;right:var(--pane
 .nw-need th,.nw-need td{padding:4px 3px;text-align:right;border-bottom:1px solid #1a1a1e}.nw-need th{color:#8d8c92;font-weight:600}
 .nw-need th:first-child{text-align:left}.nw-need td.far{color:${BAD}}.nw-need td.z{color:#4a4a4e}
 .nw-need i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
-.nw-rules{display:grid;gap:0;max-height:330px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#333 transparent}
+.nw-rules{display:grid;max-height:330px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#333 transparent}
 .nw-r{display:grid;grid-template-columns:62px minmax(0,1fr);gap:2px 8px;align-items:center;padding:6px 0;border-bottom:1px solid #1a1a1e;font-size:12px}
 .nw-r select{width:100%;background:#000;color:#fff;border:1px solid #3a3a3f;padding:4px;font:inherit;font-size:12px;min-width:0}
 .nw-r .pr{display:flex;align-items:center;gap:3px;font-variant-numeric:tabular-nums}.nw-r .pr i{width:8px;height:8px;border-radius:50%}
 .nw-r small{grid-column:2;color:#77767A;font-size:11px}
 .nw-star{color:#FFD45E;font-weight:700}
 .nw-seg{display:flex;gap:4px;align-items:center;margin-bottom:8px;font-size:12px;color:var(--mute)}
+#panel details.nw-more{border-top:1px solid var(--line);margin-top:14px}#panel details.nw-more summary{cursor:pointer;font:700 10px/1.4 var(--wide);letter-spacing:.2em;text-transform:uppercase;padding:14px 0 4px;list-style:none}
+#panel details.nw-more summary::before{content:'+ ';color:#77767A}#panel details.nw-more[open] summary::before{content:'– '}
+#nw-msg{min-height:1.4em;font-size:12.5px}
+/* guide */
+#nw-tour{position:fixed;inset:0;z-index:70;display:grid;place-items:center;padding:20px}#nw-tour[hidden]{display:none}
+#nw-tour .bk{position:absolute;inset:0;background:rgba(0,0,0,.72);backdrop-filter:blur(3px)}
+#nw-tour .bx{position:relative;width:min(760px,100%);max-height:calc(100vh - 40px);overflow:auto;background:#060608;border:1px solid #3a3a40;padding:24px 28px 20px;box-shadow:0 24px 80px rgba(0,0,0,.85);display:grid;gap:14px;align-content:start}
+#nw-tour .st{font:700 10px/1.4 var(--wide);letter-spacing:.22em;color:#77767A;text-transform:uppercase}
+#nw-tour h2{font:700 20px/1.35 var(--wide);letter-spacing:.08em;text-transform:uppercase;margin:0}
+#nw-tour p{margin:0;color:#cfcec8;font-size:15px;line-height:1.55;max-width:62ch}
+#nw-tour .ill{display:flex;justify-content:center;padding:6px 0}#nw-tour .ill svg{max-width:100%;height:auto}
+#nw-tour .cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+#nw-tour .cd{border-top:3px solid var(--c);padding-top:10px;display:grid;gap:6px;align-content:start}
+#nw-tour .cd h4{margin:0;font:700 13px/1.3 var(--wide);letter-spacing:.12em;text-transform:uppercase;color:var(--c)}
+#nw-tour .cd .db{font:600 12px var(--sans);color:#fff;letter-spacing:.06em}
+#nw-tour .cd p{font-size:13px;line-height:1.45}#nw-tour .cd p.j{color:#F2F1EC}
+#nw-tour .faces{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+#nw-tour .faces div{display:grid;gap:6px;justify-items:center;text-align:center}#nw-tour .faces b{font:700 11px var(--wide);letter-spacing:.14em}#nw-tour .faces span{font-size:12.5px;color:#cfcec8;line-height:1.4}
+#nw-tour .nav{display:flex;align-items:center;gap:10px;border-top:1px solid #1d1d22;padding-top:14px}
+#nw-tour .dots{display:flex;gap:6px;margin-right:auto}#nw-tour .dots i{width:7px;height:7px;border-radius:50%;background:#2e2e34}#nw-tour .dots i.on{background:#fff}
+#nw-tour .nav button{border:1px solid #3a3a40;color:#fff;padding:8px 14px}#nw-tour .nav button.go{background:#F2F1EC;color:#000;font-weight:700;border-color:#F2F1EC}
+@media (max-width:640px){#nw-tour{padding:0}#nw-tour .bx{max-height:100%;height:100%;border:0;padding:18px 16px}#nw-tour .cards,#nw-tour .faces{grid-template-columns:1fr 1fr}}
 @media (max-width:860px){#nwk{right:0;padding:64px 8px 8px}body.pg-net .stage{height:min(100vw + 70px,80vh)}}`;
 document.head.appendChild(style);
 const host=document.createElement('div');host.id='nwk';host.hidden=true;
 host.innerHTML='<canvas aria-label="Block plan with zone points, Voronoi cells and faces"></canvas><div class="nw-tip" hidden></div>';
 stage.appendChild(host);
+const tt=document.createElement('div');tt.id='nw-tt';tt.hidden=true;tt.setAttribute('role','tooltip');document.body.appendChild(tt);
 const cv=host.querySelector('canvas'),ctx=cv.getContext('2d'),tip=host.querySelector('.nw-tip');
-let V={s:1,ox:0,oy:0,W:0,H:0},sel=null,hover=null,drag=null,ghost=null;
+let V={s:1,ox:0,oy:0,W:0,H:0},sel=null,hover=null,drag=null,ghost=null,busy=false;
 const toPx=p=>[V.ox+p[0]*V.s,V.oy+p[1]*V.s],toM=(x,y)=>[(x-V.ox)/V.s,(y-V.oy)/V.s];
 function fit(){const W=cv.clientWidth,H=cv.clientHeight;if(!W||!H)return;const dpr=devicePixelRatio||1;cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);
   const s=Math.min((W-16)/S,(H-34)/S);V={s,ox:(W-S*s)/2,oy:(H-22-S*s)/2,W,H};draw()}
+
+/* tooltips: any element with data-nt="Title|Text" in the panel or the guide */
+function ttShow(el){const[h,b]=(el.dataset.nt||'').split('|');tt.innerHTML=(b!=null?`<b>${esc(h)}</b>${esc(b)}`:esc(h)).replace(/\n/g,'<br>');tt.hidden=false;
+  const r=el.getBoundingClientRect(),w=tt.offsetWidth,hh=tt.offsetHeight;let x=r.left+r.width/2-w/2,y=r.bottom+8;
+  x=clamp(x,8,innerWidth-w-8);if(y+hh>innerHeight-8)y=r.top-hh-8;tt.style.left=x+'px';tt.style.top=y+'px'}
+const ttHide=()=>{tt.hidden=true};
+for(const ev of['pointerover','focusin'])document.addEventListener(ev,e=>{const el=e.target.closest&&e.target.closest('[data-nt]');if(el&&!host.hidden)ttShow(el)});
+for(const ev of['pointerout','focusout'])document.addEventListener(ev,e=>{const el=e.target.closest&&e.target.closest('[data-nt]');if(el)ttHide()});
+const nt=(h,b)=>`data-nt="${esc(b==null?h:h+'|'+b)}"`;
 
 function strokeFace(c,e,color,w,T=toPx){const[ax,ay]=T(e.a),[bx,by]=T(e.b),dx=bx-ax,dy=by-ay,L=Math.hypot(dx,dy);if(L<.5)return;
   const ux=dx/L,uy=dy/L,nx=-uy,ny=ux;c.strokeStyle=color;c.lineWidth=w;c.lineJoin='round';c.lineCap='round';c.beginPath();
@@ -204,24 +309,19 @@ function strokeFace(c,e,color,w,T=toPx){const[ax,ay]=T(e.a),[bx,by]=T(e.b),dx=bx
   c.stroke()}
 
 function draw(){if(host.hidden)return;const{W,H}=V;ctx.clearRect(0,0,W,H);
-  /* cells */
   for(const c of G.cells){if(c.poly.length<3)continue;ctx.beginPath();c.poly.forEach((p,k)=>{const[x,y]=toPx(p);k?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.closePath();
     ctx.globalAlpha=sel&&sel.type==='point'&&sel.i===c.i?.3:.15;ctx.fillStyle=Z(c.zone).col;ctx.fill();ctx.globalAlpha=1}
-  /* site */
   ctx.setLineDash([3,5]);ctx.strokeStyle='#5d5c62';ctx.lineWidth=1;ctx.beginPath();SITE.forEach((p,k)=>{const[x,y]=toPx(p);k?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.closePath();ctx.stroke();ctx.setLineDash([]);
-  /* keep-out rings while placing: where the chosen zone would sit too close to an existing point */
+  /* keep-out rings while placing */
   if(ghost){for(const p of st.points){if(p.zone===st.zone)continue;const m=NEED[p.zone][st.zone];if(!m)continue;const[x,y]=toPx([p.x,p.y]);
       ctx.beginPath();ctx.arc(x,y,Math.min(m,DIAG*1.5)*V.s,0,Math.PI*2);ctx.fillStyle='rgba(255,59,48,.06)';ctx.fill();ctx.strokeStyle='rgba(255,59,48,.35)';ctx.lineWidth=1;ctx.stroke()}}
-  /* selected point: its distance needs to every other zone */
   if(sel&&sel.type==='point'){const p=st.points[sel.i],[x,y]=toPx([p.x,p.y]);ctx.save();ctx.setLineDash([2,4]);
     for(const z of ZONES){if(z.id===p.zone)continue;const m=NEED[p.zone][z.id];if(!m||m>DIAG*1.5)continue;ctx.beginPath();ctx.arc(x,y,m*V.s,0,Math.PI*2);ctx.strokeStyle=z.col;ctx.globalAlpha=.55;ctx.lineWidth=1;ctx.stroke()}
     ctx.restore()}
-  /* faces */
   for(const e of G.edges){const on=(hover&&hover.type==='edge'&&hover.e===e)||(sel&&sel.type==='edge'&&sel.e===e);
     if(on)strokeFace(ctx,e,'rgba(255,255,255,.28)',7);strokeFace(ctx,e,e.face.mat==='foam'?FOAM:INK,e.face.mat==='foam'?2:1.4)}
   for(const e of G.edges){if(!e.low||e.len*V.s<10)continue;const[mx,my]=toPx([(e.a[0]+e.b[0])/2,(e.a[1]+e.b[1])/2]);
     ctx.fillStyle=WARN;ctx.beginPath();ctx.moveTo(mx,my-3.5);ctx.lineTo(mx+3.5,my);ctx.lineTo(mx,my+3.5);ctx.lineTo(mx-3.5,my);ctx.closePath();ctx.fill()}
-  /* pairs that are too close (for the selected point, or all when nothing is selected) */
   const pr=PR.filter(q=>!q.ok&&(!sel||sel.type!=='point'||q.i===sel.i||q.j===sel.i));
   ctx.save();ctx.setLineDash([4,4]);ctx.strokeStyle=BAD;ctx.lineWidth=1.2;ctx.globalAlpha=sel&&sel.type==='point'?.9:.28;
   for(const q of pr){const a=toPx([st.points[q.i].x,st.points[q.i].y]),b=toPx([st.points[q.j].x,st.points[q.j].y]);ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.stroke()}
@@ -229,30 +329,28 @@ function draw(){if(host.hidden)return;const{W,H}=V;ctx.clearRect(0,0,W,H);
   if(sel&&sel.type==='point'){ctx.font="600 11px 'Space Grotesk',sans-serif";ctx.textAlign='center';ctx.textBaseline='middle';
     for(const q of pr){const a=toPx([st.points[q.i].x,st.points[q.i].y]),b=toPx([st.points[q.j].x,st.points[q.j].y]),t=`${Math.round(q.d)} / ${q.n.m>999?'999+':Math.round(q.n.m)} m`;
       const mx=(a[0]+b[0])/2,my=(a[1]+b[1])/2,w=ctx.measureText(t).width+8;ctx.fillStyle='#000';ctx.fillRect(mx-w/2,my-8,w,16);ctx.fillStyle=BAD;ctx.fillText(t,mx,my)}}
-  /* points */
   st.points.forEach((p,i)=>{const[x,y]=toPx([p.x,p.y]),on=sel&&sel.type==='point'&&sel.i===i,col=Z(p.zone).col;
     ctx.save();ctx.shadowColor=col;ctx.shadowBlur=on?16:9;ctx.beginPath();ctx.arc(x,y,on?8:6.5,0,Math.PI*2);ctx.fillStyle=col;ctx.fill();ctx.restore();
     if(on){ctx.beginPath();ctx.arc(x,y,12,0,Math.PI*2);ctx.strokeStyle='#fff';ctx.lineWidth=1.2;ctx.stroke()}
     ctx.fillStyle='#000';ctx.font="700 8.5px Syncopate,'Space Grotesk',sans-serif";ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(p.zone),x+.5,y+.5)});
-  /* ghost point under the cursor */
   if(ghost){const[x,y]=toPx(ghost),ok=!st.points.some(p=>p.zone!==st.zone&&dist([p.x,p.y],ghost)<NEED[p.zone][st.zone]);
     ctx.beginPath();ctx.arc(x,y,7,0,Math.PI*2);ctx.strokeStyle=ok?Z(st.zone).col:BAD;ctx.lineWidth=1.5;ctx.setLineDash([2,2]);ctx.stroke();ctx.setLineDash([])}
-  /* scale bar */
   const sx=V.ox,sy=V.oy+S*V.s+14,L=20*V.s;ctx.strokeStyle='#F2F1EC';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(sx,sy);ctx.lineTo(sx+L,sy);ctx.moveTo(sx,sy-4);ctx.lineTo(sx,sy+4);ctx.moveTo(sx+L,sy-4);ctx.lineTo(sx+L,sy+4);ctx.stroke();
   ctx.fillStyle='#8d8c92';ctx.font="11px 'Space Grotesk',sans-serif";ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillText('20 m · block 113.3 m*',sx+L+8,sy);
-  if(st.example){ctx.textAlign='right';ctx.fillText('EXAMPLE NETWORK',V.ox+S*V.s,sy)}}
+  if(st.name){ctx.textAlign='right';ctx.fillText(st.name.toUpperCase(),V.ox+S*V.s,sy)}}
 
-/* ---------------------------------------------------------------- hit testing and tooltips */
+/* ---------------------------------------------------------------- hit testing and plan tooltips */
 function hit(x,y){for(let i=st.points.length-1;i>=0;i--){const[px,py]=toPx([st.points[i].x,st.points[i].y]);if(Math.hypot(px-x,py-y)<=11)return{type:'point',i}}
   let best=null,bd=7;for(const e of G.edges){const[ax,ay]=toPx(e.a),[bx,by]=toPx(e.b),dx=bx-ax,dy=by-ay,L2=dx*dx+dy*dy,t=L2?clamp(((x-ax)*dx+(y-ay)*dy)/L2,0,1):0,d=Math.hypot(ax+dx*t-x,ay+dy*t-y);if(d<bd){bd=d;best={type:'edge',e}}}
   return best}
-const zl=z=>z==null?'site edge':'Zone '+z;
+const zl=z=>z==null?'site edge':`${Z(z).short} (${z})`;
 const conf=c=>c==='none'?'no data':c;
 function sides(e){const f=e.face;if(f.shape!=='curved')return[{side:'Both sides',verb:f.verb,conf:f.conf,ev:f.ev}];
-  if(e.boundary){const o=e.rule.into==='out';return[{side:o?'Street side':`Zone ${e.zi} side`,...f.bulge},{side:o?`Zone ${e.zi} side`:'Street side',...f.hollow}]}
-  const other=e.rule.into===e.zi?e.zj:e.zi;return[{side:`Zone ${e.rule.into} side`,...f.bulge},{side:`Zone ${other} side`,...f.hollow}]}
-function showTip(ev,h){if(!h||h.type!=='edge'){tip.hidden=true;return}const e=h.e;
-  tip.innerHTML=`<b>${zl(e.zi)} ↔ ${zl(e.zj)} · ${e.len.toFixed(1)} m</b>${esc(e.face.label)}${e.rule.star?' <span class="nw-star">*</span>':''}`+sides(e).map(l=>`<div>${esc(l.side)}: ${esc(l.verb)} (${conf(l.conf)})</div>`).join('')+(e.low?`<div style="color:${WARN}">◆ low sound not controlled by faces</div>`:'');
+  if(e.boundary){const o=e.rule.into==='out';return[{side:o?'Street side':`${zl(e.zi)} side`,...f.bulge},{side:o?`${zl(e.zi)} side`:'Street side',...f.hollow}]}
+  const other=e.rule.into===e.zi?e.zj:e.zi;return[{side:`${zl(e.rule.into)} side`,...f.bulge},{side:`${zl(other)} side`,...f.hollow}]}
+function showTip(ev,h){if(!h){tip.hidden=true;return}
+  if(h.type==='point'){const p=st.points[h.i],z=Z(p.zone);tip.innerHTML=`<b style="color:${z.col}">${esc(z.short)} · ${z.db[0]}–${z.db[1]}${z.plus?'+':''} dB</b>${esc(z.name)}`}
+  else{const e=h.e;tip.innerHTML=`<b>${esc(zl(e.zi))} ↔ ${esc(zl(e.zj))} · ${e.len.toFixed(1)} m</b>${esc(e.face.label)}${e.rule.star?' <span class="nw-star">*</span>':''}`+sides(e).map(l=>`<div>${esc(l.side)}: ${esc(l.verb)} (${conf(l.conf)})</div>`).join('')+(e.low?`<div style="color:${WARN}">◆ low sound not controlled by faces</div>`:'')}
   const r=host.getBoundingClientRect();tip.hidden=false;let x=ev.clientX-r.left+14,y=ev.clientY-r.top+14;
   if(x+tip.offsetWidth>r.width)x=Math.max(4,ev.clientX-r.left-tip.offsetWidth-14);if(y+tip.offsetHeight>r.height)y=Math.max(4,ev.clientY-r.top-tip.offsetHeight-14);
   tip.style.left=x+'px';tip.style.top=y+'px'}
@@ -260,115 +358,180 @@ function showTip(ev,h){if(!h||h.type!=='edge'){tip.hidden=true;return}const e=h.
 /* ---------------------------------------------------------------- panel */
 let PR=[];
 const dot=z=>`<i style="background:${Z(z).col};color:${Z(z).col}"></i>`;
+const zoneTip=z=>nt(`${z.short} · ${z.db[0]}–${z.db[1]}${z.plus?'+':''} dB`,`${z.name}. ${z.what}\n${z.job}`);
 function text(){
   hudL.innerHTML='<div class="layername">Network builder</div><div style="color:var(--mute)">First draft · zones, cells and faces from Phase 1</div>';hudR.innerHTML='';hudB.innerHTML='';
-  panel.innerHTML=`<h2>Network builder</h2><p class="lead">Place zone points on the block. Each grows a cell, every shared edge becomes a tested face, and each pair of zones gets the distance it needs.</p>
-  <h3>Place a point</h3><div class="nw-z" id="nw-zones"></div>
-  <p>Click the plan to place. Red rings show where the chosen zone would be too close. Drag a point to move it, click it to inspect.</p>
-  <h3>Safest layout</h3><div class="nw-cnt" id="nw-cnt"></div>
-  <div class="row"><button id="nw-safe">Safest layout</button><button id="nw-improve">Improve current</button><button id="nw-ex">Example</button><button id="nw-clear">Clear</button></div>
+  panel.innerHTML=`<div class="nw-head"><h2>Network builder</h2><button class="nw-ic" id="nw-help" aria-label="How it works" ${nt('How it works','Step-by-step guide to the zones, cells, walls and safety checks.')}>${icon('help',18)}</button></div>
+  <h3>Zones</h3><div class="nw-z" id="nw-zones"></div>
+  <h3>Mix</h3><div class="nw-mix" id="nw-mix"></div>
+  <div class="nw-acts">
+    <button class="main" id="nw-safe" ${nt('Safest layout','Places this mix on the block: Quiet wrapped by Core and Collective first, then every zone pair as far apart as it needs.')}>${icon('safe',18)}Safest layout</button>
+    <button id="nw-gen" ${nt('Generate','Picks a random mix with every zone (at least one Fabrication & utilities), runs Safest layout four times and keeps the safest. Press again for another.')}>${icon('gen',18)}Generate</button>
+    <button id="nw-improve" ${nt('Improve','Nudges the points you have now toward a safer layout without starting over.')}>${icon('imp',18)}Improve</button>
+    <button id="nw-clear" ${nt('Clear','Removes every point so you can place your own.')}>${icon('clear',18)}Clear</button></div>
   <p id="nw-msg" role="status"></p>
-  <h3>Safety</h3><ul class="nw-sum" id="nw-sum"></ul>
+  <h3>Safety</h3><div id="nw-sum"></div>
+  <h3>Layers</h3>
+  <div class="nw-save"><input id="nw-name" placeholder="Name this layer" aria-label="Layer name" maxlength="40"><button id="nw-savebtn" ${nt('Save layer','Keeps this layout, its mix and its wall rules in this browser.')}>${icon('save',14)}Save</button></div>
+  <ul class="nw-list" id="nw-list"></ul>
   <h3>Selected</h3><div id="nw-insp"></div>
-  <h3>Distance each pair needs (m)<span class="nw-star"> *</span></h3><div id="nw-need"></div>
-  <h3>Edge rules</h3><p>From each zone's dB range (middle). Gap under ${T1} dB → straight plastic, under ${T2} dB → zigzag plastic, otherwise zigzag foam<span class="nw-star">*</span>.</p><div class="nw-rules" id="nw-rules"></div>
-  <div class="row" style="margin-top:8px"><button id="nw-reset">Reset rules</button><button id="nw-copy">Copy network JSON</button></div>
-  <h3>Faces</h3><p><span style="color:${INK}">White</span> = plastic, <span style="color:${FOAM}">cyan</span> = foam. Straight, zigzag or curved as drawn. <span style="color:${WARN}">◆</span> = edge next to Zone 5 or 6, mostly low sound, which no tested face controlled.</p>
-  <p class="note"><span class="nw-star">*</span> Draft choices to check, not test results: the block outline (a 113.3 m Cerdà block with 20 m chamfers, not the real site), the dB thresholds, the site-edge faces, the 1–2 edge, which sound group stands for each zone, and the distance model. Face effects come from the 1:17 corridor tests, far receiver vs the bare corridor.</p>`;
-  $('nw-safe').onclick=()=>run(true);$('nw-improve').onclick=()=>run(false);
-  $('nw-ex').onclick=()=>{st.points=examplePoints();st.example=true;st.counts=countsNow();sel=null;commit();say('Example loaded.')};
-  $('nw-clear').onclick=()=>{st.points=[];st.example=false;sel=null;commit();say('Cleared. Click the plan to place a point.')};
-  $('nw-reset').onclick=()=>{st.rules=draftRules();commit();say('Rules reset to the draft.')};
+  <details class="nw-more" id="nw-dist"><summary>Distances <span class="nw-star">*</span></summary><div id="nw-need"></div></details>
+  <details class="nw-more" id="nw-rulesbox"><summary>Wall rules</summary><p>Gap between zone levels: under ${T1} dB → straight plastic, under ${T2} dB → zigzag plastic, otherwise zigzag foam<span class="nw-star">*</span>.</p><div class="nw-rules" id="nw-rules"></div>
+    <div class="row" style="margin-top:8px"><button id="nw-reset">Reset rules</button><button id="nw-copy">${icon('copy',13)} Copy JSON</button></div></details>
+  <details class="nw-more"><summary>Draft choices <span class="nw-star">*</span></summary><p><span class="nw-star">*</span> Not test results yet: the block outline (a 113.3 m Cerdà block with 20 m chamfers, not the real site), the dB thresholds, the site-edge walls, the Core–Quiet wall, which test sounds stand for each zone, the distance model, the starter mixes and Generate's ranges. Wall effects come from the 1:17 corridor tests.</p></details>`;
+  $('nw-help').onclick=()=>tour(0);
+  $('nw-safe').onclick=()=>run('safe');$('nw-improve').onclick=()=>run('improve');$('nw-gen').onclick=()=>run('gen');
+  $('nw-clear').onclick=()=>{st.points=[];st.name='';sel=null;commit();say('Cleared. Pick a zone and click the plan.')};
+  $('nw-savebtn').onclick=saveLayer;$('nw-name').onkeydown=e=>{if(e.key==='Enter')saveLayer()};
+  $('nw-reset').onclick=()=>{st.rules=draftRules();commit();say('Wall rules reset.')};
   $('nw-copy').onclick=copyJson;
-  renderZones();renderCounts();renderSum();renderInsp();renderNeed();renderRules()}
-let sayT=0;const say=t=>{const m=$('nw-msg');if(m)m.textContent=t;clearTimeout(sayT);sayT=setTimeout(()=>{const m=$('nw-msg');if(m)m.textContent=''},5000)};
-function run(fresh){const b=$(fresh?'nw-safe':'nw-improve');if(b){b.disabled=true;b.textContent='Working…'}
-  setTimeout(()=>{const err=layout(fresh);sel=null;commit();if(b){b.disabled=false;b.textContent=fresh?'Safest layout':'Improve current'}
-    if(err)say(err);else{const p=PR.length,ok=PR.filter(q=>q.ok).length;say(`${ok} of ${p} zone pairs now get their distance.`)}},30)}
+  renderZones();renderMix();renderSum();renderList();renderInsp();renderNeed();renderRules()}
+let sayT=0;const say=t=>{const m=$('nw-msg');if(m)m.textContent=t;clearTimeout(sayT);sayT=setTimeout(()=>{const m=$('nw-msg');if(m)m.textContent=''},6000)};
+const mixTxt=c=>c.map((n,k)=>n+' '+ZONES[k].short).join(' · ');
+function setBusy(b,label){busy=b;for(const id of['nw-safe','nw-gen','nw-improve','nw-clear'])if($(id))$(id).disabled=b;if(label)say(label)}
+function run(kind){if(busy)return;setBusy(true,kind==='gen'?'Generating…':'Working…');
+  if(kind==='gen'){let best=null,k=0;const step=()=>{const counts=randMix();st.counts=counts;layout(true,2);needTable();build();PR=pairs();const s=score();
+      const rank=(s.label==='Safe'?2:s.label==='Close'?1:0)*1e3+s.z2ok/Math.max(1,s.z2)*100+s.ok/Math.max(1,s.fit);
+      if(!best||rank>best.rank)best={rank,pts:st.points.slice(),counts,s};
+      if(++k<4){say(`Generating… ${k} of 4`);setTimeout(step,20);return}
+      st.points=best.pts;st.counts=best.counts;st.name='Generated';sel=null;commit();setBusy(false);
+      say(`${best.s.label}: ${mixTxt(best.counts)}.`)};setTimeout(step,30);return}
+  setTimeout(()=>{rnd=Math.random;const err=layout(kind==='safe');if(kind==='safe')st.name='Safest layout';sel=null;commit();setBusy(false);
+    if(err)say(err);else{const s=score();say(`${s.label}: ${s.ok} of ${s.fit} zone pairs at their distance.`)}},30)}
+function loadStarter(sx){if(busy)return;setBusy(true,`Building ${sx.name}…`);
+  setTimeout(()=>{st.counts=sx.counts.slice();rnd=seeded(sx.seed);layout(true,3);rnd=Math.random;st.name=sx.name;sel=null;commit();setBusy(false);
+    const s=score();say(`${sx.name}: ${s.label}.`)},30)}
 function renderZones(){const box=$('nw-zones');if(!box)return;
-  box.innerHTML=ZONES.map(z=>`<button data-z="${z.id}" aria-pressed="${st.zone===z.id}">${dot(z.id)}${z.id} ${esc(z.short)}<small>${z.db[0]}–${z.db[1]}${z.plus?'+':''}</small></button>`).join('');
+  box.innerHTML=ZONES.map(z=>`<button data-z="${z.id}" aria-pressed="${st.zone===z.id}" ${zoneTip(z)}>${dot(z.id)}${z.id} ${esc(z.short)}<small>${z.db[0]}–${z.db[1]}${z.plus?'+':''} dB</small></button>`).join('');
   box.querySelectorAll('button').forEach(b=>b.onclick=()=>{st.zone=+b.dataset.z;renderZones();draw()})}
-function renderCounts(){const box=$('nw-cnt');if(!box)return;
-  box.innerHTML=ZONES.map((z,k)=>`<div>${dot(z.id).replace('<i','<i title="'+esc(z.name)+'"')}<b>${st.counts[k]}</b><span><button data-k="${k}" data-d="-1" aria-label="Fewer zone ${z.id}">−</button><button data-k="${k}" data-d="1" aria-label="More zone ${z.id}">+</button></span></div>`).join('');
-  box.querySelectorAll('button').forEach(b=>b.onclick=()=>{const k=+b.dataset.k;st.counts[k]=clamp(st.counts[k]+ +b.dataset.d,0,20);save();renderCounts()})}
-function renderSum(){const box=$('nw-sum');if(!box)return;
-  const ok=PR.filter(q=>q.ok).length,worst=PR.filter(q=>!q.ok).sort((a,b)=>b.n.m-b.d-(a.n.m-a.d))[0];
-  const cant=new Set(PR.filter(q=>q.n.m>DIAG).map(q=>pk(st.points[q.i].zone,st.points[q.j].zone)));
-  const z2=st.points.map((p,i)=>i).filter(i=>st.points[i].zone===2),z2x=z2.filter(i=>exposed(i).length),low=G.edges.filter(e=>e.low).length;
-  box.innerHTML=`<li><span>Zone pairs at their distance</span><b class="${ok===PR.length?'ok':'bad'}">${ok} / ${PR.length}</b></li>`+
-    (worst?`<li><span>Worst: Zone ${st.points[worst.i].zone} ↔ ${st.points[worst.j].zone}</span><b class="bad">${Math.round(worst.d)} of ${worst.n.m>999?'999+':Math.round(worst.n.m)} m</b></li>`:'')+
-    (cant.size?`<li><span>Can't fit in the block at all</span><b class="bad">${[...cant].map(k=>k.replace('-','↔')).join(', ')}</b></li>`:'')+
-    (z2.length?`<li><span>Zone 2 cells enclosed by Zones 1–3</span><b class="${z2x.length?'wn':'ok'}">${z2.length-z2x.length} / ${z2.length}</b></li>`:'')+
-    `<li><span>Edges next to Zone 5 or 6 ◆</span><b class="${low?'wn':''}">${low}</b></li>`}
+function renderMix(){const box=$('nw-mix');if(!box)return;
+  box.innerHTML=ZONES.map((z,k)=>`<div style="--c:${z.col}" ${nt(z.short,`How many ${z.short} points Safest layout places.`)}><b>${st.counts[k]}</b><span><button data-k="${k}" data-d="-1" aria-label="Fewer ${z.short}">−</button><button data-k="${k}" data-d="1" aria-label="More ${z.short}">+</button></span></div>`).join('');
+  box.querySelectorAll('button').forEach(b=>b.onclick=()=>{const k=+b.dataset.k;st.counts[k]=clamp(st.counts[k]+ +b.dataset.d,0,20);save();renderMix()})}
+function renderSum(){const box=$('nw-sum');if(!box)return;const s=score();
+  const why=s.label==='Safe'?'Every Quiet cell is wrapped by Core and Collective, and every zone pair that can fit in the block has its distance.':s.label==='Close'?'Quiet is wrapped, but some zone pairs are closer than they need to be.':s.label==='Unsafe'?'A Quiet cell touches a louder zone or the street.':'No points yet.';
+  box.innerHTML=`<span class="nw-badge ${s.label}" ${nt(s.label,why)}>${s.label}</span>${s.all6||!st.points.length?'':` <span class="nw-star" ${nt('Missing zones','A full network has all six zones, including at least one Fabrication & utilities.')}>missing zones</span>`}
+  ${s.cant.length?`<p style="margin:8px 0 0;color:${BAD};font-size:12.5px">Except ${s.cant.map(k=>k.split('-').map(z=>Z(+z).short).join(' ↔ ')).join(', ')}: they need more room than the block has.</p>`:''}
+  <div class="nw-tiles">
+    <div class="${s.ok===s.fit?'ok':'bad'}" ${nt('Distances',`${s.ok} of ${s.fit} zone pairs are at least as far apart as they need to be. Select a point to see its red links.`)}>${icon('pairs')}<b>${s.ok}/${s.fit}</b></div>
+    <div class="${s.z2ok===s.z2?'ok':'wn'}" ${nt('Quiet wrapped',`${s.z2ok} of ${s.z2} Quiet cells touch only Core, Quiet or Collective.`)}>${icon('wrap')}<b>${s.z2ok}/${s.z2}</b></div>
+    <div class="${s.low?'wn':''}" ${nt('Low rumble ◆',`${s.low} walls sit next to Fabrication or Industrial. Their sound is mostly low, and no tested wall controlled low sound.`)}>${icon('low')}<b>${s.low}</b></div>
+    <div class="${s.cant.length?'bad':''}" ${nt("Can't fit",s.cant.length?`These pairs need more distance than the whole block has: ${s.cant.map(k=>k.split('-').map(z=>Z(+z).short).join(' ↔ ')).join(', ')}. Distance alone can't protect them.`:'Every zone pair can fit its distance in this block.')}>${icon('cant')}<b>${s.cant.length}</b></div></div>`}
+function renderList(){const box=$('nw-list');if(!box)return;
+  box.innerHTML=STARTERS.map(sx=>`<li><button class="ld" data-s="${sx.id}" ${nt(sx.name+' (starter)',sx.tip+'\n'+mixTxt(sx.counts))}>${esc(sx.name)}<small>starter</small></button><span></span><span></span></li>`).join('')+
+    saved.map((L,i)=>`<li><button class="ld" data-i="${i}" ${nt(L.name,`${mixTxt(L.counts)}\nSaved ${new Date(L.time).toLocaleString()}`)}>${esc(L.name)}<small>${new Date(L.time).toLocaleDateString()}</small></button><span class="nw-badge ${L.label}">${L.label}</span><button class="dl" data-del="${i}" aria-label="Delete ${esc(L.name)}">${icon('x',12)}</button></li>`).join('');
+  box.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>loadStarter(STARTERS.find(s=>s.id===b.dataset.s)));
+  box.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{const L=saved[+b.dataset.i];st.points=L.points.map(p=>({...p}));st.counts=L.counts.slice();st.rules=Object.assign(draftRules(),L.rules||{});
+    if(L.r0)st.r0=L.r0;if(L.spread)st.spread=L.spread;st.name=L.name;sel=null;commit();say(`Loaded ${L.name}.`)});
+  box.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{if(!b.classList.contains('arm')){b.classList.add('arm');b.textContent='Delete?';setTimeout(()=>{if(b.isConnected){b.classList.remove('arm');b.innerHTML=icon('x',12)}},3000);return}
+    const L=saved.splice(+b.dataset.del,1)[0];storeSaved();renderList();say(`Deleted ${L.name}.`)})}
+function saveLayer(){if(!st.points.length){say('Nothing to save yet.');return}const inp=$('nw-name'),s=score();
+  const name=(inp.value||'').trim()||`Layer ${saved.length+1}`;
+  saved.unshift({name,time:new Date().toISOString(),points:st.points.map(p=>({...p})),counts:countsNow(),rules:st.rules,r0:st.r0,spread:st.spread,label:s.label});
+  if(!storeSaved()){saved.shift();say('This browser would not save it (storage full or blocked).');return}
+  st.name=name;inp.value='';renderList();draw();say(`Saved ${name}.`)}
 function renderInsp(){const box=$('nw-insp');if(!box)return;
-  if(!sel){box.innerHTML='<p>Nothing selected. Click a point or an edge on the plan.</p>';return}
+  if(!sel){box.innerHTML='<p>Click a point or a wall on the plan.</p>';return}
   if(sel.type==='point'){const p=st.points[sel.i],z=Z(p.zone),c=G.cells[sel.i];
     const rows=ZONES.filter(o=>o.id!==p.zone&&NEED[p.zone][o.id]>0).map(o=>{const near=st.points.filter(q=>q.zone===o.id).map(q=>dist([q.x,q.y],[p.x,p.y]));const n=NEED[p.zone][o.id],d=near.length?Math.min(...near):null;
-      return`<dt>${dot(o.id).replace('<i','<i style="display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;background:'+o.col+'"')} Zone ${o.id}</dt><dd>needs ${n>999?'999+':Math.round(n)} m · ${d==null?'none placed':`nearest ${Math.round(d)} m ${d>=n?'<span style="color:#6CFFAE">✓</span>':'<span style="color:'+BAD+'">✗</span>'}`}</dd>`}).join('');
-    box.innerHTML=`<dl class="nw-kv"><dt>Zone</dt><dd>${z.id} · ${esc(z.name)}</dd><dt>Target</dt><dd>${z.db[0]}–${z.db[1]}${z.plus?'+':''} dB</dd><dt>Cell</dt><dd>${c?Math.round(c.area):'—'} m² · at ${p.x.toFixed(1)}, ${p.y.toFixed(1)} m</dd>${rows}</dl>
-      <div class="sel"><select id="nw-pz" aria-label="Change zone">${ZONES.map(o=>`<option value="${o.id}"${o.id===p.zone?' selected':''}>Zone ${o.id} · ${esc(o.name)}</option>`).join('')}</select><button id="nw-del">Delete</button></div>`+
-      (p.zone===2?(()=>{const ex=exposed(sel.i);return`<p style="color:${ex.length?WARN:'var(--mute)'}">${ex.length?`Not enclosed: touches ${[...new Set(ex.map(e=>zl(e.i===sel.i?e.zj:e.zi)))].join(', ')}. Zone 2 should only meet Zones 1 and 3.`:'Enclosed: meets only Zones 1–3.'}</p>`})():'');
-    $('nw-pz').onchange=e=>{p.zone=+e.target.value;st.example=false;commit()};
-    $('nw-del').onclick=()=>{st.points.splice(sel.i,1);sel=null;st.example=false;commit()};return}
-  const e=sel.e;box.innerHTML=`<dl class="nw-kv"><dt>Edge</dt><dd>${zl(e.zi)} ↔ ${zl(e.zj)} · ${e.len.toFixed(1)} m</dd><dt>Face</dt><dd>${esc(e.face.label)}${e.rule.star?' <span class="nw-star">*</span>':''}</dd><dt>Rule</dt><dd>${esc(e.rule.why)}</dd></dl>`+
+      return`<dt><i style="display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;background:${o.col}"></i>${esc(o.short)}</dt><dd>${d==null?'—':`${Math.round(d)} m`} of ${n>999?'999+':Math.round(n)} m ${d==null?'':d>=n?'<span style="color:#6CFFAE">✓</span>':'<span style="color:'+BAD+'">✗</span>'}</dd>`}).join('');
+    box.innerHTML=`<dl class="nw-kv"><dt>Zone</dt><dd style="color:${z.col}" ${zoneTip(z)}>${esc(z.short)} · ${z.db[0]}–${z.db[1]}${z.plus?'+':''} dB</dd><dt>Cell</dt><dd>${c?Math.round(c.area):'—'} m²</dd>${rows}</dl>
+      <div class="sel"><select id="nw-pz" aria-label="Change zone">${ZONES.map(o=>`<option value="${o.id}"${o.id===p.zone?' selected':''}>${o.id} · ${esc(o.short)}</option>`).join('')}</select><button id="nw-del">Delete</button></div>`+
+      (p.zone===2?(()=>{const ex=exposed(sel.i);return ex.length?`<p style="color:${WARN}">Not wrapped: touches ${[...new Set(ex.map(e=>zl(e.i===sel.i?e.zj:e.zi)))].join(', ')}.</p>`:''})():'');
+    $('nw-pz').onchange=e=>{p.zone=+e.target.value;commit()};
+    $('nw-del').onclick=()=>{st.points.splice(sel.i,1);sel=null;commit()};return}
+  const e=sel.e;box.innerHTML=`<dl class="nw-kv"><dt>Wall</dt><dd>${esc(zl(e.zi))} ↔ ${esc(zl(e.zj))} · ${e.len.toFixed(1)} m</dd><dt>Face</dt><dd>${esc(e.face.label)}${e.rule.star?' <span class="nw-star">*</span>':''}</dd></dl>`+
     sides(e).map(l=>`<dl class="nw-kv"><dt>${esc(l.side)}</dt><dd><b>${esc(l.verb)}</b><span class="nw-pill ${l.conf}">${conf(l.conf)}</span><br><span style="color:var(--mute)">${esc(l.ev)}</span></dd></dl>`).join('')+
     (e.low?`<p style="color:${WARN}">◆ ${LOW_NOTE}</p>`:'')}
 function renderNeed(){const box=$('nw-need');if(!box)return;
-  box.innerHTML=`<table class="nw-need"><thead><tr><th></th>${ZONES.map(z=>`<th>${dot(z.id).replace('<i','<i style="background:'+z.col+'"')}${z.id}</th>`).join('')}</tr></thead><tbody>`+
-    ZONES.map(a=>`<tr><th>${dot(a.id).replace('<i','<i style="background:'+a.col+'"')}${a.id}</th>${ZONES.map(b=>{const m=NEED[a.id][b.id];return a.id===b.id||!m?'<td class="z">·</td>':`<td class="${m>DIAG?'far':''}" title="${esc(tipNeed(a.id,b.id))}">${m>999?'999+':m<10?m.toFixed(1):Math.round(m)}</td>`}).join('')}</tr>`).join('')+'</tbody></table>'+
-    `<p>Louder zone's top level minus the quieter zone's top level, plus the face's Phase 1 change for the louder zone's sounds; the level falls <b>${st.spread} dB</b> each time the distance from <b>${st.r0} m</b> doubles. Red: longer than the block's diagonal.</p>
-    <div class="nw-seg">Spreading <button id="nw-sp6" aria-pressed="${st.spread===6}">6 dB · point</button><button id="nw-sp3" aria-pressed="${st.spread===3}">3 dB · line</button></div>
-    <div class="ctl"><label for="nw-r0">Level measured at</label><output id="nw-r0-o">${st.r0} m</output><input type="range" id="nw-r0" min="1" max="10" step="1" value="${st.r0}"></div>`;
+  box.innerHTML=`<table class="nw-need"><thead><tr><th></th>${ZONES.map(z=>`<th ${nt(z.short)}><i style="background:${z.col}"></i>${z.id}</th>`).join('')}</tr></thead><tbody>`+
+    ZONES.map(a=>`<tr><th ${nt(a.short)}><i style="background:${a.col}"></i>${a.id}</th>${ZONES.map(b=>{const m=NEED[a.id][b.id];return a.id===b.id||!m?'<td class="z">·</td>':`<td class="${m>DIAG?'far':''}" tabindex="0" ${nt(`${a.short} ↔ ${b.short}: ${m.toFixed(1)} m`,tipNeed(a.id,b.id))}>${m>999?'999+':m<10?m.toFixed(1):Math.round(m)}</td>`}).join('')}</tr>`).join('')+'</tbody></table>'+
+    `<p>Metres each pair needs. Hover a number for the working. Red: longer than the block.</p>
+    <div class="nw-seg"><span ${nt('Spreading','How fast sound fades with distance. 6 dB per doubling: a single source in the open. 3 dB: a long source such as a road.')}>Fades</span><button id="nw-sp6" aria-pressed="${st.spread===6}">6 dB</button><button id="nw-sp3" aria-pressed="${st.spread===3}">3 dB</button></div>
+    <div class="ctl"><label for="nw-r0" ${nt('Level measured at','Distance from a zone at which its dB range applies.')}>Level at</label><output id="nw-r0-o">${st.r0} m</output><input type="range" id="nw-r0" min="1" max="10" step="1" value="${st.r0}"></div>`;
   $('nw-sp6').onclick=()=>{st.spread=6;commit()};$('nw-sp3').onclick=()=>{st.spread=3;commit()};
   const r=$('nw-r0');r.oninput=()=>{$('nw-r0-o').textContent=r.value+' m'};r.onchange=()=>{st.r0=+r.value;commit()}}
-function tipNeed(a,b){const n=need(a,b);return`Zone ${n.src} top ${Z(n.src).db[1]} dB to Zone ${n.rcv} top ${Z(n.rcv).db[1]} dB = ${n.drop} dB drop; face ${n.face>0?'+':''}${n.face.toFixed(1)} dB (${GROUP[n.src]} sounds); ${st.r0} m × 2^(${(n.drop+n.face).toFixed(1)} / ${st.spread}) = ${n.m.toFixed(1)} m`}
+function tipNeed(a,b){const n=need(a,b);return`${Z(n.src).short} up to ${Z(n.src).db[1]} dB, ${Z(n.rcv).short} up to ${Z(n.rcv).db[1]} dB: ${n.drop} dB to lose. The wall between them adds ${n.face>0?'+':''}${n.face.toFixed(1)} dB (${GROUP[n.src]} sounds in the tests). Losing ${(n.drop+n.face).toFixed(1)} dB at ${st.spread} dB per doubling from ${st.r0} m takes ${n.m.toFixed(1)} m.`}
 function renderRules(){const box=$('nw-rules');if(!box)return;const keys=[];
   for(let a=1;a<=6;a++)for(let b=a;b<=6;b++)keys.push(pk(a,b));for(let a=1;a<=6;a++)keys.push('b-'+a);
   box.innerHTML=keys.map(k=>{const r=st.rules[k],[x,y]=k.startsWith('b-')?[+k.slice(2),null]:k.split('-').map(Number);const opts=[];
     for(const[fk,f]of Object.entries(FACES)){if(f.shape!=='curved')opts.push([fk+'|',f.label]);
       else if(y==null){opts.push([fk+'|out',f.label+', bulging out']);opts.push([fk+'|'+x,f.label+', bulging in'])}
-      else if(x===y)opts.push([fk+'|'+x,f.label]);else{opts.push([fk+'|'+x,`${f.label}, into ${x}`]);opts.push([fk+'|'+y,`${f.label}, into ${y}`])}}
+      else if(x===y)opts.push([fk+'|'+x,f.label]);else{opts.push([fk+'|'+x,`${f.label}, into ${Z(x).short}`]);opts.push([fk+'|'+y,`${f.label}, into ${Z(y).short}`])}}
     const cur=r.face+'|'+(FACES[r.face].shape==='curved'?r.into:''),gap=y==null?null:Math.abs(mid(Z(x))-mid(Z(y)));
-    return`<div class="nw-r"><span class="pr">${dot(x)}${x} ↔ ${y==null?'edge':dot(y)+y}</span><select data-k="${k}" aria-label="Face for ${zl(x)} and ${zl(y)}">${opts.map(([v,t])=>`<option value="${v}"${v===cur?' selected':''}>${esc(t)}</option>`).join('')}</select>
-      <small>${gap!=null?`gap ${gap.toFixed(1)} dB · `:''}${r.star?'<span class="nw-star">* </span>':''}${esc(r.why)}${LOW.has(x)||LOW.has(y)?` · <span style="color:${WARN}">◆ low</span>`:''}</small></div>`}).join('');
+    return`<div class="nw-r"><span class="pr" ${nt(`${Z(x).short} ↔ ${y==null?'street edge':Z(y).short}`,(gap!=null?`Gap ${gap.toFixed(1)} dB. `:'')+(r.star?'Draft choice: ':'')+r.why)}>${dot(x)}${x}↔${y==null?'edge':dot(y)+y}${r.star?'<span class="nw-star">*</span>':''}${LOW.has(x)||LOW.has(y)?`<span style="color:${WARN}">◆</span>`:''}</span><select data-k="${k}" aria-label="Wall between ${zl(x)} and ${zl(y)}">${opts.map(([v,t])=>`<option value="${v}"${v===cur?' selected':''}>${esc(t)}</option>`).join('')}</select></div>`}).join('');
   box.querySelectorAll('select').forEach(s=>s.onchange=()=>{const k=s.dataset.k,[face,into]=s.value.split('|'),x=k.startsWith('b-')?+k.slice(2):+k.split('-')[0];
     st.rules[k]={face,into:into==='out'?'out':into?+into:x,star:false,why:'set by you'};commit()})}
-function copyJson(){const out={units:'m',site:SITE,distance_model:{source:'louder zone top level',target:'quieter zone top level',spread_db_per_doubling:st.spread,r0_m:st.r0},
+function copyJson(){const out={name:st.name||null,units:'m',site:SITE,distance_model:{source:'louder zone top level',target:'quieter zone top level',spread_db_per_doubling:st.spread,r0_m:st.r0},
     points:st.points.map((p,i)=>({id:i,x:p.x,y:p.y,zone:p.zone})),
     cells:G.cells.map(c=>({point:c.i,zone:c.zone,area_m2:+c.area.toFixed(1),polygon:c.poly.map(p=>p.map(v=>+v.toFixed(2)))})),
     edges:G.edges.map(e=>({a:e.a.map(v=>+v.toFixed(2)),b:e.b.map(v=>+v.toFixed(2)),cells:e.boundary?[e.i]:[e.i,e.j],zones:e.boundary?[e.zi,'edge']:[e.zi,e.zj],length_m:+e.len.toFixed(2),face:e.rule.face,bulges_into:e.face.shape==='curved'?e.rule.into:null,low_sound:e.low,draft_choice:!!e.rule.star})),
     pairs:PR.map(q=>({a:q.i,b:q.j,distance_m:+q.d.toFixed(1),needs_m:+q.n.m.toFixed(1),ok:q.ok}))};
   navigator.clipboard.writeText(JSON.stringify(out,null,1)).then(()=>say('Network copied as JSON.'),()=>say('Copy was blocked by this browser.'))}
 
+/* ---------------------------------------------------------------- guide */
+const tourBox=document.createElement('div');tourBox.id='nw-tour';tourBox.hidden=true;tourBox.setAttribute('role','dialog');tourBox.setAttribute('aria-modal','true');tourBox.setAttribute('aria-label','How the network builder works');
+tourBox.innerHTML='<div class="bk"></div><div class="bx"></div>';document.body.appendChild(tourBox);
+const svgW=(w,h,inner)=>`<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img">${inner}</svg>`;
+const zc=id=>Z(id).col;
+function card(id){const z=Z(id);return`<div class="cd" style="--c:${z.col}"><h4>${esc(z.short)}</h4><div class="db">${z.db[0]}–${z.db[1]}${z.plus?'+':''} dB · ${esc(z.kind)}</div><p>${esc(z.what)}</p><p class="j">${esc(z.job)}</p></div>`}
+function steps(){const n26=need(2,6).m,n25=need(2,5).m;return[
+  {t:'One block, six kinds of sound',b:`<p>A city block can hold a bedroom and a rail hoist. They make very different sound. This builder helps you arrange them so loud activities don't spill into quiet ones.</p><p>You work on a plan of one block, ${S} m across: a stand-in Poblenou block, not the real site yet.</p>`,
+    ill:svgW(300,170,`<path d="M74 10H226L262 46V124L226 160H74L38 124V46Z" fill="none" stroke="#5d5c62" stroke-dasharray="3 5"/>${[[110,60,1],[150,52,2],[190,70,3],[120,118,4],[170,120,5],[215,110,6]].map(([x,y,z])=>`<circle cx="${x}" cy="${y}" r="7" fill="${zc(z)}"/><text x="${x}" y="${y+3.5}" text-anchor="middle" font-size="9" font-weight="700" fill="#000">${z}</text>`).join('')}`)},
+  {t:'The neighbourhood: Core, Quiet, Collective',b:`<p>Three zones make a neighbourhood. They sit in rings: the Core in the middle, Quiet homes around it, Collective life around those.</p><div class="cards">${card(1)}${card(2)}${card(3)}</div>`,
+    ill:svgW(220,150,`<circle cx="110" cy="75" r="68" fill="${zc(3)}" opacity=".22" stroke="${zc(3)}"/><circle cx="110" cy="75" r="44" fill="${zc(2)}" opacity=".3" stroke="${zc(2)}"/><circle cx="110" cy="75" r="19" fill="${zc(1)}" opacity=".55" stroke="${zc(1)}"/><text x="110" y="79" text-anchor="middle" font-size="9" font-weight="700" fill="#000">CORE</text><text x="110" y="47" text-anchor="middle" font-size="9" fill="#fff">QUIET</text><text x="110" y="20" text-anchor="middle" font-size="9" fill="#fff">COLLECTIVE</text>`)},
+  {t:'The district: Civic, Fabrication, Industrial',b:`<p>Three louder zones serve many neighbourhoods. They can sit anywhere in the network, but they need room.</p><div class="cards">${card(4)}${card(5)}${card(6)}</div>`},
+  {t:'A point becomes a cell',b:`<p>Every point you place claims the ground that is closer to it than to any other point. That area is its cell (a Voronoi cell). Move a point and every cell around it reshapes.</p>`,
+    ill:svgW(300,150,`<path d="M20 10H280V140H20Z" fill="none" stroke="#5d5c62" stroke-dasharray="3 5"/><path d="M120 10L135 70L20 95M135 70L200 85L210 10M200 85L190 140M135 70L120 140" fill="none" stroke="#F2F1EC"/>${[[70,45,1],[170,40,2],[245,60,3],[75,120,4],[160,110,3],[240,115,2]].map(([x,y,z])=>`<path d="" /><circle cx="${x}" cy="${y}" r="6" fill="${zc(z)}"/>`).join('')}`)},
+  {t:'Where two cells meet, a wall forms',b:`<p>The edge between two cells becomes a wall. Its shape and material come from our Phase 1 tests in the 1:17 box, picked by how different the two zones are.</p>
+    <div class="faces"><div>${svgW(90,26,'<path d="M5 13H85" stroke="#F2F1EC" stroke-width="1.6"/>')}<b>CARRY</b><span>Straight. Lets sound travel along it.</span></div>
+    <div>${svgW(90,26,'<path d="M5 13l5-5 5 5 5-5 5 5 5-5 5 5 5-5 5 5 5-5 5 5 5-5 5 5 5-5 5 5 5-5 5 5" fill="none" stroke="#F2F1EC" stroke-width="1.6"/>')}<b>FADE</b><span>Zigzag. Sound dies away along it.</span></div>
+    <div>${svgW(90,26,'<path d="M5 20Q45 0 85 20" fill="none" stroke="#F2F1EC" stroke-width="1.6"/>')}<b>PROJECT · FOCUS</b><span>Curved. Pushes sound out on the bulging side, gathers it on the hollow side.</span></div>
+    <div>${svgW(90,26,`<path d="M5 13H85" stroke="${FOAM}" stroke-width="2.2"/>`)}<b>TRIM</b><span>Foam (cyan). Takes off the highest pitches.</span></div></div>`},
+  {t:'Loud needs distance',b:`<p>The louder a neighbour, the further away it must be. When you choose a zone and move over the plan, red rings show where it would be too close.</p><p>Some pairs can't fit at all: Quiet and Industrial need about ${Math.round(n26)} m, more than the block. Quiet and Fabrication need about ${Math.round(n25)} m. Distance alone can't protect Quiet from Industrial.</p>`,
+    ill:svgW(300,130,`<circle cx="90" cy="65" r="55" fill="rgba(255,59,48,.08)" stroke="rgba(255,59,48,.5)"/><circle cx="90" cy="65" r="7" fill="${zc(5)}"/><circle cx="125" cy="60" r="7" fill="none" stroke="${BAD}" stroke-dasharray="2 2"/><circle cx="230" cy="70" r="7" fill="${zc(2)}"/><path d="M97 65H223" stroke="#F2F1EC" stroke-dasharray="3 3"/><text x="160" y="86" text-anchor="middle" font-size="10" fill="#cfcec8">${Math.round(n25)} m needed</text>`)},
+  {t:'Is it safe?',b:`<p><b style="color:#6CFFAE">Safe</b> means every Quiet cell is wrapped by Core and Collective (never touching a loud zone or the street), and every pair that can fit in the block has its distance.</p><p><span style="color:${WARN}">◆</span> marks walls next to Fabrication or Industrial. Their sound is mostly low rumble, and no wall in the tests controlled it. That is the next thing to test on the 3 × 3 grid.</p>`},
+  {t:'Build',b:`<p><b>Pick a zone and click the plan</b> to place it. Drag to move, click to inspect.</p><p><b>Safest layout</b> arranges your mix of zones. <b>Generate</b> picks a new random mix and makes it as safe as it can. <b>Starter layers</b> (Neighbourhood, Commercial, Industrial, Balanced) give you a place to begin.</p><p><b>Save</b> the ones you like. Hover any icon for help, and reopen this guide with ?.</p>`}]}
+let tourAt=0;
+function tour(i){const S=steps();tourAt=clamp(i,0,S.length-1);const s=S[tourAt],last=tourAt===S.length-1;
+  tourBox.querySelector('.bx').innerHTML=`<div class="st">Step ${tourAt+1} of ${S.length}</div><h2>${s.t}</h2>${s.ill?`<div class="ill">${s.ill}</div>`:''}${s.b}
+    <div class="nav"><div class="dots">${S.map((_,k)=>`<i class="${k===tourAt?'on':''}"></i>`).join('')}</div>${tourAt?'<button id="nw-tb">Back</button>':'<button id="nw-ts">Skip</button>'}<button class="go" id="nw-tn">${last?'Start building':'Next'}</button></div>`;
+  tourBox.hidden=false;ttHide();
+  const b=$('nw-tb');if(b)b.onclick=()=>tour(tourAt-1);const sk=$('nw-ts');if(sk)sk.onclick=endTour;
+  $('nw-tn').onclick=()=>last?endTour():tour(tourAt+1);$('nw-tn').focus()}
+function endTour(){tourBox.hidden=true;try{localStorage.setItem('sound-syntax-network-guide','seen')}catch(e){}}
+tourBox.querySelector('.bk').onclick=endTour;
+addEventListener('keydown',e=>{if(tourBox.hidden)return;if(e.key==='Escape')endTour();else if(e.key==='ArrowRight')$('nw-tn').click();else if(e.key==='ArrowLeft'&&tourAt)tour(tourAt-1);e.stopPropagation()},true);
+
 function commit(){needTable();build();PR=pairs();
   if(sel&&sel.type==='edge'){const o=sel.e;sel=null;const m=G.edges.find(e=>e.i===o.i&&e.j===o.j);if(m)sel={type:'edge',e:m}}
   if(sel&&sel.type==='point'&&!st.points[sel.i])sel=null;
-  save();draw();renderSum();renderInsp();renderNeed();renderRules();renderCounts()}
+  save();draw();renderSum();renderInsp();renderNeed();renderRules();renderMix()}
 
 /* ---------------------------------------------------------------- pointer */
 const pos=ev=>{const r=cv.getBoundingClientRect();return[ev.clientX-r.left,ev.clientY-r.top]};
-cv.addEventListener('pointerdown',ev=>{const[x,y]=pos(ev),h=hit(x,y);cv.setPointerCapture(ev.pointerId);
+cv.addEventListener('pointerdown',ev=>{if(busy)return;const[x,y]=pos(ev),h=hit(x,y);cv.setPointerCapture(ev.pointerId);
   if(h&&h.type==='point'){drag={i:h.i,moved:false,x0:x,y0:y};sel=h;ghost=null;renderInsp();draw();return}
   if(h&&h.type==='edge'){sel=h;renderInsp();draw();showTip(ev,h);return}
   const m=toM(x,y);if(!inside(m)){sel=null;renderInsp();draw();return}
   if(st.points.some(p=>dist([p.x,p.y],m)<1))return;
-  st.example=false;st.points.push({x:+m[0].toFixed(2),y:+m[1].toFixed(2),zone:st.zone});st.counts=countsNow();sel={type:'point',i:st.points.length-1};ghost=null;commit()});
+  st.points.push({x:+m[0].toFixed(2),y:+m[1].toFixed(2),zone:st.zone});st.counts=countsNow();sel={type:'point',i:st.points.length-1};ghost=null;commit()});
 cv.addEventListener('pointermove',ev=>{const[x,y]=pos(ev);
   if(drag){if(!drag.moved&&Math.hypot(x-drag.x0,y-drag.y0)<3)return;drag.moved=true;const m=toM(x,y);
-    if(inside(m)){st.points[drag.i].x=+m[0].toFixed(2);st.points[drag.i].y=+m[1].toFixed(2);st.example=false;build();PR=pairs();draw();renderInsp()}return}
+    if(inside(m)){st.points[drag.i].x=+m[0].toFixed(2);st.points[drag.i].y=+m[1].toFixed(2);build();PR=pairs();draw();renderInsp()}return}
   const h=hit(x,y),m=toM(x,y);cv.style.cursor=h?(h.type==='point'?'grab':'pointer'):'crosshair';
   ghost=!h&&ev.pointerType==='mouse'&&inside(m)?m:null;hover=h;draw();showTip(ev,h)});
 const end=()=>{if(drag){if(drag.moved)commit();drag=null}};
 cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',end);
 cv.addEventListener('pointerleave',()=>{hover=null;ghost=null;tip.hidden=true;draw()});
-addEventListener('keydown',ev=>{if(host.hidden||!sel||sel.type!=='point'||/SELECT|INPUT|TEXTAREA/.test(document.activeElement.tagName))return;
+addEventListener('keydown',ev=>{if(host.hidden||!tourBox.hidden||!sel||sel.type!=='point'||/SELECT|INPUT|TEXTAREA/.test(document.activeElement.tagName))return;
   if(ev.key==='Delete'||ev.key==='Backspace'){ev.preventDefault();st.points.splice(sel.i,1);sel=null;commit()}});
 
 needTable();build();PR=pairs();
 new ResizeObserver(()=>{if(!host.hidden)fit()}).observe(host);
+let seenGuide=false;try{seenGuide=localStorage.getItem('sound-syntax-network-guide')==='seen'}catch(e){}
 PAGES.network={view,drag:null,
-  show(){host.hidden=false;document.body.classList.add('pg-net');text();fit()},
-  hide(){host.hidden=true;tip.hidden=true;document.body.classList.remove('pg-net')},
+  show(){host.hidden=false;document.body.classList.add('pg-net');text();fit();if(!seenGuide){seenGuide=true;tour(0)}},
+  hide(){host.hidden=true;tip.hidden=true;ttHide();tourBox.hidden=true;document.body.classList.remove('pg-net')},
   trackers(){return[]},
   tick(){}};
 resize();
