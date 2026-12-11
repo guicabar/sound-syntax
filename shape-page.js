@@ -186,24 +186,30 @@ const fan=(list,withIdx)=>{const pos=[],idx=[];for(const[ci,fi]of list){const v=
    strip flat so it triangulates exactly. UVs are metres in the face plane, scaled per material */
 function clip2(P,u0,keepAbove){const o=[],s=p=>keepAbove?p[0]-u0:u0-p[0];for(let k=0;k<P.length;k++){const A=P[k],B=P[(k+1)%P.length],sa=s(A),sb=s(B);
   if(sa>=0)o.push(A);if((sa>=0)!==(sb>=0)){const t=sa/(sa-sb);o.push([A[0]+(B[0]-A[0])*t,A[1]+(B[1]-A[1])*t])}}return o}
-function skinGeo(list,rep){const pos=[],uv=[];
+function skinGeo(list,rep){const pos=[],uv=[],grp=[];   /* grp: which dome each vertex belongs to, for smooth shading (-1: keep flat) */
   for(const[ci,fi]of list){const v=st.C[ci].F[fi].v,sk=SKINS[st.C[ci].F[fi].skin],c=centroidOf(v),n=normalOf(v),U=unit(cross(n,Math.abs(n[2])<.9?[0,0,1]:[1,0,0])),W=cross(n,U);
     const P=v.map(i=>{const d=sub(st.V[i],c);return[dot(d,U),dot(d,W)]}),lift=(q,off)=>T(add(c,add(add(mul(U,q[0]),mul(W,q[1])),mul(n,off))));
-    if(sk.bulge){   /* convex or concave: an angular dome, the face scaled in two rings toward a raised (or sunk) centre */
-      const f=st.C[ci].F[fi],D=sk.bulge*(f.d==null?.5:f.d)*.45*Math.sqrt(areaOf(v)),R=[[0,D],[.5,D*.72],[1,0]];
+    if(sk.bulge){   /* convex or concave: a dome, the face scaled in rings toward a raised (or sunk) centre */
+      const f=st.C[ci].F[fi],D=sk.bulge*(f.d==null?.5:f.d)*.45*Math.sqrt(areaOf(v)),R=[];for(let r=0;r<=6;r++){const t=r/6;R.push([t,D*(1-t*t)])}
       const ring=([t,o])=>v.map((i,k)=>t===1?{p:T(st.V[i]),q:P[k]}:{p:lift([P[k][0]*t,P[k][1]*t],o),q:[P[k][0]*t,P[k][1]*t]});
-      const top=lift([0,0],D),rs=R.slice(1).map(ring);
+      const top=lift([0,0],D),rs=R.slice(1).map(ring),n0=pos.length;
       rs[0].forEach((a,k)=>{const b=rs[0][(k+1)%v.length];pos.push(top,a.p,b.p);uv.push(0,0,a.q[0]/rep,a.q[1]/rep,b.q[0]/rep,b.q[1]/rep)});
       for(let r=0;r+1<rs.length;r++)rs[r].forEach((a,k)=>{const b=rs[r][(k+1)%v.length],A=rs[r+1][k],B=rs[r+1][(k+1)%v.length];
         pos.push(a.p,A.p,B.p,a.p,B.p,b.p);uv.push(a.q[0]/rep,a.q[1]/rep,A.q[0]/rep,A.q[1]/rep,B.q[0]/rep,B.q[1]/rep,a.q[0]/rep,a.q[1]/rep,B.q[0]/rep,B.q[1]/rep,b.q[0]/rep,b.q[1]/rep)});
-      continue}
+      while(grp.length<n0)grp.push(-1);while(grp.length<pos.length)grp.push(fi*1000+ci);continue}
     if(!sk.zig){const c2=[0,0];v.forEach((i,k)=>{const a=st.V[i],b=st.V[v[(k+1)%v.length]];pos.push(T(c),T(a),T(b));uv.push(0,0,P[k][0]/rep,P[k][1]/rep,P[(k+1)%v.length][0]/rep,P[(k+1)%v.length][1]/rep)});continue}
     const off=u=>{const h=ZIG.period/2,t=((u%(2*h))+2*h)%(2*h);return ZIG.depth*(t<h?t/h:2-t/h)};
     const u0=Math.min(...P.map(p=>p[0])),u1=Math.max(...P.map(p=>p[0])),h=ZIG.period/2;
     for(let a=Math.floor(u0/h)*h;a<u1;a+=h){let S=clip2(clip2(P,a,true),a+h,false);if(S.length<3)continue;
       const m=S.reduce((q,p)=>[q[0]+p[0]/S.length,q[1]+p[1]/S.length],[0,0]);
       S.forEach((p,k)=>{const q=S[(k+1)%S.length];pos.push(lift(m,off(m[0])),lift(p,off(p[0])),lift(q,off(q[0])));uv.push(m[0]/rep,m[1]/rep,p[0]/rep,p[1]/rep,q[0]/rep,q[1]/rep)})}}
-  const geo=new THREE.BufferGeometry().setFromPoints(pos);geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.computeVertexNormals();return geo}
+  while(grp.length<pos.length)grp.push(-1);
+  const geo=new THREE.BufferGeometry().setFromPoints(pos);geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.computeVertexNormals();
+  /* domes: average the normals of every corner at the same point of the same dome */
+  const N=geo.attributes.normal,acc=new Map(),key=i=>grp[i]+'|'+pos[i].x.toFixed(4)+','+pos[i].y.toFixed(4)+','+pos[i].z.toFixed(4);
+  for(let i=0;i<pos.length;i++){if(grp[i]<0)continue;const k=key(i),a=acc.get(k)||[0,0,0];a[0]+=N.getX(i);a[1]+=N.getY(i);a[2]+=N.getZ(i);acc.set(k,a)}
+  for(let i=0;i<pos.length;i++){if(grp[i]<0)continue;const a=acc.get(key(i)),l=Math.hypot(a[0],a[1],a[2])||1;N.setXYZ(i,a[0]/l,a[1]/l,a[2]/l)}
+  N.needsUpdate=true;return geo}
 function draw(){disposeGroup(g);E=edges();const up=new THREE.Vector3(0,1,0),del=st.tool==='remove';
   E.forEach((e,i)=>{const a=T(st.V[e.a]),b=T(st.V[e.b]),d=b.clone().sub(a),hot=hover&&hover.type==='edge'&&hover.i===i;
     const m=new THREE.Mesh(poleGeo,hot?(del?steelDel:steelHi):steel);m.position.copy(a).add(b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(up,d.clone().normalize());m.scale.set(1,d.length(),1);g.add(m)});
