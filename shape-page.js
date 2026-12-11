@@ -38,11 +38,12 @@ const SKINS={
   'concave-foam':{label:'Concave foam',col:0xE6E0D0,fx:'concave-foam',kind:'cloth',bulge:-1}};
 /* the skin picker is material x shape; flat skins keep their old keys */
 const skinKey=(shape,mat)=>shape==='flat'?mat:shape+'-'+mat;
-const ZIG={period:.6,depth:.12};   /* zigzag skins fold every 0.3 m, 12 cm deep */
+const ZIG={period:.6,fold:90};   /* zigzag skins fold every 0.3 m; 90° between folds, like the tested zigzag. Each face keeps its own fold angle (a) and direction (r) */
+const zigDepth=a=>ZIG.period/2/Math.tan((a==null?ZIG.fold:a)*Math.PI/360);
 
 /* ---------------------------------------------------------------- state: joints V, cells C = [{F:[{v:[joint ids], skin}]}] */
 const KEY='sound-syntax-voronoi-v2',SKEY='sound-syntax-voronoi-saved-v1';
-const st={nf:10,seed:1,tool:'grow',h:.5,mat:'foam',shape:'flat',steep:.5,grow:5,vary:.5,tri:true,lock:true,jit:.4,V:[],C:[]};
+const st={nf:10,seed:1,tool:'grow',h:.5,mat:'foam',shape:'flat',steep:.5,fold:90,turn:0,grow:5,vary:.5,tri:true,lock:true,jit:.4,V:[],C:[]};
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.V)&&Array.isArray(s.C))Object.assign(st,s);
   else{const o=JSON.parse(localStorage.getItem('sound-syntax-voronoi-v1')||'null');if(o&&Array.isArray(o.V)&&Array.isArray(o.F)){st.V=o.V;st.C=[{F:o.F.map(f=>({v:f.v,skin:f.skin?'fabric':null}))}]}}}catch(e){}
 const toFoam=C=>(C||[]).forEach(c=>c.F.forEach(f=>{if(f.skin==='fabric')f.skin='foam'}));toFoam(st.C);if(st.mat==='fabric')st.mat='foam';if(!['plastic','foam'].includes(st.mat)){st.shape=st.mat.split('-')[0];st.mat=st.mat.split('-')[1]||'foam'}   /* fabric was merged into foam */
@@ -122,11 +123,14 @@ function split(a,b){for(let ci=0;ci<st.C.length;ci++){const fi=st.C[ci].F.findIn
     for(let k=i;;k=(k+1)%m){A.push(v[k]);if(k===j)break}for(let k=j;;k=(k+1)%m){B.push(v[k]);if(k===i)break}
     keep();replaceFace(ci,fi,[A,B]);return true}return false}
 /* the clicked side decides which way a convex or concave skin bulges; its twin is marked so it isn't drawn twice */
-function skinFace(ci,fi){keep();const f=st.C[ci].F[fi],k=skinKey(st.shape,st.mat),same=f.skin===k&&(!SKINS[k].bulge||f.d===st.steep),to=same?null:k,tw=twinOf(ci,fi);
-  f.skin=to;f.d=to&&SKINS[to].bulge?st.steep:undefined;delete f.tw;if(tw){const g=st.C[tw[0]].F[tw[1]];g.skin=to;g.d=f.d;if(to)g.tw=true;else delete g.tw}}
+function skinFace(ci,fi){keep();const f=st.C[ci].F[fi],k=skinKey(st.shape,st.mat),same=f.skin===k&&(!SKINS[k].bulge||f.d===st.steep)&&(!SKINS[k].zig||(f.a===st.fold&&(f.r||0)===st.turn)),to=same?null:k,tw=twinOf(ci,fi);
+  setSkin(f,tw&&st.C[tw[0]].F[tw[1]],to)}
+/* put skin k (or none) on a face and its twin, with the panel's steepness or fold settings */
+function setSkin(f,g,k){const sk=k&&SKINS[k];f.skin=k;f.d=sk&&sk.bulge?st.steep:undefined;f.a=sk&&sk.zig?st.fold:undefined;f.r=sk&&sk.zig?st.turn:undefined;delete f.tw;
+  if(g){g.skin=k;g.d=f.d;g.a=f.a;g.r=f.r;if(k)g.tw=true;else delete g.tw}}
 /* tidy after a removal: drop repeated joints and spikes (x, y, x), faces under 3 joints, faces that cover each other,
    cells with under 4 faces, then joints nothing uses */
-function clean(){selJ=null;for(const c of st.C){const out=[];
+function clean(){selJ=null;selF=[];for(const c of st.C){const out=[];
     for(const f of c.F){let v=f.v.slice(),ch=true;
       while(ch&&v.length>=3){ch=false;
         for(let k=0;k<v.length;k++){if(v[k]===v[(k+1)%v.length]){v.splice(k,1);ch=true;break}}
@@ -177,8 +181,10 @@ const skinMat={
   cloth:new THREE.MeshStandardMaterial({color:0xffffff,map:glass,bumpMap:glass,bumpScale:.6,transparent:true,opacity:.86,side:THREE.DoubleSide,roughness:.55,metalness:.05})};
 for(const m of Object.values(skinMat))m.shared=true;
 const pickMat=new THREE.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false,side:THREE.DoubleSide});pickMat.shared=true;
+const selMat=new THREE.MeshBasicMaterial({color:0xFF9A4D,transparent:true,opacity:.3,depthWrite:false,side:THREE.DoubleSide});selMat.shared=true;
+const selLine=new THREE.LineBasicMaterial({color:0xFF9A4D});selLine.shared=true;
 const hiMat=new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.16,depthWrite:false,side:THREE.DoubleSide});hiMat.shared=true;
-let E=[],pick=null,hover=null,selA=null,selJ=null;   /* selA: first joint of a new pole; selJ: joint picked to move with the keys */
+let E=[],pick=null,hover=null,selA=null,selJ=null,selF=[];   /* selF: faces picked with Shift + click in Skin, as [cell, face] */   /* selA: first joint of a new pole; selJ: joint picked to move with the keys */
 const fan=(list,withIdx)=>{const pos=[],idx=[];for(const[ci,fi]of list){const v=st.C[ci].F[fi].v,c=T(centroidOf(v));
   v.forEach((a,k)=>{pos.push(c,T(st.V[a]),T(st.V[v[(k+1)%v.length]]));if(withIdx)idx.push([ci,fi])})}
   const geo=new THREE.BufferGeometry().setFromPoints(pos);geo.computeVertexNormals();geo.userData.face=idx;return geo};
@@ -187,7 +193,8 @@ const fan=(list,withIdx)=>{const pos=[],idx=[];for(const[ci,fi]of list){const v=
 function clip2(P,u0,keepAbove){const o=[],s=p=>keepAbove?p[0]-u0:u0-p[0];for(let k=0;k<P.length;k++){const A=P[k],B=P[(k+1)%P.length],sa=s(A),sb=s(B);
   if(sa>=0)o.push(A);if((sa>=0)!==(sb>=0)){const t=sa/(sa-sb);o.push([A[0]+(B[0]-A[0])*t,A[1]+(B[1]-A[1])*t])}}return o}
 function skinGeo(list,rep){const pos=[],uv=[],grp=[];   /* grp: which dome each vertex belongs to, for smooth shading (-1: keep flat) */
-  for(const[ci,fi]of list){const v=st.C[ci].F[fi].v,sk=SKINS[st.C[ci].F[fi].skin],c=centroidOf(v),n=normalOf(v),U=unit(cross(n,Math.abs(n[2])<.9?[0,0,1]:[1,0,0])),W=cross(n,U);
+  for(const[ci,fi]of list){const v=st.C[ci].F[fi].v,sk=SKINS[st.C[ci].F[fi].skin],c=centroidOf(v),n=normalOf(v);let U=unit(cross(n,Math.abs(n[2])<.9?[0,0,1]:[1,0,0])),W=cross(n,U);
+    const fc=st.C[ci].F[fi];if(sk.zig&&fc.r){const r=fc.r*Math.PI/180,u2=add(mul(U,Math.cos(r)),mul(W,Math.sin(r)));W=add(mul(U,-Math.sin(r)),mul(W,Math.cos(r)));U=u2}
     const P=v.map(i=>{const d=sub(st.V[i],c);return[dot(d,U),dot(d,W)]}),lift=(q,off)=>T(add(c,add(add(mul(U,q[0]),mul(W,q[1])),mul(n,off))));
     if(sk.bulge){   /* convex or concave: a dome, the face scaled in rings toward a raised (or sunk) centre */
       const f=st.C[ci].F[fi],D=sk.bulge*(f.d==null?.5:f.d)*.45*Math.sqrt(areaOf(v)),R=[];for(let r=0;r<=6;r++){const t=r/6;R.push([t,D*(1-t*t)])}
@@ -198,7 +205,7 @@ function skinGeo(list,rep){const pos=[],uv=[],grp=[];   /* grp: which dome each 
         pos.push(a.p,A.p,B.p,a.p,B.p,b.p);uv.push(a.q[0]/rep,a.q[1]/rep,A.q[0]/rep,A.q[1]/rep,B.q[0]/rep,B.q[1]/rep,a.q[0]/rep,a.q[1]/rep,B.q[0]/rep,B.q[1]/rep,b.q[0]/rep,b.q[1]/rep)});
       while(grp.length<n0)grp.push(-1);while(grp.length<pos.length)grp.push(fi*1000+ci);continue}
     if(!sk.zig){const c2=[0,0];v.forEach((i,k)=>{const a=st.V[i],b=st.V[v[(k+1)%v.length]];pos.push(T(c),T(a),T(b));uv.push(0,0,P[k][0]/rep,P[k][1]/rep,P[(k+1)%v.length][0]/rep,P[(k+1)%v.length][1]/rep)});continue}
-    const off=u=>{const h=ZIG.period/2,t=((u%(2*h))+2*h)%(2*h);return ZIG.depth*(t<h?t/h:2-t/h)};
+    const off=u=>{const h=ZIG.period/2,t=((u%(2*h))+2*h)%(2*h);return zigDepth(fc.a)*(t<h?t/h:2-t/h)};
     const u0=Math.min(...P.map(p=>p[0])),u1=Math.max(...P.map(p=>p[0])),h=ZIG.period/2;
     for(let a=Math.floor(u0/h)*h;a<u1;a+=h){let S=clip2(clip2(P,a,true),a+h,false);if(S.length<3)continue;
       const m=S.reduce((q,p)=>[q[0]+p[0]/S.length,q[1]+p[1]/S.length],[0,0]);
@@ -221,6 +228,8 @@ function draw(){disposeGroup(g);E=edges();const up=new THREE.Vector3(0,1,0),del=
   const REP={plastic:1,cloth:glass.userData.rep};
   for(const[k,list]of Object.entries(by))g.add(new THREE.Mesh(skinGeo(list,REP[k]),skinMat[k]));
   const all=[];st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>all.push([ci,fi])));pick=new THREE.Mesh(fan(all,true),pickMat);g.add(pick);
+  const sf=selF.filter(([c,i])=>st.C[c]&&st.C[c].F[i]);if(sf.length){g.add(new THREE.Mesh(fan(sf,false),selMat));
+    const L=[];for(const[c,i]of sf){const v=st.C[c].F[i].v;v.forEach((a,k)=>L.push(T(st.V[a]),T(st.V[v[(k+1)%v.length]])))}g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(L),selLine))}
   if(hover&&hover.type==='face'&&st.C[hover.c]&&st.C[hover.c].F[hover.i])g.add(new THREE.Mesh(fan([[hover.c,hover.i]],false),hiMat))}
 
 /* ---------------------------------------------------------------- pointer */
@@ -239,12 +248,12 @@ function tipHtml(h){if(!h)return'';
   if(h.type==='edge'){const e=E[h.i],L=len(sub(st.V[e.a],st.V[e.b])),d=dihedral(e);return`<b>Pole ${e.a+1}–${e.b+1}</b>${L.toFixed(2)} m${d==null?'':`<br>${d.toFixed(0)}° between its two faces${d>180?' (folds in)':''}`}`}
   const f=st.C[h.c].F[h.i],tw=twinOf(h.c,h.i),sk=f.skin&&SKINS[f.skin],fx=sk&&sk.fx&&FX[sk.fx];
   return`<b>Cell ${h.c+1} · face with ${f.v.length} sides</b>${areaOf(f.v).toFixed(1)} m²${tw?` · shared with cell ${tw[0]+1}`:''} · cell ${Math.round(volume(st.C[h.c]))} m³`+
-    (sk?`<br>Skin: ${esc(sk.label)}${sk.bulge?` · steepness ${(f.d==null?.5:f.d).toFixed(2)}, ${sk.bulge>0?'bulges out':'dips in'} ${((f.d==null?.5:f.d)*.45*Math.sqrt(areaOf(f.v))).toFixed(2)} m`:''}${sk.kind==='cloth'?' (drawn as fiberglass cloth)':''}`+(fx?`<br>In the surface tests: high ${fmt(fx.high)} · mid ${fmt(fx.mid)} · low ${fmt(fx.low)} dB<br><small>far mic vs bare corridor, about 7 m of wall · ${fx.runs} run${fx.runs>1?'s':''}</small>`:sk.bulge?'<br>No clean test runs for this one.':' (not tested)'):'')}
+    (sk?`<br>Skin: ${esc(sk.label)}${sk.zig?` · folds ${f.a==null?ZIG.fold:f.a}°, ${zigDepth(f.a).toFixed(2)} m deep${f.r?`, turned ${f.r}°`:''}`:''}${sk.bulge?` · steepness ${(f.d==null?.5:f.d).toFixed(2)}, ${sk.bulge>0?'bulges out':'dips in'} ${((f.d==null?.5:f.d)*.45*Math.sqrt(areaOf(f.v))).toFixed(2)} m`:''}${sk.kind==='cloth'?' (drawn as fiberglass cloth)':''}`+(fx?`<br>In the surface tests: high ${fmt(fx.high)} · mid ${fmt(fx.mid)} · low ${fmt(fx.low)} dB<br><small>far mic vs bare corridor, about 7 m of wall · ${fx.runs} run${fx.runs>1?'s':''}</small>`:sk.bulge?'<br>No clean test runs for this one.':' (not tested)'):'')}
 function showTip(e,h){if(!h){tip.hidden=true;return}tip.innerHTML=tipHtml(h);const r=stage.getBoundingClientRect();tip.hidden=false;
   let x=e.clientX-r.left+14,y=e.clientY-r.top+14;if(x+tip.offsetWidth>r.width-panelWidth())x=e.clientX-r.left-tip.offsetWidth-14;tip.style.left=x+'px';tip.style.top=y+'px'}
 const WANT={grow:['face'],poke:['face'],line:['joint'],move:['joint'],skin:['face'],remove:['joint','edge']};
 const drag={
-  down(e){downAt=e.shiftKey?null:[e.clientX,e.clientY];if(st.tool!=='move'||e.shiftKey)return false;const h=find(e,['joint']);if(!h)return false;
+  down(e){downAt=[e.clientX,e.clientY];if(st.tool!=='move'||e.shiftKey)return false;const h=find(e,['joint']);if(!h)return false;
     keep();const w=view.root.localToWorld(T(st.V[h.i])),n=new THREE.Vector3();view.camera.getWorldDirection(n);
     /* a joint on the ground slides on the ground */
     const flat=onGround(h.i)&&st.lock;dragging={i:h.i,flat,moved:false,plane:flat?new THREE.Plane(new THREE.Vector3(0,1,0),0):new THREE.Plane().setFromNormalAndCoplanarPoint(n,w)};
@@ -256,6 +265,7 @@ const drag={
     if(JSON.stringify(h)!==JSON.stringify(hover)){hover=h;draw()}showTip(e,h)},
   up(e){if(dragging){if(!dragging.moved)undo.pop();selJ=dragging.i;dragging=null;downAt=null;view.controls.enabled=true;changed();return}
     if(!e||!downAt||Math.hypot(e.clientX-downAt[0],e.clientY-downAt[1])>5){downAt=null;return}downAt=null;
+    if(e.shiftKey){if(st.tool==='skin'){const h=find(e,['face']);if(h)toggleSel(h.c,h.i)}return}   /* Shift + drag pans; Shift + click selects */
     const h=find(e,WANT[st.tool]);if(!h){if(st.tool==='move'&&selJ!=null){selJ=null;draw();hint()}return}
     if(st.tool==='grow'){const msg=grow(h.c,h.i);if(msg){hint(msg);return}}
     else if(st.tool==='poke')poke(h.c,h.i);
@@ -264,6 +274,18 @@ const drag={
     else if(st.tool==='line'){if(selA==null||selA===h.i){selA=selA===h.i?null:h.i;draw();hint();return}
       const ok=split(selA,h.i);selA=null;if(!ok){draw();hint('Those two joints are not on the same face, or a pole already joins them.');return}}
     hover=null;changed()}};
+
+/* ---------------------------------------------------------------- selected faces: the panel edits them live */
+let sliding=false;
+function toggleSel(c,i){const tw=twinOf(c,i),same=s=>(s[0]===c&&s[1]===i)||(tw&&s[0]===tw[0]&&s[1]===tw[1]),k=selF.findIndex(same);
+  if(k>=0)selF.splice(k,1);else{selF.push([c,i]);const f=st.C[c].F[i],sk=f.skin&&SKINS[f.skin];   /* the panel takes this face's skin */
+    if(sk){st.mat=sk.kind==='cloth'?'foam':'plastic';st.shape=sk.bulge?(sk.bulge>0?'convex':'concave'):sk.zig?'zigzag':'flat';if(f.d!=null)st.steep=f.d;if(f.a!=null)st.fold=f.a;if(f.r!=null)st.turn=f.r}}
+  draw();renderOpts();hint()}
+function applySel(off){const k=skinKey(st.shape,st.mat);
+  for(const[c,i]of selF){const f=st.C[c]&&st.C[c].F[i];if(!f)continue;const tw=twinOf(c,i);
+    setSkin(f,tw&&st.C[tw[0]].F[tw[1]],off?null:k)}
+  draw();renderStats();save()}
+addEventListener('keydown',e=>{if(shown&&st.tool==='skin'&&selF.length&&e.key==='Escape'){selF=[];draw();renderOpts();hint()}});
 
 /* ---------------------------------------------------------------- panel */
 const style=document.createElement('style');
@@ -284,8 +306,9 @@ style.textContent=`.vb-tip{position:absolute;z-index:5;max-width:300px;backgroun
 .vb-list .dl{color:#77767A;padding:2px 6px}.vb-list .dl:hover,.vb-list .dl.arm{color:#FF5A5A}`;
 document.head.appendChild(style);
 const HINT={grow:'Click an outside face to grow a new cell from it. The two cells share that face.',poke:'Click a face to pull a joint out of it. It turns into triangles.',line:'Click two joints on the same face to add a pole between them.',
-  move:'Click a joint to select it and move it with the arrow keys, or drag it. Joints on the ground slide along it.',skin:'Pick a skin, then click a face. Click again to remove it.',remove:'Click a pole to remove it: its two faces become one. Click a joint to remove it: its poles reconnect to the nearest joint.'};
-function hint(warn){if(!warn&&st.tool==='move'&&selJ!=null&&st.V[selJ]){const p=st.V[selJ],el=$('vb-hint');if(el){el.className='vb-hint';el.innerHTML=`<b style="color:#FF9A4D">Joint ${selJ+1}</b> · x ${p[0].toFixed(2)} · y ${p[1].toFixed(2)} · z ${p[2].toFixed(2)} m<br>← → ↑ ↓ move it across, Shift + ↑ ↓ moves it up or down. 10 cm a press, hold Alt for 1 cm. Esc lets go.`}return}
+  move:'Click a joint to select it and move it with the arrow keys, or drag it. Joints on the ground slide along it.',skin:'Click a face to put this skin on it (again to take it off). Shift + click faces to select them, then change their skin and steepness live. Esc clears.',remove:'Click a pole to remove it: its two faces become one. Click a joint to remove it: its poles reconnect to the nearest joint.'};
+function hint(warn){if(!warn&&st.tool==='skin'&&selF.length){const el=$('vb-hint');if(el){el.className='vb-hint';el.innerHTML=`<b style="color:#FF9A4D">${selF.length} face${selF.length>1?'s':''} selected</b>. Material, shape and steepness change ${selF.length>1?'them':'it'} live. Shift + click to add or drop a face, Esc to clear.`}return}
+if(!warn&&st.tool==='move'&&selJ!=null&&st.V[selJ]){const p=st.V[selJ],el=$('vb-hint');if(el){el.className='vb-hint';el.innerHTML=`<b style="color:#FF9A4D">Joint ${selJ+1}</b> · x ${p[0].toFixed(2)} · y ${p[1].toFixed(2)} · z ${p[2].toFixed(2)} m<br>← → ↑ ↓ move it across, Shift + ↑ ↓ moves it up or down. 10 cm a press, hold Alt for 1 cm. Esc lets go.`}return}
 const el=$('vb-hint');if(!el)return;el.className='vb-hint'+(warn?' warn':'');el.textContent=warn||(st.tool==='line'&&selA!=null?`Joint ${selA+1} picked. Now click another joint on the same face.`:HINT[st.tool])}
 const slider=(id,label,min,max,step,val,unit)=>`<label class="vb-row"><span>${label}</span><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${val}"><b id="${id}-v">${val}${unit||''}</b></label>`;
 function text(){
@@ -308,9 +331,9 @@ function text(){
   <div class="vb-save"><input id="vb-name" placeholder="Name this shape" maxlength="40"><button id="vb-save">Save</button></div><ul class="vb-list" id="vb-list"></ul>`;
   panel.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{st.nf=clamp(st.nf+ +b.dataset.n,4,24);st.seed++;fresh()});
   $('vb-new').onclick=()=>{st.seed++;fresh()};
-  $('vb-tools').querySelectorAll('button').forEach(b=>b.onclick=()=>{st.tool=b.dataset.v;selA=null;selJ=null;$('vb-tools').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));renderOpts();hint();draw();save()});
-  $('vb-undo').onclick=()=>{const s=undo.pop();if(!s)return;Object.assign(st,JSON.parse(s));selA=null;selJ=null;hover=null;changed()};
-  $('vb-mirror').onclick=()=>{mirror();hover=null;changed()};
+  $('vb-tools').querySelectorAll('button').forEach(b=>b.onclick=()=>{st.tool=b.dataset.v;selA=null;selJ=null;selF=[];$('vb-tools').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));renderOpts();hint();draw();save()});
+  $('vb-undo').onclick=()=>{const s=undo.pop();if(!s)return;Object.assign(st,JSON.parse(s));selA=null;selJ=null;selF=[];hover=null;changed()};
+  $('vb-mirror').onclick=()=>{selF=[];mirror();hover=null;changed()};
   $('vb-jit').onclick=()=>{jitter();hover=null;changed()};
   $('vb-j').oninput=()=>{st.jit=+$('vb-j').value;$('vb-j-v').textContent=st.jit+' m';save()};
   $('vb-lock').onchange=()=>{st.lock=$('vb-lock').checked;save()};
@@ -326,11 +349,14 @@ function renderOpts(){const box=$('vb-opts');if(!box)return;
   if(st.tool==='skin'){const k=skinKey(st.shape,st.mat),sk=SKINS[k];
     box.innerHTML=`<div class="vb-seg" id="vb-mats">${[['plastic','Plastic','#EFEDE8'],['foam','Foam','#E6E0D0']].map(([v,l,c])=>`<button data-v="${v}" aria-pressed="${v===st.mat}"${v==='foam'?' title="Tested as foam; drawn as fiberglass cloth"':''}><i class="vb-sw" style="background:${c}"></i>${l}</button>`).join('')}</div>
     <div class="vb-seg" id="vb-shapes">${[['flat','Flat'],['zigzag','Zigzag'],['convex','Convex'],['concave','Concave']].map(([v,l])=>`<button data-v="${v}" aria-pressed="${v===st.shape}">${l}</button>`).join('')}</div>
-    ${sk.bulge?slider('vb-st','Steepness',.1,1.5,.05,st.steep):''}
+    ${sk.bulge?slider('vb-st','Steepness',.1,1.5,.05,st.steep):''}${sk.zig?slider('vb-fa','Fold angle',60,170,5,st.fold,'°')+slider('vb-fr','Fold turn',0,180,15,st.turn,'°'):''}
     <p class="vb-hint" style="margin-top:4px">${sk.fx?`${esc(sk.label)} in the surface tests: high ${fmt(FX[sk.fx].high)} · mid ${fmt(FX[sk.fx].mid)} · low ${fmt(FX[sk.fx].low)} dB (${FX[sk.fx].runs} run${FX[sk.fx].runs>1?'s':''})`:`${esc(sk.label)}: no clean test runs.`}</p>`;
-    $('vb-mats').querySelectorAll('button').forEach(b=>b.onclick=()=>{st.mat=b.dataset.v;renderOpts();save()});
-    $('vb-shapes').querySelectorAll('button').forEach(b=>b.onclick=()=>{st.shape=b.dataset.v;renderOpts();save()});
-    if(sk.bulge)$('vb-st').oninput=()=>{st.steep=+$('vb-st').value;$('vb-st-v').textContent=st.steep;save()};return}
+    if(selF.length)box.insertAdjacentHTML('beforeend','<div class="vb-seg"><button id="vb-unskin">Remove skin from selected</button></div>');
+    $('vb-mats').querySelectorAll('button').forEach(b=>b.onclick=()=>{st.mat=b.dataset.v;if(selF.length){keep();applySel()}renderOpts();save()});
+    $('vb-shapes').querySelectorAll('button').forEach(b=>b.onclick=()=>{st.shape=b.dataset.v;if(selF.length){keep();applySel()}renderOpts();save()});
+    const live=(id,key,unit)=>{const el=$(id);if(!el)return;el.oninput=()=>{st[key]=+el.value;$(id+'-v').textContent=st[key]+(unit||'');if(selF.length){if(!sliding){keep();sliding=true}applySel()}save()};el.onchange=()=>{sliding=false}};
+    live('vb-st','steep');live('vb-fa','fold','°');live('vb-fr','turn','°');
+    if(selF.length)$('vb-unskin').onclick=()=>{keep();applySel(true)};return}
   box.innerHTML=''}
 function renderStats(){const box=$('vb-stats');if(!box)return;const L=E.map(e=>len(sub(st.V[e.a],st.V[e.b]))),sides={},seen=new Set();let faces=0,skins={};
   st.C.forEach(c=>c.F.forEach(f=>{const s=sig(f.v);if(seen.has(s))return;seen.add(s);faces++;sides[f.v.length]=(sides[f.v.length]||0)+1;if(f.skin)skins[f.skin]=(skins[f.skin]||0)+1}));
@@ -353,7 +379,7 @@ function exportObj(){let s='# Sound Syntax Voronoi builder, metres, z up\n';st.V
   E.forEach(e=>s+=`l ${e.a+1} ${e.b+1}\n`);st.C.forEach((c,ci)=>{s+=`g cell_${ci+1}\n`;c.F.forEach(f=>s+=`f ${f.v.map(i=>i+1).join(' ')}\n`)});
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([s],{type:'text/plain'}));a.download='voronoi-frame.obj';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 function changed(){draw();renderStats();hint();save()}
-function fresh(){newCell();selA=null;selJ=null;hover=null;changed()}
+function fresh(){newCell();selA=null;selJ=null;selF=[];hover=null;changed()}
 
 /* ---------------------------------------------------------------- keys: move the picked joint. The arrows follow the view, snapped
    to the nearest plan axis, so ↑ always moves it away from you; Shift + ↑ ↓ moves it up or down */
