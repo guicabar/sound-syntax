@@ -11,7 +11,7 @@ Everything runs in the browser. There is no build step and no backend: plain HTM
 | Section | Page | What it does |
 |---|---|---|
 | Experiment | Live grid | The nine receivers of the 3 × 3 test grid, live from the Arduino (or a clearly marked simulation), with history and CSV export |
-| Builder | Pod builder | A 3D cluster of ovoid pods (about 7 × 7 m, 5 m tall). Paint each wall with a tested façade, open doors, place sounds and listeners, and see an estimate (marked *) of what the walls do along each open route, from the surface test results |
+| Builder | Voronoi builder | One 3D Voronoi cell drawn as a stick frame. Poke faces, draw lines, drag joints and skin faces to make unique shapes; shows stick lengths, angles and face sides |
 
 Interface sounds (twist, fill, page changes) are synthesised in the browser and can be switched off with the **Sound** button in the header.
 
@@ -35,7 +35,7 @@ test-db.js                  local IndexedDB of finished tests
 grid-serial.js              Web Serial link to grid_monitor.ino (JSON lines) + simulator
 grid-data.js                live grid state: smoothing, baseline, clipping, history, CSV
 grid-page.js                "Live grid" page: the 3 x 3 receivers in their real positions
-pod-page.js                 "Pod builder" page: ovoid pods, wall façades, routes and the sound estimate
+shape-page.js               "Voronoi builder" page: one editable 3D Voronoi cell as sticks, joints and skins
 sfx.js                      interface sounds and the Sound button
 recorder.js                 screen recorder
 audio-train.mp3             field recording, train (not used since the Proposal pages were removed)
