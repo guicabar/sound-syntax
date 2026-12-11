@@ -85,9 +85,9 @@ const area=p=>Math.abs(p.reduce((s,a,i)=>{const b=p[(i+1)%p.length];return s+a[0
 
 /* ---------------------------------------------------------------- state */
 const KEY='sound-syntax-network-v2';
-const st={points:[],rules:draftRules(),zone:1,r0:1,spread:6,counts:null,name:''};
-try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.points)){st.points=s.points;st.rules=Object.assign(draftRules(),s.rules||{});if(s.r0)st.r0=s.r0;if(s.spread)st.spread=s.spread;if(s.counts)st.counts=s.counts;st.name=s.name||''}}catch(e){}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({points:st.points,rules:st.rules,r0:st.r0,spread:st.spread,counts:st.counts,name:st.name}))}catch(e){}};
+const st={points:[],rules:draftRules(),zone:1,r0:1,spread:6,counts:null,name:'',levels:[12,11,10,18,4,1],view3:'2d'};
+try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.points)){st.points=s.points;st.rules=Object.assign(draftRules(),s.rules||{});if(s.r0)st.r0=s.r0;if(s.spread)st.spread=s.spread;if(s.counts)st.counts=s.counts;st.name=s.name||'';if(Array.isArray(s.levels)&&s.levels.length===6)st.levels=s.levels;if(s.view3)st.view3=s.view3}}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({points:st.points,rules:st.rules,r0:st.r0,spread:st.spread,counts:st.counts,name:st.name,levels:st.levels,view3:st.view3}))}catch(e){}};
 
 /* ---------------------------------------------------------------- distance each pair of zones needs*
    source = the louder zone's top level, target = the quieter zone's top level (worst case). The level falls by
@@ -216,7 +216,10 @@ const icon=(k,s=16)=>`<svg width="${s}" height="${s}" viewBox="0 0 16 16" fill="
 /* ---------------------------------------------------------------- stage */
 const style=document.createElement('style');
 style.textContent=`#nwk{position:absolute;left:0;top:0;bottom:0;right:var(--panelw);padding:118px 24px 44px;z-index:1}
-#nwk[hidden]{display:none}#nwk canvas{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
+#nwk[hidden]{display:none}#nwk canvas{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}#nwk canvas[hidden]{display:none}
+#err[hidden]{display:none}   /* the shell's error box sets display:grid, which beat [hidden] and covered the 3D canvas */
+#nwk.is3d{pointer-events:none}#nwk .nw-view{position:absolute;top:84px;right:24px;display:flex;gap:4px;z-index:2;pointer-events:auto}#nwk .nw-view button{border:1px solid #3a3a40;padding:6px 14px;font:700 11px var(--wide);letter-spacing:.14em}#nwk .nw-view button[aria-pressed="true"]{background:#F2F1EC;color:#000;border-color:#F2F1EC}
+.nw-hts{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin:4px 0 6px}.nw-hts div{display:grid;justify-items:center;gap:1px;border-top:2px solid var(--c);padding-top:5px}.nw-hts b{font:700 13px var(--wide);color:#fff;font-variant-numeric:tabular-nums}.nw-hts small{color:#77767A;font-size:10.5px}.nw-hts span{display:flex}.nw-hts button{padding:0 6px;font-size:15px;line-height:1.1;color:#8d8c92}.nw-hts button:hover{color:#fff}
 .nw-z{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
 .nw-z button{display:grid;justify-items:start;gap:3px;padding:7px 6px;border:1px solid #1f1f24;font-size:10.5px;letter-spacing:.1em;text-align:left}
 .nw-z button i{width:9px;height:9px;border-radius:50%;box-shadow:0 0 8px currentColor}
@@ -278,10 +281,10 @@ style.textContent=`#nwk{position:absolute;left:0;top:0;bottom:0;right:var(--pane
 #nw-tour .dots{display:flex;gap:6px;margin-right:auto}#nw-tour .dots i{width:7px;height:7px;border-radius:50%;background:#2e2e34}#nw-tour .dots i.on{background:#fff}
 #nw-tour .nav button{border:1px solid #3a3a40;color:#fff;padding:8px 14px}#nw-tour .nav button.go{background:#F2F1EC;color:#000;font-weight:700;border-color:#F2F1EC}
 @media (max-width:640px){#nw-tour{padding:0}#nw-tour .bx{max-height:100%;height:100%;border:0;padding:18px 16px}#nw-tour .cards,#nw-tour .faces{grid-template-columns:1fr 1fr}}
-@media (max-width:860px){#nwk{right:0;padding:64px 8px 8px}body.pg-net .stage{height:min(100vw + 70px,80vh)}}`;
+@media (max-width:860px){#nwk{right:0;padding:108px 8px 8px}#nwk .nw-view{top:70px;right:8px}body.pg-net .stage{height:min(100vw + 70px,80vh)}}`;
 document.head.appendChild(style);
 const host=document.createElement('div');host.id='nwk';host.hidden=true;
-host.innerHTML='<canvas aria-label="Plot plan with zone points, Voronoi cells and faces"></canvas><div class="nw-tip" hidden></div>';
+host.innerHTML='<div class="nw-view" role="group" aria-label="View"><button data-v="2d">2D</button><button data-v="3d">3D</button></div><canvas aria-label="Plot plan with zone points, Voronoi cells and faces"></canvas><div class="nw-tip" hidden></div>';
 stage.appendChild(host);
 const tt=document.createElement('div');tt.id='nw-tt';tt.hidden=true;tt.setAttribute('role','tooltip');document.body.appendChild(tt);
 const cv=host.querySelector('canvas'),ctx=cv.getContext('2d'),tip=host.querySelector('.nw-tip');
@@ -374,6 +377,7 @@ function text(){
     <button id="nw-clear" ${nt('Clear','Removes every point so you can place your own.')}>${icon('clear',18)}Clear</button></div>
   <p id="nw-msg" role="status"></p>
   <h3>Safety</h3><div id="nw-sum"></div>
+  <h3>Heights <span class="nw-star" ${nt('Draft heights','Where each zone\'s points sit in 3D, in 5 m storeys. A draft: base layers low, neighbourhood in the middle, Civic above. Nothing above 172.5 m, the Sagrada Família.')}>*</span></h3><div class="nw-hts" id="nw-hts"></div><p id="nw-top" style="font-size:12px"></p>
   <h3>Layers</h3>
   <div class="nw-save"><input id="nw-name" placeholder="Name this layer" aria-label="Layer name" maxlength="40"><button id="nw-savebtn" ${nt('Save layer','Keeps this layout, its mix and its wall rules in this browser.')}>${icon('save',14)}Save</button></div>
   <ul class="nw-list" id="nw-list"></ul>
@@ -388,7 +392,7 @@ function text(){
   $('nw-savebtn').onclick=saveLayer;$('nw-name').onkeydown=e=>{if(e.key==='Enter')saveLayer()};
   $('nw-reset').onclick=()=>{st.rules=draftRules();commit();say('Wall rules reset.')};
   $('nw-copy').onclick=copyJson;
-  renderZones();renderMix();renderSum();renderList();renderInsp();renderNeed();renderRules()}
+  renderZones();renderMix();renderSum();renderHeights();renderList();renderInsp();renderNeed();renderRules()}
 let sayT=0;const say=t=>{const m=$('nw-msg');if(m)m.textContent=t;clearTimeout(sayT);sayT=setTimeout(()=>{const m=$('nw-msg');if(m)m.textContent=''},6000)};
 const mixTxt=c=>c.map((n,k)=>n+' '+ZONES[k].short).join(' · ');
 function setBusy(b,label){busy=b;for(const id of['nw-safe','nw-gen','nw-improve','nw-clear'])if($(id))$(id).disabled=b;if(label)say(label)}
@@ -410,6 +414,12 @@ function renderZones(){const box=$('nw-zones');if(!box)return;
 function renderMix(){const box=$('nw-mix');if(!box)return;
   box.innerHTML=ZONES.map((z,k)=>`<div style="--c:${z.col}" ${nt(z.short,`How many ${z.short} points Safest layout places.`)}><b>${st.counts[k]}</b><span><button data-k="${k}" data-d="-1" aria-label="Fewer ${z.short}">−</button><button data-k="${k}" data-d="1" aria-label="More ${z.short}">+</button></span></div>`).join('');
   box.querySelectorAll('button').forEach(b=>b.onclick=()=>{const k=+b.dataset.k;st.counts[k]=clamp(st.counts[k]+ +b.dataset.d,0,20);save();renderMix()})}
+function renderHeights(){const box=$('nw-hts');if(!box)return;
+  box.innerHTML=ZONES.map((z,k)=>`<div style="--c:${z.col}" ${nt(`${z.short}: points at ${zOf(z.id)} m`,`Storey ${st.levels[k]} of 5 m. Used by the 3D view.`)}><b>${zOf(z.id)}</b><small>fl ${st.levels[k]}</small><span><button data-k="${k}" data-d="-1" aria-label="Lower ${z.short}">−</button><button data-k="${k}" data-d="1" aria-label="Raise ${z.short}">+</button></span></div>`).join('');
+  $('nw-top').textContent=`Metres above ground. The 3D space runs from the ground to ${TOP()} m (two storeys above the highest zone; cap ${CAP} m).`;
+  box.querySelectorAll('button').forEach(b=>b.onclick=()=>{const k=+b.dataset.k,n=st.levels[k]+ +b.dataset.d;if(n<0)return;
+    if((n+2)*STOREY>CAP){say(`${ZONES[k].short} can't go higher: the 3D space would pass ${CAP} m (Sagrada Família).`);return}
+    st.levels[k]=n;save();renderHeights();dirty3=true;if(st.view3==='3d')build3()})}
 function renderSum(){const box=$('nw-sum');if(!box)return;const s=score();
   const why=s.label==='Safe'?'Every Quiet cell is wrapped by Core and Collective, and every zone pair that can fit in the block has its distance.':s.label==='Close'?'Quiet is wrapped, but some zone pairs are closer than they need to be.':s.label==='Unsafe'?'A Quiet cell touches a louder zone or the street.':'No points yet.';
   box.innerHTML=`<span class="nw-badge ${s.label}" ${nt(s.label,why)}>${s.label}</span>${s.all6||!st.points.length?'':` <span class="nw-star" ${nt('Missing zones','A full network has all six zones, including at least one Fabrication & utilities.')}>missing zones</span>`}
@@ -508,7 +518,7 @@ addEventListener('keydown',e=>{if(tourBox.hidden)return;if(e.key==='Escape')endT
 function commit(){needTable();build();PR=pairs();
   if(sel&&sel.type==='edge'){const o=sel.e;sel=null;const m=G.edges.find(e=>e.i===o.i&&e.j===o.j);if(m)sel={type:'edge',e:m}}
   if(sel&&sel.type==='point'&&!st.points[sel.i])sel=null;
-  save();draw();renderSum();renderInsp();renderNeed();renderRules();renderMix()}
+  save();draw();renderSum();renderInsp();renderNeed();renderRules();renderMix();dirty3=true;if(st.view3==='3d'&&!host.hidden)build3()}
 
 /* ---------------------------------------------------------------- pointer */
 const pos=ev=>{const r=cv.getBoundingClientRect();return[ev.clientX-r.left,ev.clientY-r.top]};
@@ -530,12 +540,69 @@ cv.addEventListener('pointerleave',()=>{hover=null;ghost=null;tip.hidden=true;dr
 addEventListener('keydown',ev=>{if(host.hidden||!tourBox.hidden||!sel||sel.type!=='point'||/SELECT|INPUT|TEXTAREA/.test(document.activeElement.tagName))return;
   if(ev.key==='Delete'||ev.key==='Backspace'){ev.preventDefault();st.points.splice(sel.i,1);sel=null;commit()}});
 
+/* ---------------------------------------------------------------- 3D: a true Voronoi in space
+   Each point keeps its plan position and sits at its zone's height (draft storeys*). Its cell is all the space closer to
+   it than to any other point, cut to the plot (its convex outline) between the ground and the top. Shared walls are drawn
+   in their wall's material (white plastic, cyan foam). The distance and safety checks stay in plan. */
+const STOREY=5,CAP=172.5;
+const zOf=z=>st.levels[z-1]*STOREY+STOREY/2;
+const TOP=()=>Math.min(CAP,(Math.max(...st.levels)+2)*STOREY);
+const HULL=(()=>{const p=SITE.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]),cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]),lo=[],up=[];
+  for(const q of p){while(lo.length>1&&cr(lo[lo.length-2],lo[lo.length-1],q)<=0)lo.pop();lo.push(q)}
+  for(const q of p.slice().reverse()){while(up.length>1&&cr(up[up.length-2],up[up.length-1],q)<=0)up.pop();up.push(q)}
+  return lo.slice(0,-1).concat(up.slice(0,-1))})();
+const sub3=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],dot3=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],cross3=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],len3=a=>Math.hypot(a[0],a[1],a[2]);
+function prism(top){const f=[{pts:HULL.map(p=>[p[0],p[1],0]),tag:'ground'},{pts:HULL.map(p=>[p[0],p[1],top]),tag:'top'}];
+  HULL.forEach((a,i)=>{const b=HULL[(i+1)%HULL.length];f.push({pts:[[a[0],a[1],0],[b[0],b[1],0],[b[0],b[1],top],[a[0],a[1],top]],tag:'side'})});return f}
+/* keep the side of plane n·p = d where n·p <= d; the new face is tagged with the neighbour that made it */
+function cutPoly(F,n,d,tag){const out=[],cap=[],s=p=>dot3(n,p)-d,E=1e-7;
+  for(const f of F){const P=f.pts,q=[];
+    for(let k=0;k<P.length;k++){const A=P[k],B=P[(k+1)%P.length],sa=s(A),sb=s(B);
+      if(sa<=E)q.push(A);if(Math.abs(sa)<=E)cap.push(A);
+      if((sa<-E&&sb>E)||(sa>E&&sb<-E)){const t=sa/(sa-sb),X=[A[0]+(B[0]-A[0])*t,A[1]+(B[1]-A[1])*t,A[2]+(B[2]-A[2])*t];q.push(X);cap.push(X)}}
+    if(q.length>=3)out.push({pts:q,tag:f.tag})}
+  const u=[];for(const p of cap)if(!u.some(q=>len3(sub3(p,q))<1e-6))u.push(p);
+  if(u.length>=3){const c=u.reduce((a,p)=>[a[0]+p[0]/u.length,a[1]+p[1]/u.length,a[2]+p[2]/u.length],[0,0,0]);
+    const ax=sub3(u[0],c),ay=cross3(n,ax),ang=p=>{const v=sub3(p,c);return Math.atan2(dot3(v,ay),dot3(v,ax))};u.sort((a,b)=>ang(a)-ang(b));out.push({pts:u,tag})}
+  return out}
+const vol3=(F,c)=>F.reduce((v,f)=>{const P=f.pts;for(let k=1;k+1<P.length;k++)v+=Math.abs(dot3(sub3(P[0],c),cross3(sub3(P[k],c),sub3(P[k+1],c))))/6;return v},0);
+function cells3(){const P=st.points.map(p=>[p.x,p.y,zOf(p.zone)]),top=TOP();
+  return P.map((pi,i)=>{let F=prism(top);
+    const order=P.map((pj,j)=>[j,len3(sub3(pj,pi))]).filter(o=>o[0]!==i).sort((a,b)=>a[1]-b[1]);
+    for(const[j]of order){const pj=P[j],n=sub3(pj,pi);F=cutPoly(F,n,dot3(n,[(pi[0]+pj[0])/2,(pi[1]+pj[1])/2,(pi[2]+pj[2])/2]),j);if(!F.length)break}
+    return{i,p:pi,faces:F,vol:vol3(F,pi)}})}
+const K3=1/20,T3=p=>new THREE.Vector3((p[0]-SW/2)*K3,-(p[1]-SH/2)*K3,p[2]*K3);   /* scene units of 20 m, z up */
+const g3=new THREE.Group();g3.visible=false;view.root.add(g3);
+const zm={};const zoneMat=z=>{if(!zm[z]){zm[z]=new THREE.MeshStandardMaterial({color:Z(z).col,transparent:true,opacity:.2,depthWrite:false,side:THREE.DoubleSide,roughness:.9,metalness:0});zm[z].shared=true}return zm[z]};
+let C3=[],dirty3=true,cam3=false;
+function build3(){disposeGroup(g3);C3=cells3();
+  const segs={edge:[],plastic:[],foam:[]},ring=P=>P.forEach((p,k)=>{this_.push(p,P[(k+1)%P.length])});let this_=null;
+  for(const c of C3){const z=st.points[c.i].zone,pos=[];
+    for(const f of c.faces){const P=f.pts.map(T3);for(let k=1;k+1<P.length;k++)pos.push(P[0],P[k],P[k+1]);
+      if(typeof f.tag==='number'){if(f.tag<c.i)continue;this_=FACES[st.rules[pk(z,st.points[f.tag].zone)].face].mat==='foam'?segs.foam:segs.plastic}else this_=segs.edge;ring(P)}
+    const g=new THREE.BufferGeometry().setFromPoints(pos);g.computeVertexNormals();const m=new THREE.Mesh(g,zoneMat(z));m.userData.cell=c;g3.add(m);
+    const s=new THREE.Mesh(new THREE.SphereGeometry(.1,16,12),new THREE.MeshBasicMaterial({color:Z(z).col}));s.position.copy(T3(c.p));g3.add(s)}
+  for(const[k,col,op]of[['edge',0x5d5c62,.55],['plastic',0xF2F1EC,.7],['foam',0x35D8D0,.95]])if(segs[k].length)g3.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(segs[k]),new THREE.LineBasicMaterial({color:col,transparent:true,opacity:op})));
+  g3.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(SITE.concat([SITE[0]]).map(p=>T3([p[0],p[1],0]))),new THREE.LineBasicMaterial({color:0xbdbcc0})));
+  dirty3=false}
+function setView(v){st.view3=v;const on=v==='3d';cv.hidden=on;host.classList.toggle('is3d',on);tip.hidden=true;hover=null;ghost=null;
+  host.querySelectorAll('.nw-view button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===v)));
+  if(on){if(dirty3)build3();if(!cam3){cam3=true;const h=TOP()*K3;view.camera.position.set(9.5,4+h*.9,12.5);view.controls.target.set(0,h*.42,0);view.controls.update()}}
+  g3.visible=on;hudB.textContent=on?'Drag to orbit · scroll to zoom · hover a cell for its volume · distance checks stay in plan':'';save();if(!on)fit()}
+host.querySelectorAll('.nw-view button').forEach(b=>b.onclick=()=>setView(b.dataset.v));
+const ray=new THREE.Raycaster(),mv=new THREE.Vector2();
+const drag3={down(){return false},up(){},move(e){if(st.view3!=='3d'||host.hidden)return;const r=canvas.getBoundingClientRect();mv.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(mv,view.camera);
+  const h=ray.intersectObjects(g3.children.filter(o=>o.userData.cell));if(!h.length){tip.hidden=true;return}
+  const c=h[0].object.userData.cell,z=Z(st.points[c.i].zone);
+  tip.innerHTML=`<b style="color:${z.col}">${esc(z.short)} · point at ${zOf(z.id)} m</b>${Math.round(c.vol).toLocaleString()} m³ of space, about ${Math.round(c.vol/STOREY).toLocaleString()} m² of floor at ${STOREY} m a storey`;
+  const hr=host.getBoundingClientRect();tip.hidden=false;let x=e.clientX-hr.left+14,y=e.clientY-hr.top+14;if(x+tip.offsetWidth>hr.width)x=e.clientX-hr.left-tip.offsetWidth-14;tip.style.left=x+'px';tip.style.top=y+'px'}};
+
 needTable();build();PR=pairs();
 new ResizeObserver(()=>{if(!host.hidden)fit()}).observe(host);
 let seenGuide=false;try{seenGuide=localStorage.getItem('sound-syntax-network-guide')==='seen'}catch(e){}
-PAGES.network={view,drag:null,
-  show(){host.hidden=false;document.body.classList.add('pg-net');text();fit();if(!seenGuide){seenGuide=true;tour(0)}},
-  hide(){host.hidden=true;tip.hidden=true;ttHide();tourBox.hidden=true;document.body.classList.remove('pg-net')},
+PAGES.network={view,drag:drag3,
+  show(){host.hidden=false;document.body.classList.add('pg-net');text();fit();setView(st.view3);if(!seenGuide){seenGuide=true;tour(0)}},
+  hide(){host.hidden=true;tip.hidden=true;ttHide();tourBox.hidden=true;hudB.textContent='';document.body.classList.remove('pg-net')},
   trackers(){return[]},
   tick(){}};
 resize();
