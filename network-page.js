@@ -130,6 +130,15 @@ function build(){G=geom(st.points);
 /* edges where a Zone 2 cell meets anything but Zones 1-3, or the block edge */
 const badZ2=e=>(e.zi===2&&(e.boundary||![1,2,3].includes(e.zj)))||(e.zj===2&&![1,2,3].includes(e.zi));
 function exposed(i){return G.edges.filter(e=>(e.i===i||e.j===i)&&(e.boundary||![1,2,3].includes(e.i===i?e.zj:e.zi)))}
+/* neighbourhood law (user): every Quiet cell shares a wall with a Core, and one Core serves at most HOMES Quiet cells.
+   Quiet doesn't have to go all the way round its Core. Returns the Quiet points left without a Core. */
+const HOMES=6;
+function homeless(zone,edges){const q=zone.map((z,i)=>i).filter(i=>zone[i]===2),adj={};q.forEach(i=>adj[i]=[]);
+  for(const e of edges){if(e.boundary)continue;if(zone[e.i]===2&&zone[e.j]===1)adj[e.i].push(e.j);else if(zone[e.j]===2&&zone[e.i]===1)adj[e.j].push(e.i)}
+  const seat={};   /* match Quiet to Core seats (HOMES per Core); a home already seated can move to another Core to free one */
+  const tryQ=(i,seen)=>{for(const c of adj[i])for(let k=0;k<HOMES;k++){const key=c+'.'+k;if(seen.has(key))continue;seen.add(key);
+    if(seat[key]==null||tryQ(seat[key],seen)){seat[key]=i;return true}}return false};
+  return q.filter(i=>!tryQ(i,new Set()))}
 /* every pair of points from different zones that is closer than it needs to be */
 function pairs(){const P=st.points,out=[];
   for(let i=0;i<P.length;i++)for(let j=i+1;j<P.length;j++){if(P[i].zone===P[j].zone)continue;const n=need(P[i].zone,P[j].zone);if(!n.m)continue;
@@ -143,7 +152,9 @@ function cost(P){let c=0;const n=P.length;
   for(let i=0;i<n;i++)for(let j=i+1;j<n;j++){const d=Math.hypot(P[i][0]-P[j][0],P[i][1]-P[j][1]);
     if(P[i][2]!==P[j][2]){const q=NEED[P[i][2]][P[j][2]];if(q>0){const v=Math.max(0,Math.min(q,DIAG)-d)/Math.min(q,DIAG);c+=v*v*(q>DIAG?1:10)}}   /* pairs that can't fit anyway count less */
     c+=0.4/(1+d*d/36)}   /* keep points from bunching so cells stay usable */
-  if(P.some(p=>p[2]===2))for(const e of geom(P.map(p=>({x:p[0],y:p[1],zone:p[2]}))).edges)if(badZ2(e))c+=30;   /* Zone 2 enclosed by Zones 1-3 comes first */
+  if(P.some(p=>p[2]===2)){const E=geom(P.map(p=>({x:p[0],y:p[1],zone:p[2]}))).edges;
+    for(const e of E)if(badZ2(e))c+=30;   /* Zone 2 enclosed by Zones 1-3 comes first */
+    c+=30*homeless(P.map(p=>p[2]),E).length}   /* and every Quiet next to a Core with a free seat */
   return c}
 let NEED=null;
 const needTable=()=>{NEED={};for(const a of ZONES){NEED[a.id]={};for(const b of ZONES)NEED[a.id][b.id]=a.id===b.id?0:need(a.id,b.id).m}};
@@ -175,27 +186,28 @@ function layout(fresh,restarts=5){needTable();
   return null}
 
 /* ---------------------------------------------------------------- safety score */
-/* Safe: every Zone 2 cell wrapped by Zones 1-3, and every pair that can fit in the block is at its distance */
+/* Safe: every Zone 2 cell wrapped by Zones 1-3 and next to a Core (HOMES per Core), and every pair that can fit in the block is at its distance */
 function score(){const fit=PR.filter(q=>q.n.m<=q.lim),ok=fit.filter(q=>q.ok).length;
   const z2=st.points.map((p,i)=>i).filter(i=>st.points[i].zone===2),z2ok=z2.filter(i=>!exposed(i).length).length;
   const cant=[...new Set(PR.filter(q=>q.n.m>q.lim).map(q=>pk(st.points[q.i].zone,st.points[q.j].zone).split('-').map(z=>Z(+z).short).join(' ↔ ')))];
   const all6=ZONES.filter(z=>z.id!==6).every(z=>st.points.some(p=>p.zone===z.id));
-  const label=!st.points.length?'Empty':z2ok<z2.length?'Unsafe':ok<fit.length?'Close':'Safe';
-  return{label,ok,fit:fit.length,z2:z2.length,z2ok,cant,low:G.edges.filter(e=>e.low).length,all6}}
+  const lone=homeless(st.points.map(p=>p.zone),G.edges),cores=st.points.filter(p=>p.zone===1).length;
+  const label=!st.points.length?'Empty':z2ok<z2.length||lone.length?'Unsafe':ok<fit.length?'Close':'Safe';
+  return{label,ok,fit:fit.length,z2:z2.length,z2ok,lone,cores,cant,low:G.edges.filter(e=>e.low).length,all6}}
 
 /* ---------------------------------------------------------------- starter layers and saved layers */
 /* zone mixes for one block* (every layer has Zones 1-5, at least one Fabrication & utilities; Industrial is optional) */
 const STARTERS=[
   {id:'hood',name:'Neighbourhood',counts:[2,8,12,1,1,1],seed:11,tip:'Mostly living: two cores, each with homes around them and a shared-living ring. One of each loud zone.'},
   {id:'civic',name:'Commercial',counts:[1,4,8,4,2,1],seed:23,tip:'A district hub: four civic commons, a smaller neighbourhood, two fabrication points.'},
-  {id:'ind',name:'Industrial',counts:[1,3,7,2,4,3],seed:37,tip:'Making and industry first, with a small protected neighbourhood.'},
-  {id:'mix',name:'Balanced',counts:[2,6,10,2,2,2],seed:53,tip:'An even mix of all six zones.'}];
+  {id:'ind',name:'Industrial',counts:[1,3,7,2,4,1],seed:37,tip:'Making and industry first, with a small protected neighbourhood.'},
+  {id:'mix',name:'Balanced',counts:[2,6,10,2,2,1],seed:53,tip:'An even mix, with one Industrial point.'}];
 const SKEY='sound-syntax-network-saved-v1';
 let saved=[];try{saved=JSON.parse(localStorage.getItem(SKEY)||'[]')||[]}catch(e){saved=[]}
 const storeSaved=()=>{try{localStorage.setItem(SKEY,JSON.stringify(saved));return true}catch(e){return false}};
-/* random mix for Generate*: Zones 1-5 at least once, Industrial optional */
-const RANGE=[[1,3],[3,10],[6,16],[1,3],[1,3],[0,2]];
-const randMix=()=>RANGE.map(([a,b])=>a+Math.floor(Math.random()*(b-a+1)));
+/* random mix for Generate*: Zones 1-5 at least once; Industrial optional but 1 preferred (user); enough Cores for the homes */
+const RANGE=[[1,3],[3,10],[6,16],[1,3],[1,3],[1,1]];
+const randMix=()=>{const m=RANGE.map(([a,b])=>a+Math.floor(Math.random()*(b-a+1)));m[0]=Math.max(m[0],Math.ceil(m[1]/HOMES));return m};
 
 /* ---------------------------------------------------------------- icons */
 const IC={
@@ -371,8 +383,8 @@ function text(){
   <h3>Zones</h3><div class="nw-z" id="nw-zones"></div>
   <h3>Mix</h3><div class="nw-mix" id="nw-mix"></div>
   <div class="nw-acts">
-    <button class="main" id="nw-safe" ${nt('Safest layout','Places this mix on the block: Quiet wrapped by Core and Collective first, then every zone pair as far apart as it needs.')}>${icon('safe',18)}Safest layout</button>
-    <button id="nw-gen" ${nt('Generate','Picks a random mix with Zones 1-5 (at least one Fabrication & utilities; Industrial is optional), runs Safest layout four times and keeps the safest. Press again for another.')}>${icon('gen',18)}Generate</button>
+    <button class="main" id="nw-safe" ${nt('Safest layout','Places this mix on the block: Quiet next to a Core and wrapped by Core and Collective first, then every zone pair as far apart as it needs.')}>${icon('safe',18)}Safest layout</button>
+    <button id="nw-gen" ${nt('Generate','Picks a random mix with Zones 1-5 (at least one Fabrication & utilities, one Industrial, a Core for every 6 homes), runs Safest layout four times and keeps the safest. Press again for another.')}>${icon('gen',18)}Generate</button>
     <button id="nw-improve" ${nt('Improve','Nudges the points you have now toward a safer layout without starting over.')}>${icon('imp',18)}Improve</button>
     <button id="nw-clear" ${nt('Clear','Removes every point so you can place your own.')}>${icon('clear',18)}Clear</button></div>
   <p id="nw-msg" role="status"></p>
@@ -421,12 +433,13 @@ function renderHeights(){const box=$('nw-hts');if(!box)return;
     if((n+2)*STOREY>CAP){say(`${ZONES[k].short} can't go higher: the 3D space would pass ${CAP} m (Sagrada Família).`);return}
     st.levels[k]=n;save();renderHeights();dirty3=true;if(st.view3==='3d')build3()})}
 function renderSum(){const box=$('nw-sum');if(!box)return;const s=score();
-  const why=s.label==='Safe'?'Every Quiet cell is wrapped by Core and Collective, and every zone pair that can fit in the block has its distance.':s.label==='Close'?'Quiet is wrapped, but some zone pairs are closer than they need to be.':s.label==='Unsafe'?'A Quiet cell touches a louder zone or the street.':'No points yet.';
+  const why=s.label==='Safe'?'Every Quiet cell is wrapped by Core and Collective and sits next to a Core (6 homes per Core at most), and every zone pair that can fit in the block has its distance.':s.label==='Close'?'Quiet is wrapped and next to a Core, but some zone pairs are closer than they need to be.':s.label==='Unsafe'?(s.z2ok<s.z2?'A Quiet cell touches a louder zone or the street.':'A Quiet cell has no Core next to it, or its Core already serves 6 homes.'):'No points yet.';
   box.innerHTML=`<span class="nw-badge ${s.label}" ${nt(s.label,why)}>${s.label}</span>${s.all6||!st.points.length?'':` <span class="nw-star" ${nt('Missing zones','A full network has Core, Quiet, Collective, Civic and at least one Fabrication & utilities. Industrial is optional.')}>missing zones</span>`}
   ${s.cant.length?`<p style="margin:8px 0 0;color:${BAD};font-size:12.5px">Except ${s.cant.join(', ')}: they need more room than the plot has.</p>`:''}
   <div class="nw-tiles">
     <div class="${s.ok===s.fit?'ok':'bad'}" ${nt('Distances',`${s.ok} of ${s.fit} zone pairs are at least as far apart as they need to be. Select a point to see its red links.`)}>${icon('pairs')}<b>${s.ok}/${s.fit}</b></div>
     <div class="${s.z2ok===s.z2?'ok':'wn'}" ${nt('Quiet wrapped',`${s.z2ok} of ${s.z2} Quiet cells touch only Core, Quiet or Collective.`)}>${icon('wrap')}<b>${s.z2ok}/${s.z2}</b></div>
+    <div class="${s.lone.length?'bad':'ok'}" ${nt('Homes by a Core',`${s.z2-s.lone.length} of ${s.z2} Quiet cells share a wall with a Core that has a free seat (one Core serves up to ${HOMES}).${s.z2>s.cores*HOMES?` ${s.z2} homes need at least ${Math.ceil(s.z2/HOMES)} Cores; there are ${s.cores}.`:''}`)}>${icon('safe')}<b>${s.z2-s.lone.length}/${s.z2}</b></div>
     <div class="${s.low?'wn':''}" ${nt('Low rumble ◆',`${s.low} walls sit next to Fabrication or Industrial. Their sound is mostly low, and no tested wall controlled low sound.`)}>${icon('low')}<b>${s.low}</b></div>
     <div class="${s.cant.length?'bad':''}" ${nt("Can't fit",s.cant.length?`These need more distance than the plot has: ${s.cant.join(', ')}. Distance alone can't protect them.`:'Every zone pair can fit its distance in this plot.')}>${icon('cant')}<b>${s.cant.length}</b></div></div>`}
 function renderList(){const box=$('nw-list');if(!box)return;
@@ -502,7 +515,7 @@ function steps(){const n26=need(2,6).m,n25=need(2,5).m;return[
     <div>${svgW(90,26,`<path d="M5 13H85" stroke="${FOAM}" stroke-width="2.2"/>`)}<b>TRIM</b><span>Foam (cyan). Takes off the highest pitches.</span></div></div>`},
   {t:'Loud needs distance',b:`<p>The louder a neighbour, the further away it must be. When you choose a zone and move over the plan, red rings show where it would be too close.</p><p>Some pairs can't fit at all: Quiet and Industrial need about ${Math.round(n26)} m, more than the plot. Quiet and Fabrication need about ${Math.round(n25)} m. Distance alone can't protect Quiet from Industrial.</p>`,
     ill:svgW(300,130,`<circle cx="90" cy="65" r="55" fill="rgba(255,59,48,.08)" stroke="rgba(255,59,48,.5)"/><circle cx="90" cy="65" r="7" fill="${zc(5)}"/><circle cx="125" cy="60" r="7" fill="none" stroke="${BAD}" stroke-dasharray="2 2"/><circle cx="230" cy="70" r="7" fill="${zc(2)}"/><path d="M97 65H223" stroke="#F2F1EC" stroke-dasharray="3 3"/><text x="160" y="86" text-anchor="middle" font-size="10" fill="#cfcec8">${Math.round(n25)} m needed</text>`)},
-  {t:'Is it safe?',b:`<p><b style="color:#6CFFAE">Safe</b> means every Quiet cell is wrapped by Core and Collective (never touching a loud zone or the street), and every pair that can fit in the block has its distance.</p><p><span style="color:${WARN}">◆</span> marks walls next to Fabrication or Industrial. Their sound is mostly low rumble, and no wall in the tests controlled it. That is the next thing to test on the 3 × 3 grid.</p>`},
+  {t:'Is it safe?',b:`<p><b style="color:#6CFFAE">Safe</b> means every Quiet cell is wrapped by Core and Collective (never touching a loud zone or the street) and shares a wall with a Core. One Core serves up to 6 homes; more homes need another Core. Also every pair that can fit in the block has its distance.</p><p><span style="color:${WARN}">◆</span> marks walls next to Fabrication or Industrial. Their sound is mostly low rumble, and no wall in the tests controlled it. That is the next thing to test on the 3 × 3 grid.</p>`},
   {t:'Build',b:`<p><b>Pick a zone and click the plan</b> to place it. Drag to move, click to inspect.</p><p><b>Safest layout</b> arranges your mix of zones. <b>Generate</b> picks a new random mix and makes it as safe as it can. <b>Starter layers</b> (Neighbourhood, Commercial, Industrial, Balanced) give you a place to begin.</p><p><b>Save</b> the ones you like. Hover any icon for help, and reopen this guide with ?.</p>`}]}
 let tourAt=0;
 function tour(i){const S=steps();tourAt=clamp(i,0,S.length-1);const s=S[tourAt],last=tourAt===S.length-1;
