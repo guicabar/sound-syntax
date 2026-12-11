@@ -60,6 +60,28 @@ function dihedral(e){if(e.f.length<2)return null;const f1=st.F[e.f[0]],f2=st.F[e
 /* ---------------------------------------------------------------- edits */
 function poke(fi){const f=st.F[fi],c=centroid(f),p=add(c,mul(normal(f),st.h*Math.sqrt(areaOf(f))*.6));keep();st.V.push(p.map(x=>+x.toFixed(4)));
   const n=st.V.length-1,tri=f.v.map((a,k)=>({v:[a,f.v[(k+1)%f.v.length],n],skin:f.skin}));st.F.splice(fi,1,...tri)}
+/* tidy faces after a removal: drop repeated joints and spikes (x, y, x), faces under 3 joints, pairs of faces that
+   cover each other, then joints no face uses */
+function clean(){const out=[];
+  for(const f of st.F){let v=f.v.slice(),ch=true;
+    while(ch&&v.length>=3){ch=false;
+      for(let k=0;k<v.length;k++){if(v[k]===v[(k+1)%v.length]){v.splice(k,1);ch=true;break}}
+      if(!ch)for(let k=0;k<v.length&&v.length>=3;k++){const m=v.length;if(v[(k-1+m)%m]===v[(k+1)%m]){v.splice(Math.max(k,(k+1)%m),1);v.splice(Math.min(k,(k+1)%m),1);ch=true;break}}}
+    if(v.length>=3&&new Set(v).size===v.length)out.push({v,skin:f.skin})}
+  const sig=f=>f.v.slice().sort((a,b)=>a-b).join(','),n=new Map();for(const f of out)n.set(sig(f),(n.get(sig(f))||0)+1);
+  st.F=out.filter(f=>n.get(sig(f))===1);
+  const used=new Set();st.F.forEach(f=>f.v.forEach(i=>used.add(i)));const map=new Map(),V=[];
+  st.V.forEach((p,i)=>{if(used.has(i)){map.set(i,V.length);V.push(p)}});st.V=V;st.F.forEach(f=>f.v=f.v.map(i=>map.get(i)))}
+/* remove a stick: its two faces become one */
+function removeEdge(e){if(e.f.length!==2||e.f[0]===e.f[1])return false;keep();
+  const[A,B]=e.f.map(i=>st.F[i]),from=(f,s,t)=>{const m=f.v.length,o=[];for(let k=f.v.indexOf(s);;k=(k+1)%m){o.push(f.v[k]);if(f.v[k]===t)break}return o};
+  const ab=A.v[(A.v.indexOf(e.a)+1)%A.v.length]===e.b,[x,y]=ab?[e.a,e.b]:[e.b,e.a];   /* A runs x -> y */
+  const p1=from(A,y,x),p2=from(B,x,y),merged=p1.concat(p2.slice(1,-1));
+  st.F=st.F.filter((f,i)=>i!==e.f[0]&&i!==e.f[1]);st.F.push({v:merged,skin:A.skin||B.skin});clean();return true}
+/* remove a joint: its sticks reconnect to the nearest joint it was joined to */
+function removeJoint(v){const nb=[...new Set(E.filter(e=>e.a===v||e.b===v).map(e=>e.a===v?e.b:e.a))];if(!nb.length)return false;
+  const w=nb.reduce((b,u)=>len(sub(st.V[u],st.V[v]))<len(sub(st.V[b],st.V[v]))?u:b);keep();
+  st.F.forEach(f=>f.v=f.v.map(i=>i===v?w:i));clean();return true}
 function split(a,b){const fi=st.F.findIndex(f=>{const i=f.v.indexOf(a),j=f.v.indexOf(b),m=f.v.length;return i>=0&&j>=0&&(i-j+m)%m!==1&&(j-i+m)%m!==1});
   if(fi<0)return false;const f=st.F[fi],m=f.v.length,i=f.v.indexOf(a),j=f.v.indexOf(b),A=[],B=[];
   for(let k=i;;k=(k+1)%m){A.push(f.v[k]);if(k===j)break}for(let k=j;;k=(k+1)%m){B.push(f.v[k]);if(k===i)break}
@@ -72,7 +94,7 @@ const ground=new THREE.GridHelper(24*K,12,0x2c2c31,0x18181c);ground.rotation.x=M
 const stickGeo=new THREE.CylinderGeometry(.022,.022,1,8);stickGeo.userData.cached=true;
 const jointGeo=new THREE.SphereGeometry(.042,14,10);jointGeo.userData.cached=true;
 const mat=(o)=>{const m=new THREE.MeshStandardMaterial(Object.assign({roughness:.75,metalness:0},o));m.shared=true;return m};
-const wood=mat({color:0xDCC9A3}),woodHi=mat({color:0xFFFFFF,emissive:0x555555}),woodSel=mat({color:0xFF9A4D,emissive:0x552200});
+const wood=mat({color:0xDCC9A3}),woodHi=mat({color:0xFFFFFF,emissive:0x555555}),woodSel=mat({color:0xFF9A4D,emissive:0x552200}),woodDel=mat({color:0xFF5A5A,emissive:0x661111});
 const fabric=mat({color:0xC9B48F,transparent:true,opacity:.58,side:THREE.DoubleSide,depthWrite:false});
 const pickMat=new THREE.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false,side:THREE.DoubleSide});pickMat.shared=true;
 const hiMat=new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.16,depthWrite:false,side:THREE.DoubleSide});hiMat.shared=true;
@@ -83,8 +105,8 @@ const faceGeo=fis=>{const pos=[],idx=[];for(const fi of fis){const f=st.F[fi],c=
 function draw(){disposeGroup(g);E=edges();sticks=[];joints=[];
   const up=new THREE.Vector3(0,1,0);
   E.forEach((e,i)=>{const a=T(st.V[e.a]),b=T(st.V[e.b]),d=b.clone().sub(a),hot=hover&&hover.type==='edge'&&hover.i===i;
-    const m=new THREE.Mesh(stickGeo,hot?woodHi:wood);m.position.copy(a).add(b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(up,d.clone().normalize());m.scale.set(1,d.length(),1);g.add(m);sticks.push(m)});
-  st.V.forEach((p,i)=>{const hot=hover&&hover.type==='joint'&&hover.i===i,m=new THREE.Mesh(jointGeo,selA===i?woodSel:hot?woodHi:wood);m.position.copy(T(p));if(hot||selA===i)m.scale.setScalar(1.5);g.add(m);joints.push(m)});
+    const m=new THREE.Mesh(stickGeo,hot?(st.tool==='remove'?woodDel:woodHi):wood);m.position.copy(a).add(b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(up,d.clone().normalize());m.scale.set(1,d.length(),1);g.add(m);sticks.push(m)});
+  st.V.forEach((p,i)=>{const hot=hover&&hover.type==='joint'&&hover.i===i,m=new THREE.Mesh(jointGeo,selA===i?woodSel:hot?(st.tool==='remove'?woodDel:woodHi):wood);m.position.copy(T(p));if(hot||selA===i)m.scale.setScalar(1.5);g.add(m);joints.push(m)});
   const sk=st.F.map((f,i)=>f.skin?i:-1).filter(i=>i>=0);if(sk.length)g.add(new THREE.Mesh(faceGeo(sk),fabric));
   pick=new THREE.Mesh(faceGeo(st.F.map((f,i)=>i)),pickMat);g.add(pick);
   if(hover&&hover.type==='face'&&st.F[hover.i]){hiFace=new THREE.Mesh(faceGeo([hover.i]),hiMat);g.add(hiFace)}}
@@ -106,7 +128,7 @@ function tipHtml(h){if(!h)return'';
   const f=st.F[h.i];return`<b>Face · ${f.v.length} sides</b>${areaOf(f).toFixed(1)} m²${f.skin?' · skinned':''}`}
 function showTip(e,h){if(!h){tip.hidden=true;return}tip.innerHTML=tipHtml(h);const r=stage.getBoundingClientRect();tip.hidden=false;
   let x=e.clientX-r.left+14,y=e.clientY-r.top+14;if(x+tip.offsetWidth>r.width-panelWidth())x=e.clientX-r.left-tip.offsetWidth-14;tip.style.left=x+'px';tip.style.top=y+'px'}
-const WANT={poke:['face'],line:['joint'],move:['joint'],skin:['face']};
+const WANT={poke:['face'],line:['joint'],move:['joint'],skin:['face'],remove:['joint','edge']};
 const drag={
   down(e){downAt=[e.clientX,e.clientY];if(st.tool!=='move')return false;const h=find(e,['joint']);if(!h)return false;
     keep();const w=view.root.localToWorld(T(st.V[h.i])),n=new THREE.Vector3();view.camera.getWorldDirection(n);
@@ -120,6 +142,7 @@ const drag={
     const h=find(e,WANT[st.tool]);if(!h)return;
     if(st.tool==='poke')poke(h.i);
     else if(st.tool==='skin'){keep();st.F[h.i].skin=!st.F[h.i].skin}
+    else if(st.tool==='remove'){const ok=h.type==='edge'?removeEdge(E[h.i]):removeJoint(h.i);if(!ok){hint('That one can\'t be removed.');return}}
     else if(st.tool==='line'){if(selA==null||selA===h.i){selA=selA===h.i?null:h.i;draw();hint();return}
       const ok=split(selA,h.i);selA=null;if(!ok){draw();hint('Those two joints are not on the same face, or a stick already joins them.');return}}
     hover=null;changed()}};
@@ -136,7 +159,7 @@ style.textContent=`.vb-tip{position:absolute;z-index:5;max-width:280px;backgroun
 .vb-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}.vb-stats div{border:1px solid #1f1f24;padding:8px 6px;display:grid;gap:2px}.vb-stats b{font:700 15px var(--wide);color:#fff;font-variant-numeric:tabular-nums}.vb-stats span{font-size:10.5px;color:#77767A;letter-spacing:.06em;text-transform:uppercase}
 .vb-kv{font-size:12.5px;color:#cfcec8;line-height:1.6;margin:8px 0 0}.vb-kv span{color:var(--mute)}`;
 document.head.appendChild(style);
-const HINT={poke:'Click a face to pull a joint out of it. It turns into triangles.',line:'Click two joints on the same face to add a stick between them.',move:'Drag a joint to change the angles.',skin:'Click a face to cover it with fabric, or click again to remove it.'};
+const HINT={remove:'Click a stick to remove it: its two faces become one. Click a joint to remove it: its sticks reconnect to the nearest joint.',poke:'Click a face to pull a joint out of it. It turns into triangles.',line:'Click two joints on the same face to add a stick between them.',move:'Drag a joint to change the angles.',skin:'Click a face to cover it with fabric, or click again to remove it.'};
 function hint(warn){const el=$('vb-hint');if(!el)return;el.className='vb-hint'+(warn?' warn':'');el.textContent=warn||(st.tool==='line'&&selA!=null?`Joint ${selA+1} picked. Now click another joint on the same face.`:HINT[st.tool])}
 function text(){
   hudL.innerHTML='<div class="layername">Voronoi builder</div><div style="color:var(--mute)">One cell, about 7 × 7 × 5 m</div>';hudR.innerHTML='';
@@ -147,7 +170,7 @@ function text(){
   <div class="vb-n"><span>Faces</span><button data-n="-1" aria-label="Fewer faces">−</button><b>${st.nf}</b><button data-n="1" aria-label="More faces">+</button>
     <span style="flex:1"></span><button id="vb-new" style="font-size:11px;letter-spacing:.08em;padding:6px 10px">New cell</button></div>
   <h3>Tool</h3>
-  <div class="vb-seg" id="vb-tools">${[['poke','Poke'],['line','Line'],['move','Move'],['skin','Skin']].map(([v,l])=>`<button data-v="${v}" aria-pressed="${v===st.tool}">${l}</button>`).join('')}</div>
+  <div class="vb-seg" id="vb-tools">${[['poke','Poke'],['line','Line'],['move','Move'],['skin','Skin'],['remove','Remove']].map(([v,l])=>`<button data-v="${v}" aria-pressed="${v===st.tool}">${l}</button>`).join('')}</div>
   <p class="vb-hint" id="vb-hint"></p>
   <div id="vb-poke"></div>
   <div class="vb-seg"><button id="vb-undo">Undo</button><button id="vb-skinall">Skin all</button><button id="vb-skinnone">No skin</button><button id="vb-obj" title="Joints, sticks and faces as an .obj file for Rhino">Export OBJ</button></div>
