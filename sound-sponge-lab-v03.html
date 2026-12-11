@@ -557,11 +557,11 @@ function drawFrame(page){
     s+=`<path class="ld" d="M${q.x+(right?r:-r)} ${q.y-r}L${lx} ${ly}h${right?len:-len}"/><text class="tag" x="${lx+(right?4:-4)}" y="${ly-7}" text-anchor="${right?'start':'end'}">${it.title}</text><text class="sub" x="${lx+(right?4:-4)}" y="${ly+17}" text-anchor="${right?'start':'end'}">${it.sub}</text>`}
   frameSvg.setAttribute('viewBox','0 0 '+w+' '+h);frameSvg.innerHTML=s}
 const PAGES={};
-/* two sections, each with its own pages */
-const SECTIONS={phase1:{label:'Phase 1',pages:[['surface','Surface test'],['surflive','Live surface test']]},prototype:{label:'Phase 2',pages:[['test','How the test works'],['live','Live grid']]},network:{label:'Network',pages:[['network','Network builder']]}};
-const ORDER=['surface','surflive','test','live','network'];
+/* one section: the experiment, surface tests first, then the grid */
+const SECTIONS={experiment:{label:'Experiment',pages:[['surface','Surface test'],['surflive','Live surface test'],['test','How the test works'],['live','Live grid']]}};
+const ORDER=['surface','surflive','test','live'];
 const sectionOf=name=>Object.keys(SECTIONS).find(k=>SECTIONS[k].pages.some(p=>p[0]===name));
-const lastIn={phase1:'surface',prototype:'test',network:'network'};
+const lastIn={experiment:'surface'};
 let current=null;
 function drawNav(name){const sec=sectionOf(name);
   $('mainnav').innerHTML=Object.entries(SECTIONS).map(([k,s])=>`<button data-section="${k}" aria-pressed="${k===sec}">${s.label}</button>`).join('');
@@ -571,7 +571,7 @@ function drawNav(name){const sec=sectionOf(name);
   const i=SECTIONS[sec].pages.findIndex(p=>p[0]===name);$('count').textContent='0'+(i+1);$('count-total').textContent='/ 0'+SECTIONS[sec].pages.length}
 function show(name){if(window.SFX&&current)SFX.page();if(name==='cover'&&window.cover){current&&current.hide&&current.hide();window.cover.open();return}
   if(window.cover&&window.cover.isOpen)window.cover.close();
-  if(!PAGES[name]||!sectionOf(name))name='test';
+  if(!PAGES[name]||!sectionOf(name))name='surface';
   if(current&&current.hide)current.hide();current=PAGES[name];lastIn[sectionOf(name)]=name;
   for(const p of Object.values(PAGES))p.view.controls.enabled=false;
   current.view.controls.enabled=true;hudL.innerHTML=hudR.innerHTML=hudB.innerHTML='';panel.scrollTop=0;
@@ -609,8 +609,6 @@ window.lab={route,PAGES};
 <script src="city-sounds.js"></script>
 <script src="surface-report.js"></script>
 <script src="surface-page.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
-<script src="network-page.js"></script>
 <script src="recorder.js"></script>
 <script src="cover.js"></script>
 <script>show(location.hash.slice(1)||'cover')</script>

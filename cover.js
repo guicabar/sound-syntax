@@ -103,7 +103,7 @@ function move(e){const w=window.innerWidth,h=window.innerHeight;mouse.tx=e.clien
 addEventListener('pointermove',e=>{if(open)move(e)});
 addEventListener('pointerleave',()=>{mouse.tx=mouse.ty=9});
 addEventListener('resize',()=>{if(open&&renderer)fit()});
-$('cv-proto').onclick=()=>{cover.close();route('test')};
+$('cv-proto').onclick=()=>{cover.close();route('surface')};
 const cover=window.cover={isOpen:false,
   open(){if(open)return;if(!renderer)build();open=true;cover.isOpen=true;window.coverOn=true;root.hidden=false;fit();t0=performance.now();mouse.tx=mouse.ty=mouse.x=mouse.y=9;cancelAnimationFrame(raf);raf=requestAnimationFrame(frame);try{history.replaceState(null,'','#cover')}catch(e){}},
   close(){if(!open)return;open=false;cover.isOpen=false;window.coverOn=false;root.hidden=true;cancelAnimationFrame(raf)}};
