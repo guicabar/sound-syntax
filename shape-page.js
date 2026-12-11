@@ -8,7 +8,7 @@
    Skin numbers: Phase 1 surface tests, far receiver vs the bare corridor, clean runs only (tests #20-#82).
    Lengths are in metres. Shapes are kept in this browser. */
 (()=>{
-const view=makeView([5.2,3.8,6.2],[0,.8,0]);
+const view=makeView([5.2,3.8,6.2],[0,.8,0]);view.controls.enablePan=true;view.controls.screenSpacePanning=true;   /* Shift + drag (or right drag) pans */
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const HALF=[3.5,3.5,2.5],GROUND=.02;   /* a 7 x 7 x 5 m cell; joints within 2 cm of the ground count as on it */
@@ -238,7 +238,7 @@ function showTip(e,h){if(!h){tip.hidden=true;return}tip.innerHTML=tipHtml(h);con
   let x=e.clientX-r.left+14,y=e.clientY-r.top+14;if(x+tip.offsetWidth>r.width-panelWidth())x=e.clientX-r.left-tip.offsetWidth-14;tip.style.left=x+'px';tip.style.top=y+'px'}
 const WANT={grow:['face'],poke:['face'],line:['joint'],move:['joint'],skin:['face'],remove:['joint','edge']};
 const drag={
-  down(e){downAt=[e.clientX,e.clientY];if(st.tool!=='move')return false;const h=find(e,['joint']);if(!h)return false;
+  down(e){downAt=e.shiftKey?null:[e.clientX,e.clientY];if(st.tool!=='move'||e.shiftKey)return false;const h=find(e,['joint']);if(!h)return false;
     keep();const w=view.root.localToWorld(T(st.V[h.i])),n=new THREE.Vector3();view.camera.getWorldDirection(n);
     /* a joint on the ground slides on the ground */
     const flat=onGround(h.i)&&st.lock;dragging={i:h.i,flat,moved:false,plane:flat?new THREE.Plane(new THREE.Vector3(0,1,0),0):new THREE.Plane().setFromNormalAndCoplanarPoint(n,w)};
@@ -284,7 +284,7 @@ const el=$('vb-hint');if(!el)return;el.className='vb-hint'+(warn?' warn':'');el.
 const slider=(id,label,min,max,step,val,unit)=>`<label class="vb-row"><span>${label}</span><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${val}"><b id="${id}-v">${val}${unit||''}</b></label>`;
 function text(){
   hudL.innerHTML='<div class="layername">Voronoi builder</div><div style="color:var(--mute)">Steel pole frame · cells about 7 × 7 × 5 m</div>';hudR.innerHTML='';
-  hudB.textContent='Drag to orbit · scroll to zoom · hover for lengths and angles';
+  hudB.textContent='Drag to orbit · Shift + drag to pan · scroll to zoom · hover for lengths and angles';
   panel.innerHTML=`<h2>Voronoi builder</h2>
   <p class="lead">Voronoi cells as a steel pole frame. Click to change them.</p>
   <h3>Start</h3>
