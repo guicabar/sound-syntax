@@ -47,7 +47,7 @@ svg text{font-family:var(--sans);fill:var(--mute);font-size:10px}
 .steps{display:flex;gap:6px;margin-bottom:14px}.steps button{flex:1;padding:6px 0}
 .nextrow{display:flex;gap:8px;margin-top:18px}.nextrow button{flex:1;padding:10px;font-size:15px}
 .scale{display:grid;grid-template-columns:repeat(4,1fr);gap:2px;margin:8px 0}.scale div{padding:8px 6px;color:#141210;font-size:12px;font-weight:600;line-height:1.25}
-#err{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center}
+#err{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center}#err[hidden]{display:none}
 /* page 4: black, open, controls at the edges */
 #proto-ov,#proto-dock{display:none}
 body.proto{--bg:#000;--panel:#000;--stage:#000;--line:#26262A;--fg:#F2F1EC;--mute:#A9A8A2;--accent:#F2F1EC;font-family:'Space Grotesk',var(--sans)}
@@ -557,11 +557,11 @@ function drawFrame(page){
     s+=`<path class="ld" d="M${q.x+(right?r:-r)} ${q.y-r}L${lx} ${ly}h${right?len:-len}"/><text class="tag" x="${lx+(right?4:-4)}" y="${ly-7}" text-anchor="${right?'start':'end'}">${it.title}</text><text class="sub" x="${lx+(right?4:-4)}" y="${ly+17}" text-anchor="${right?'start':'end'}">${it.sub}</text>`}
   frameSvg.setAttribute('viewBox','0 0 '+w+' '+h);frameSvg.innerHTML=s}
 const PAGES={};
-/* one section: the experiment, surface tests first, then the grid */
-const SECTIONS={experiment:{label:'Experiment',pages:[['surface','Surface test'],['surflive','Live surface test'],['test','Grid test'],['live','Live grid']]}};
-const ORDER=['surface','surflive','test','live'];
+/* the experiment (surface tests first, then the grid), then the builder */
+const SECTIONS={experiment:{label:'Experiment',pages:[['surface','Surface test'],['surflive','Live surface test'],['test','Grid test'],['live','Live grid']]},builder:{label:'Builder',pages:[['pods','Pod builder']]}};
+const ORDER=['surface','surflive','test','live','pods'];
 const sectionOf=name=>Object.keys(SECTIONS).find(k=>SECTIONS[k].pages.some(p=>p[0]===name));
-const lastIn={experiment:'surface'};
+const lastIn={experiment:'surface',builder:'pods'};
 let current=null;
 function drawNav(name){const sec=sectionOf(name);
   $('mainnav').innerHTML=Object.entries(SECTIONS).map(([k,s])=>`<button data-section="${k}" aria-pressed="${k===sec}">${s.label}</button>`).join('');
@@ -609,6 +609,7 @@ window.lab={route,PAGES};
 <script src="city-sounds.js"></script>
 <script src="surface-report.js"></script>
 <script src="surface-page.js"></script>
+<script src="pod-page.js"></script>
 <script src="recorder.js"></script>
 <script src="cover.js"></script>
 <script>show(location.hash.slice(1)||'cover')</script>
