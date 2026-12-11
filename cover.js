@@ -38,7 +38,7 @@ root.innerHTML=`<canvas id="cover-gl" aria-hidden="true"></canvas>
 <div class="cv-s cv-tl">MAA01 · IAAC Barcelona<br>Introductory Studio G1</div><div class="cv-s cv-tr">Term 1 · 2026<br>Metabolic Intelligences</div>
 <div class="cv-main"><h1>Sound Syntax</h1>
 <p>A proposal for the Master in Advanced Architecture (MAA) at IAAC, Introductory Studio G1, Metabolic Intelligences. Housing pods that take their shape from sound and are wrapped in recycled textile.</p>
-<div class="cv-btns"><button class="cv-btn" id="cv-proto"><b>Prototype</b><span>How we test sound through the box</span></button></div></div>
+<div class="cv-btns"><button class="cv-btn" id="cv-proto"><b>Experiment</b><span>How we test sound through the box</span></button></div></div>
 <div class="cv-s cv-bl cv-read" id="cv-read"></div>
 <div class="cv-s cv-br">Move the cursor to disturb the smoke<br>Visual direction inspired by DAO’s Gather</div>`;
 document.body.appendChild(root);

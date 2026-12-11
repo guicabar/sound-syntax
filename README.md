@@ -10,7 +10,7 @@ Everything runs in the browser. There is no build step and no backend: plain HTM
 
 | Section | Page | What it does |
 |---|---|---|
-| Prototype | Live grid | The nine receivers of the 3 × 3 test grid, live from the Arduino (or a clearly marked simulation), with history and CSV export |
+| Experiment | Live grid | The nine receivers of the 3 × 3 test grid, live from the Arduino (or a clearly marked simulation), with history and CSV export |
 
 Interface sounds (twist, fill, page changes) are synthesised in the browser and can be switched off with the **Sound** button in the header.
 

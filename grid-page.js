@@ -1,5 +1,5 @@
 "use strict";
-/* Prototype > Live grid: the nine receivers of the 3 × 3 vertical grid, in their real positions, read live from
+/* Experiment > Live grid: the nine receivers of the 3 × 3 vertical grid, in their real positions, read live from
    grid_monitor.ino (or from the simulator, clearly marked). Colour and number = RMS level above the baseline.
    Serial: grid-serial.js · processing: grid-data.js · this file only draws. */
 (()=>{
@@ -194,7 +194,7 @@ const when=t=>esc(new Date(t).toLocaleString([], {dateStyle:'short',timeStyle:'s
 
 /* side panel: only what is needed while working with the box; everything else is in the settings window */
 function text(){
-  hudL.innerHTML='<div class="layername">Live receiver grid</div><div style="color:var(--mute)">Prototype · 3 × 3 vertical grid</div>';hudR.innerHTML='';hudB.innerHTML='';
+  hudL.innerHTML='<div class="layername">Live receiver grid</div><div style="color:var(--mute)">Experiment · 3 × 3 vertical grid</div>';hudR.innerHTML='';hudB.innerHTML='';
   const live=S.source==='live',sim=S.source==='sim',L=D.layout,g=D.gains,C=CAL&&CAL.state;
   if(busy()){panel.innerHTML=`<h2>Live grid</h2>${gainRunning()?gainPanel():calPanel()}`;bindCal();bindGain();return}
   const n=L?L.place.filter(Boolean).length:0,ng=g&&g.refs?g.refs.filter(v=>v!=null).length:0,base=D.sensors.some(s=>s.baseline);
