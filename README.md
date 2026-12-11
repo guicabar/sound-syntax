@@ -29,7 +29,7 @@ Then open http://127.0.0.1:8765/sound-sponge-lab-v03.html
 ```
 sound-sponge-lab-v03.html   main page: layout, styling, navigation (SECTIONS and ORDER)
 cover.js                    cover page
-arduino-link.js             Web Serial link to pod_pair_test.ino ("Aggregation test")
+arduino-link.js             Web Serial link to pod_pair_test.ino ("Grid test")
 test-db.js                  local IndexedDB of finished tests
 grid-serial.js              Web Serial link to grid_monitor.ino (JSON lines) + simulator
 grid-data.js                live grid state: smoothing, baseline, clipping, history, CSV

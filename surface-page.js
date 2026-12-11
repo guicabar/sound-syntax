@@ -1,6 +1,6 @@
 "use strict";
 /* Phase 1 > Surface test: a corridor between two pods, the speaker at one end, a receiver in the middle (A6, 20.5 cm)
-   and one at the far end (A0, 41.5 cm), the tested façade lining both sides. Built like Experiment > Aggregation test:
+   and one at the far end (A0, 41.5 cm), the tested façade lining both sides. Built like Experiment > Grid test:
    full-screen soft particles that flow from one drawing to the next, a caption card, crisp SVG labels on top.
      surface   the method told in six steps
      surflive  the live test: connect Arduino 2 (surface_test.ino), choose the setup, run, save; results in a window.
@@ -126,7 +126,7 @@ function drawnSetup(){
   return DEMO}
 const viewKey=()=>{const su=drawnSetup();return mode==='surflive'?'live|'+[su.geometry,su.material,su.gap].join('|'):'s'+step+(step===1||step>=4?'|'+su.gap:'')};
 
-/* ---------------------------------------------------------------- stage: the same layers as the Aggregation test */
+/* ---------------------------------------------------------------- stage: the same layers as the Grid test */
 const ref=[...document.querySelectorAll('style')].find(s=>s.textContent.includes('#tcap{'));
 const style=document.createElement('style');
 style.textContent=(ref?ref.textContent.replace(/#tcap/g,'#scap').replace(/html\.pg-test/g,'html.pg-surf').replace(/#tw\b/g,'#sw'):'')+`
@@ -239,7 +239,7 @@ const MROWS=[['plastic',190],['foam',300],['fabric',410]];                      
 
 
 /* ---------------------------------------------------------------- particles (own WebGL canvas, orthographic, frame units)
-   Same shader as the Aggregation test, plus a third flag: corridor air, where the rings also reflect off both façades
+   Same shader as the Grid test, plus a third flag: corridor air, where the rings also reflect off both façades
    (mirror images of the speaker across each façade line). */
 const N=innerWidth<700?16000:32000;
 const WHITE=[1,.975,.93],WARM=[1,.86,.62],DIM=[.62,.68,.8];
@@ -358,7 +358,7 @@ function fit(){const r=frEl.getBoundingClientRect();if(!r.width||!r.height)retur
 new ResizeObserver(fit).observe(frEl);
 addEventListener('pointermove',e=>{if(host.hidden)return;const r=frEl.getBoundingClientRect();mouse.tx=(e.clientX-r.left-VIEW.ox)/VIEW.k;mouse.ty=(e.clientY-r.top-VIEW.oy)/VIEW.k});
 
-/* the tone: cycles in the story (like the Aggregation test), chosen on the live page */
+/* the tone: cycles in the story (like the Grid test), chosen on the live page */
 const tone=()=>mode==='surflive'?(S.playing||freq):FREQS[Math.floor((reduceMotion?0:performance.now()*.001)/6.4)%FREQS.length];
 const usesSim=()=>mode==='surflive'||step===1||step>=4;
 
