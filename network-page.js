@@ -64,10 +64,8 @@ function draftRules(){const r={};
 
 /* ---------------------------------------------------------------- site: the real plot
    site_block from the Poblenou QGIS project (Pujades / Joan d'Àustria / Llull / Zamora, ETRS89 UTM 31N), centred on
-   432398.06, 4582805.65 and turned 43.7° so the block sits square on screen (north is not up). Rails: Ramal de Glòries
-   tracks from the project's OSM data, u:1 = underground. Metres. */
+   432398.06, 4582805.65 and turned 43.7° so the block sits square on screen (north is not up). Metres. */
 const SITE=[[0.07, 72.02], [0.0, 60.12], [0.05, 47.32], [0.07, 35.55], [0.01, 23.28], [0.03, 15.03], [4.59, 10.46], [14.14, 0.87], [19.95, 0.84], [32.89, 0.62], [42.15, 0.45], [56.04, 0.54], [61.4, 0.46], [69.38, 0.35], [79.02, 0.21], [88.15, 0.0], [88.16, 1.44], [97.26, 1.3], [100.38, 4.3], [110.09, 13.62], [110.37, 31.3], [110.48, 38.25], [110.75, 51.48], [111.04, 70.41], [111.4, 89.18], [99.59, 101.15], [97.26, 103.51], [76.14, 103.01], [49.61, 102.47], [32.35, 102.04], [14.0, 101.49], [10.76, 98.18], [0.06, 87.26], [0.07, 83.71]];
-const RAILS=[{"u":1,"p":[[40.66,90.73],[31.4,130]]},{"u":1,"p":[[37.02,90.21],[27.79,130]]},{"u":1,"p":[[46.56,-25],[47.78,2.12]]},{"u":0,"p":[[47.78,2.12],[46.23,43.58],[40.66,90.73]]},{"u":1,"p":[[43.29,-25],[44.08,2.32]]},{"u":1,"p":[[51.48,2.42],[50.26,-25]]},{"u":0,"p":[[44.49,91.28],[50.33,43.95],[51.48,2.42]]},{"u":0,"p":[[44.08,2.32],[42.57,43.95],[37.02,90.21]]},{"u":1,"p":[[35.97,130],[44.49,91.28]]}];
 const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 const SW=Math.max(...SITE.map(p=>p[0])),SH=Math.max(...SITE.map(p=>p[1])),DIAG=Math.hypot(SW,SH);
 const near=(p,a,b)=>{const dx=b[0]-a[0],dy=b[1]-a[1],L2=dx*dx+dy*dy,t=L2?clamp(((p[0]-a[0])*dx+(p[1]-a[1])*dy)/L2,0,1):0;return[a[0]+dx*t,a[1]+dy*t]};
@@ -83,24 +81,18 @@ function clip(cell){const sg=Math.sign(cell.reduce((s,a,i)=>{const b=cell[(i+1)%
     for(let k=0;k<inp.length;k++){const P=inp[k],Q=inp[(k+1)%inp.length],ip=side(P)>=0,iq=side(Q)>=0;
       if(ip){out.push(P);if(!iq)out.push(cross(P,Q))}else if(iq)out.push(cross(P,Q))}}
   return out}
-/* the railway as a sound source*: tracks at ground level only (underground ones are drawn, not counted) */
-const GRADE=RAILS.filter(r=>!r.u).flatMap(r=>r.p.slice(1).map((b,k)=>[r.p[k],b]));
-const railNear=p=>{let best=null,bd=Infinity;for(const[a,b]of GRADE){const q=near(p,a,b),d=dist(p,q);if(d<bd){bd=d;best=q}}return{d:bd,q:best}};
-const RAILMAX=(()=>{let m=0;for(let x=0;x<=SW;x+=2)for(let y=0;y<=SH;y+=2)if(inside([x,y]))m=Math.max(m,railNear([x,y]).d);return m})();
 const area=p=>Math.abs(p.reduce((s,a,i)=>{const b=p[(i+1)%p.length];return s+a[0]*b[1]-b[0]*a[1]},0))/2;
 
 /* ---------------------------------------------------------------- state */
 const KEY='sound-syntax-network-v2';
-const st={points:[],rules:draftRules(),zone:1,r0:1,spread:6,counts:null,name:'',railDb:85};
-try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.points)){st.points=s.points;st.rules=Object.assign(draftRules(),s.rules||{});if(s.r0)st.r0=s.r0;if(s.spread)st.spread=s.spread;if(s.counts)st.counts=s.counts;st.name=s.name||'';if(s.railDb!=null)st.railDb=s.railDb}}catch(e){}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({points:st.points,rules:st.rules,r0:st.r0,spread:st.spread,counts:st.counts,name:st.name,railDb:st.railDb}))}catch(e){}};
+const st={points:[],rules:draftRules(),zone:1,r0:1,spread:6,counts:null,name:''};
+try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.points)){st.points=s.points;st.rules=Object.assign(draftRules(),s.rules||{});if(s.r0)st.r0=s.r0;if(s.spread)st.spread=s.spread;if(s.counts)st.counts=s.counts;st.name=s.name||''}}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({points:st.points,rules:st.rules,r0:st.r0,spread:st.spread,counts:st.counts,name:st.name}))}catch(e){}};
 
 /* ---------------------------------------------------------------- distance each pair of zones needs*
    source = the louder zone's top level, target = the quieter zone's top level (worst case). The level falls by
    `spread` dB per doubling of distance from r0 (point source in the open), and the face between them adds its
    Phase 1 change vs the bare corridor for the source's sound group (walls usually make it louder). */
-/* the railway's level* minus the zone's top level, spread the same way; no wall counted between them */
-function needRail(z){const drop=st.railDb-Z(z).db[1];return drop<=0?0:st.r0*Math.pow(2,drop/st.spread)}
 function need(a,b){const A=Z(a),B=Z(b);let s=A,r=B;if(B.db[1]>A.db[1]){s=B;r=A}
   const drop=s.db[1]-r.db[1];if(drop<=0)return{m:0,drop:0,face:0,src:s.id,rcv:r.id};
   const f=FACES[st.rules[pk(a,b)].face],face=f.far[GROUP[s.id]];
@@ -142,7 +134,6 @@ function exposed(i){return G.edges.filter(e=>(e.i===i||e.j===i)&&(e.boundary||![
 function pairs(){const P=st.points,out=[];
   for(let i=0;i<P.length;i++)for(let j=i+1;j<P.length;j++){if(P[i].zone===P[j].zone)continue;const n=need(P[i].zone,P[j].zone);if(!n.m)continue;
     const d=dist([P[i].x,P[i].y],[P[j].x,P[j].y]);out.push({i,j,d,n,ok:d>=n.m,lim:DIAG})}
-  if(GRADE.length)P.forEach((p,i)=>{const m=needRail(p.zone);if(!m)return;const r=railNear([p.x,p.y]);out.push({i,j:-1,rail:true,q:r.q,d:r.d,n:{m},ok:r.d>=m,lim:RAILMAX})});
   return out}
 
 /* ---------------------------------------------------------------- safest layout: simulated annealing */
@@ -152,11 +143,10 @@ function cost(P){let c=0;const n=P.length;
   for(let i=0;i<n;i++)for(let j=i+1;j<n;j++){const d=Math.hypot(P[i][0]-P[j][0],P[i][1]-P[j][1]);
     if(P[i][2]!==P[j][2]){const q=NEED[P[i][2]][P[j][2]];if(q>0){const v=Math.max(0,Math.min(q,DIAG)-d)/Math.min(q,DIAG);c+=v*v*(q>DIAG?1:10)}}   /* pairs that can't fit anyway count less */
     c+=0.4/(1+d*d/36)}   /* keep points from bunching so cells stay usable */
-  if(GRADE.length)for(const p of P){const q=NEEDR[p[2]];if(q>0){const L=Math.min(q,RAILMAX),v=Math.max(0,L-railNear(p).d)/L;c+=v*v*(q>RAILMAX?1:10)}}
   if(P.some(p=>p[2]===2))for(const e of geom(P.map(p=>({x:p[0],y:p[1],zone:p[2]}))).edges)if(badZ2(e))c+=30;   /* Zone 2 enclosed by Zones 1-3 comes first */
   return c}
-let NEED=null,NEEDR=null;
-const needTable=()=>{NEED={};NEEDR={};for(const a of ZONES){NEED[a.id]={};NEEDR[a.id]=needRail(a.id);for(const b of ZONES)NEED[a.id][b.id]=a.id===b.id?0:need(a.id,b.id).m}};
+let NEED=null;
+const needTable=()=>{NEED={};for(const a of ZONES){NEED[a.id]={};for(const b of ZONES)NEED[a.id][b.id]=a.id===b.id?0:need(a.id,b.id).m}};
 /* start like the zone text: each Zone 1 core with Zone 2 around it and Zone 3 around that; the rest anywhere */
 function seed(zones){const n=k=>zones.filter(z=>z===k).length,cores=n(1),out=[];
   const centres=[];for(let k=0;k<cores;k++)centres.push(randomIn());
@@ -188,7 +178,7 @@ function layout(fresh,restarts=5){needTable();
 /* Safe: every Zone 2 cell wrapped by Zones 1-3, and every pair that can fit in the block is at its distance */
 function score(){const fit=PR.filter(q=>q.n.m<=q.lim),ok=fit.filter(q=>q.ok).length;
   const z2=st.points.map((p,i)=>i).filter(i=>st.points[i].zone===2),z2ok=z2.filter(i=>!exposed(i).length).length;
-  const cant=[...new Set(PR.filter(q=>q.n.m>q.lim).map(q=>q.rail?`${Z(st.points[q.i].zone).short} ↔ rail`:pk(st.points[q.i].zone,st.points[q.j].zone).split('-').map(z=>Z(+z).short).join(' ↔ ')))];
+  const cant=[...new Set(PR.filter(q=>q.n.m>q.lim).map(q=>pk(st.points[q.i].zone,st.points[q.j].zone).split('-').map(z=>Z(+z).short).join(' ↔ ')))];
   const all6=ZONES.every(z=>st.points.some(p=>p.zone===z.id));
   const label=!st.points.length?'Empty':z2ok<z2.length?'Unsafe':ok<fit.length?'Close':'Safe';
   return{label,ok,fit:fit.length,z2:z2.length,z2ok,cant,low:G.edges.filter(e=>e.low).length,all6}}
@@ -324,9 +314,6 @@ function draw(){if(host.hidden)return;ctx.clearRect(0,0,V.W,V.H);
   for(const c of G.cells){if(c.poly.length<3)continue;ctx.beginPath();c.poly.forEach((p,k)=>{const[x,y]=toPx(p);k?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.closePath();
     ctx.globalAlpha=sel&&sel.type==='point'&&sel.i===c.i?.3:.15;ctx.fillStyle=Z(c.zone).col;ctx.fill();ctx.globalAlpha=1}
   ctx.setLineDash([3,5]);ctx.strokeStyle='#5d5c62';ctx.lineWidth=1;ctx.beginPath();SITE.forEach((p,k)=>{const[x,y]=toPx(p);k?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.closePath();ctx.stroke();ctx.setLineDash([]);
-  /* railway: ground-level tracks solid, underground dashed */
-  ctx.save();ctx.lineCap='round';for(const r of RAILS){ctx.beginPath();r.p.forEach((p,k)=>{const[x,y]=toPx(p);k?ctx.lineTo(x,y):ctx.moveTo(x,y)});
-    ctx.strokeStyle=r.u?'#55545a':'#bdbcc0';ctx.lineWidth=r.u?1:1.6;ctx.setLineDash(r.u?[5,4]:[]);ctx.stroke()}ctx.restore();
   /* keep-out rings while placing */
   if(ghost){for(const p of st.points){if(p.zone===st.zone)continue;const m=NEED[p.zone][st.zone];if(!m)continue;const[x,y]=toPx([p.x,p.y]);
       ctx.beginPath();ctx.arc(x,y,Math.min(m,DIAG*1.5)*V.s,0,Math.PI*2);ctx.fillStyle='rgba(255,59,48,.06)';ctx.fill();ctx.strokeStyle='rgba(255,59,48,.35)';ctx.lineWidth=1;ctx.stroke()}}
@@ -338,18 +325,18 @@ function draw(){if(host.hidden)return;ctx.clearRect(0,0,V.W,V.H);
   for(const e of G.edges){if(!e.low||e.len*V.s<10)continue;const[mx,my]=toPx([(e.a[0]+e.b[0])/2,(e.a[1]+e.b[1])/2]);
     ctx.fillStyle=WARN;ctx.beginPath();ctx.moveTo(mx,my-3.5);ctx.lineTo(mx+3.5,my);ctx.lineTo(mx,my+3.5);ctx.lineTo(mx-3.5,my);ctx.closePath();ctx.fill()}
   const pr=PR.filter(q=>!q.ok&&(!sel||sel.type!=='point'||q.i===sel.i||q.j===sel.i));
-  const ends=q=>[toPx([st.points[q.i].x,st.points[q.i].y]),toPx(q.rail?q.q:[st.points[q.j].x,st.points[q.j].y])];
+  const ends=q=>[toPx([st.points[q.i].x,st.points[q.i].y]),toPx([st.points[q.j].x,st.points[q.j].y])];
   ctx.save();ctx.setLineDash([4,4]);ctx.strokeStyle=BAD;ctx.lineWidth=1.2;ctx.globalAlpha=sel&&sel.type==='point'?.9:.28;
   for(const q of pr){const[a,b]=ends(q);ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.stroke()}
   ctx.restore();
   if(sel&&sel.type==='point'){ctx.font="600 11px 'Space Grotesk',sans-serif";ctx.textAlign='center';ctx.textBaseline='middle';
-    for(const q of pr){const[a,b]=ends(q),t=`${q.rail?'rail ':''}${Math.round(q.d)} / ${q.n.m>999?'999+':Math.round(q.n.m)} m`;
+    for(const q of pr){const[a,b]=ends(q),t=`${Math.round(q.d)} / ${q.n.m>999?'999+':Math.round(q.n.m)} m`;
       const mx=(a[0]+b[0])/2,my=(a[1]+b[1])/2,w=ctx.measureText(t).width+8;ctx.fillStyle='#000';ctx.fillRect(mx-w/2,my-8,w,16);ctx.fillStyle=BAD;ctx.fillText(t,mx,my)}}
   st.points.forEach((p,i)=>{const[x,y]=toPx([p.x,p.y]),on=sel&&sel.type==='point'&&sel.i===i,col=Z(p.zone).col;
     ctx.save();ctx.shadowColor=col;ctx.shadowBlur=on?16:9;ctx.beginPath();ctx.arc(x,y,on?8:6.5,0,Math.PI*2);ctx.fillStyle=col;ctx.fill();ctx.restore();
     if(on){ctx.beginPath();ctx.arc(x,y,12,0,Math.PI*2);ctx.strokeStyle='#fff';ctx.lineWidth=1.2;ctx.stroke()}
     ctx.fillStyle='#000';ctx.font="700 8.5px Syncopate,'Space Grotesk',sans-serif";ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(p.zone),x+.5,y+.5)});
-  if(ghost){const[x,y]=toPx(ghost),ok=!st.points.some(p=>p.zone!==st.zone&&dist([p.x,p.y],ghost)<NEED[p.zone][st.zone])&&(!GRADE.length||railNear(ghost).d>=NEEDR[st.zone]);
+  if(ghost){const[x,y]=toPx(ghost),ok=!st.points.some(p=>p.zone!==st.zone&&dist([p.x,p.y],ghost)<NEED[p.zone][st.zone]);
     ctx.beginPath();ctx.arc(x,y,7,0,Math.PI*2);ctx.strokeStyle=ok?Z(st.zone).col:BAD;ctx.lineWidth=1.5;ctx.setLineDash([2,2]);ctx.stroke();ctx.setLineDash([])}
   const sx=V.ox,sy=V.oy+SH*V.s+14,L=20*V.s;ctx.strokeStyle='#F2F1EC';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(sx,sy);ctx.lineTo(sx+L,sy);ctx.moveTo(sx,sy-4);ctx.lineTo(sx,sy+4);ctx.moveTo(sx+L,sy-4);ctx.lineTo(sx+L,sy+4);ctx.stroke();
   ctx.fillStyle='#8d8c92';ctx.font="11px 'Space Grotesk',sans-serif";ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillText('20 m · Poblenou plot, turned 43.7°',sx+L+8,sy);
@@ -394,7 +381,7 @@ function text(){
   <details class="nw-more" id="nw-dist"><summary>Distances <span class="nw-star">*</span></summary><div id="nw-need"></div></details>
   <details class="nw-more" id="nw-rulesbox"><summary>Wall rules</summary><p>Gap between zone levels: under ${T1} dB → straight plastic, under ${T2} dB → zigzag plastic, otherwise zigzag foam<span class="nw-star">*</span>.</p><div class="nw-rules" id="nw-rules"></div>
     <div class="row" style="margin-top:8px"><button id="nw-reset">Reset rules</button><button id="nw-copy">${icon('copy',13)} Copy JSON</button></div></details>
-  <details class="nw-more"><summary>Draft choices <span class="nw-star">*</span></summary><p><span class="nw-star">*</span> Not test results yet: the railway's level and treating only ground-level tracks as a source, the dB thresholds, the site-edge walls, the Core–Quiet wall, which test sounds stand for each zone, the distance model, the starter mixes and Generate's ranges. Wall effects come from the 1:17 corridor tests.</p></details>`;
+  <details class="nw-more"><summary>Draft choices <span class="nw-star">*</span></summary><p><span class="nw-star">*</span> Not test results yet: the dB thresholds, the site-edge walls, the Core–Quiet wall, which test sounds stand for each zone, the distance model, the starter mixes and Generate's ranges. Wall effects come from the 1:17 corridor tests.</p></details>`;
   $('nw-help').onclick=()=>tour(0);
   $('nw-safe').onclick=()=>run('safe');$('nw-improve').onclick=()=>run('improve');$('nw-gen').onclick=()=>run('gen');
   $('nw-clear').onclick=()=>{st.points=[];st.name='';sel=null;commit();say('Cleared. Pick a zone and click the plan.')};
@@ -450,9 +437,7 @@ function renderInsp(){const box=$('nw-insp');if(!box)return;
   if(sel.type==='point'){const p=st.points[sel.i],z=Z(p.zone),c=G.cells[sel.i];
     const rows=ZONES.filter(o=>o.id!==p.zone&&NEED[p.zone][o.id]>0).map(o=>{const near=st.points.filter(q=>q.zone===o.id).map(q=>dist([q.x,q.y],[p.x,p.y]));const n=NEED[p.zone][o.id],d=near.length?Math.min(...near):null;
       return`<dt><i style="display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;background:${o.col}"></i>${esc(o.short)}</dt><dd>${d==null?'—':`${Math.round(d)} m`} of ${n>999?'999+':Math.round(n)} m ${d==null?'':d>=n?'<span style="color:#6CFFAE">✓</span>':'<span style="color:'+BAD+'">✗</span>'}</dd>`}).join('');
-    const rn=NEEDR[p.zone],rd=GRADE.length?railNear([p.x,p.y]).d:null;
-    const railRow=rn&&rd!=null?`<dt>Rail</dt><dd>${Math.round(rd)} m of ${rn>999?'999+':Math.round(rn)} m ${rd>=rn?'<span style="color:#6CFFAE">✓</span>':'<span style="color:'+BAD+'">✗</span>'}</dd>`:'';
-    box.innerHTML=`<dl class="nw-kv"><dt>Zone</dt><dd style="color:${z.col}" ${zoneTip(z)}>${esc(z.short)} · ${z.db[0]}–${z.db[1]}${z.plus?'+':''} dB</dd><dt>Cell</dt><dd>${c?Math.round(c.area):'—'} m²</dd>${rows}${railRow}</dl>
+    box.innerHTML=`<dl class="nw-kv"><dt>Zone</dt><dd style="color:${z.col}" ${zoneTip(z)}>${esc(z.short)} · ${z.db[0]}–${z.db[1]}${z.plus?'+':''} dB</dd><dt>Cell</dt><dd>${c?Math.round(c.area):'—'} m²</dd>${rows}</dl>
       <div class="sel"><select id="nw-pz" aria-label="Change zone">${ZONES.map(o=>`<option value="${o.id}"${o.id===p.zone?' selected':''}>${o.id} · ${esc(o.short)}</option>`).join('')}</select><button id="nw-del">Delete</button></div>`+
       (p.zone===2?(()=>{const ex=exposed(sel.i);return ex.length?`<p style="color:${WARN}">Not wrapped: touches ${[...new Set(ex.map(e=>zl(e.i===sel.i?e.zj:e.zi)))].join(', ')}.</p>`:''})():'');
     $('nw-pz').onchange=e=>{p.zone=+e.target.value;commit()};
@@ -463,14 +448,11 @@ function renderInsp(){const box=$('nw-insp');if(!box)return;
 function renderNeed(){const box=$('nw-need');if(!box)return;
   box.innerHTML=`<table class="nw-need"><thead><tr><th></th>${ZONES.map(z=>`<th ${nt(z.short)}><i style="background:${z.col}"></i>${z.id}</th>`).join('')}</tr></thead><tbody>`+
     ZONES.map(a=>`<tr><th ${nt(a.short)}><i style="background:${a.col}"></i>${a.id}</th>${ZONES.map(b=>{const m=NEED[a.id][b.id];return a.id===b.id||!m?'<td class="z">·</td>':`<td class="${m>DIAG?'far':''}" tabindex="0" ${nt(`${a.short} ↔ ${b.short}: ${m.toFixed(1)} m`,tipNeed(a.id,b.id))}>${m>999?'999+':m<10?m.toFixed(1):Math.round(m)}</td>`}).join('')}</tr>`).join('')+'</tbody></table>'+
-    `<table class="nw-need"><tbody><tr><th ${nt('Railway','Ramal de Glòries, tracks at ground level. Draft level, set below.')}>Rail</th>${ZONES.map(z=>{const m=NEEDR[z.id];return!m?'<td class="z">·</td>':`<td class="${m>RAILMAX?'far':''}" tabindex="0" ${nt(`${z.short} ↔ rail: ${m.toFixed(1)} m`,`Rail ${st.railDb} dB, ${z.short} up to ${z.db[1]} dB: ${st.railDb-z.db[1]} dB to lose at ${st.spread} dB per doubling from ${st.r0} m. The farthest any spot in the plot is from the tracks: ${Math.round(RAILMAX)} m.`)}>${m>999?'999+':m<10?m.toFixed(1):Math.round(m)}</td>`}).join('')}</tr></tbody></table>
-    <p>Metres each pair needs. Hover a number for the working. Red: more than the plot allows.</p>
+    `<p>Metres each pair needs. Hover a number for the working. Red: longer than the plot.</p>
     <div class="nw-seg"><span ${nt('Spreading','How fast sound fades with distance. 6 dB per doubling: a single source in the open. 3 dB: a long source such as a road.')}>Fades</span><button id="nw-sp6" aria-pressed="${st.spread===6}">6 dB</button><button id="nw-sp3" aria-pressed="${st.spread===3}">3 dB</button></div>
-    <div class="ctl"><label for="nw-rail" ${nt('Railway level','Draft level of the Ramal de Glòries at the tracks.')}>Railway <span class="nw-star">*</span></label><output id="nw-rail-o">${st.railDb} dB</output><input type="range" id="nw-rail" min="60" max="100" step="1" value="${st.railDb}"></div>
     <div class="ctl"><label for="nw-r0" ${nt('Level measured at','Distance from a zone at which its dB range applies.')}>Level at</label><output id="nw-r0-o">${st.r0} m</output><input type="range" id="nw-r0" min="1" max="10" step="1" value="${st.r0}"></div>`;
   $('nw-sp6').onclick=()=>{st.spread=6;commit()};$('nw-sp3').onclick=()=>{st.spread=3;commit()};
-  const r=$('nw-r0');r.oninput=()=>{$('nw-r0-o').textContent=r.value+' m'};r.onchange=()=>{st.r0=+r.value;commit()}
-  const rl=$('nw-rail');rl.oninput=()=>{$('nw-rail-o').textContent=rl.value+' dB'};rl.onchange=()=>{st.railDb=+rl.value;commit()}}
+  const r=$('nw-r0');r.oninput=()=>{$('nw-r0-o').textContent=r.value+' m'};r.onchange=()=>{st.r0=+r.value;commit()}}
 function tipNeed(a,b){const n=need(a,b);return`${Z(n.src).short} up to ${Z(n.src).db[1]} dB, ${Z(n.rcv).short} up to ${Z(n.rcv).db[1]} dB: ${n.drop} dB to lose. The wall between them adds ${n.face>0?'+':''}${n.face.toFixed(1)} dB (${GROUP[n.src]} sounds in the tests). Losing ${(n.drop+n.face).toFixed(1)} dB at ${st.spread} dB per doubling from ${st.r0} m takes ${n.m.toFixed(1)} m.`}
 function renderRules(){const box=$('nw-rules');if(!box)return;const keys=[];
   for(let a=1;a<=6;a++)for(let b=a;b<=6;b++)keys.push(pk(a,b));for(let a=1;a<=6;a++)keys.push('b-'+a);
@@ -482,7 +464,7 @@ function renderRules(){const box=$('nw-rules');if(!box)return;const keys=[];
     return`<div class="nw-r"><span class="pr" ${nt(`${Z(x).short} ↔ ${y==null?'street edge':Z(y).short}`,(gap!=null?`Gap ${gap.toFixed(1)} dB. `:'')+(r.star?'Draft choice: ':'')+r.why)}>${dot(x)}${x}↔${y==null?'edge':dot(y)+y}${r.star?'<span class="nw-star">*</span>':''}${LOW.has(x)||LOW.has(y)?`<span style="color:${WARN}">◆</span>`:''}</span><select data-k="${k}" aria-label="Wall between ${zl(x)} and ${zl(y)}">${opts.map(([v,t])=>`<option value="${v}"${v===cur?' selected':''}>${esc(t)}</option>`).join('')}</select></div>`}).join('');
   box.querySelectorAll('select').forEach(s=>s.onchange=()=>{const k=s.dataset.k,[face,into]=s.value.split('|'),x=k.startsWith('b-')?+k.slice(2):+k.split('-')[0];
     st.rules[k]={face,into:into==='out'?'out':into?+into:x,star:false,why:'set by you'};commit()})}
-function copyJson(){const out={name:st.name||null,units:'m',site:SITE,site_source:'site_block, Poblenou QGIS project; local metres, centred on UTM 31N 432398.06 4582805.65, turned 43.7°',rails:RAILS,rail_db:st.railDb,distance_model:{source:'louder zone top level',target:'quieter zone top level',spread_db_per_doubling:st.spread,r0_m:st.r0},
+function copyJson(){const out={name:st.name||null,units:'m',site:SITE,site_source:'site_block, Poblenou QGIS project; local metres, centred on UTM 31N 432398.06 4582805.65, turned 43.7°',distance_model:{source:'louder zone top level',target:'quieter zone top level',spread_db_per_doubling:st.spread,r0_m:st.r0},
     points:st.points.map((p,i)=>({id:i,x:p.x,y:p.y,zone:p.zone})),
     cells:G.cells.map(c=>({point:c.i,zone:c.zone,area_m2:+c.area.toFixed(1),polygon:c.poly.map(p=>p.map(v=>+v.toFixed(2)))})),
     edges:G.edges.map(e=>({a:e.a.map(v=>+v.toFixed(2)),b:e.b.map(v=>+v.toFixed(2)),cells:e.boundary?[e.i]:[e.i,e.j],zones:e.boundary?[e.zi,'edge']:[e.zi,e.zj],length_m:+e.len.toFixed(2),face:e.rule.face,bulges_into:e.face.shape==='curved'?e.rule.into:null,low_sound:e.low,draft_choice:!!e.rule.star})),
@@ -496,7 +478,7 @@ const svgW=(w,h,inner)=>`<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}"
 const zc=id=>Z(id).col;
 function card(id){const z=Z(id);return`<div class="cd" style="--c:${z.col}"><h4>${esc(z.short)}</h4><div class="db">${z.db[0]}–${z.db[1]}${z.plus?'+':''} dB · ${esc(z.kind)}</div><p>${esc(z.what)}</p><p class="j">${esc(z.job)}</p></div>`}
 function steps(){const n26=need(2,6).m,n25=need(2,5).m;return[
-  {t:'One block, six kinds of sound',b:`<p>A city block can hold a bedroom and a rail hoist. They make very different sound. This builder helps you arrange them so loud activities don't spill into quiet ones.</p><p>You work on the real Poblenou plot (Pujades, Joan d'Àustria, Llull, Zamora), about ${Math.round(SW)} × ${Math.round(SH)} m. The Ramal de Glòries railway runs through it.</p>`,
+  {t:'One block, six kinds of sound',b:`<p>A city block can hold a bedroom and a rail hoist. They make very different sound. This builder helps you arrange them so loud activities don't spill into quiet ones.</p><p>You work on the real Poblenou plot (Pujades, Joan d'Àustria, Llull, Zamora), about ${Math.round(SW)} × ${Math.round(SH)} m.</p>`,
     ill:svgW(300,170,`<path d="M74 10H226L262 46V124L226 160H74L38 124V46Z" fill="none" stroke="#5d5c62" stroke-dasharray="3 5"/>${[[110,60,1],[150,52,2],[190,70,3],[120,118,4],[170,120,5],[215,110,6]].map(([x,y,z])=>`<circle cx="${x}" cy="${y}" r="7" fill="${zc(z)}"/><text x="${x}" y="${y+3.5}" text-anchor="middle" font-size="9" font-weight="700" fill="#000">${z}</text>`).join('')}`)},
   {t:'The neighbourhood: Core, Quiet, Collective',b:`<p>Three zones make a neighbourhood. They sit in rings: the Core in the middle, Quiet homes around it, Collective life around those.</p><div class="cards">${card(1)}${card(2)}${card(3)}</div>`,
     ill:svgW(220,150,`<circle cx="110" cy="75" r="68" fill="${zc(3)}" opacity=".22" stroke="${zc(3)}"/><circle cx="110" cy="75" r="44" fill="${zc(2)}" opacity=".3" stroke="${zc(2)}"/><circle cx="110" cy="75" r="19" fill="${zc(1)}" opacity=".55" stroke="${zc(1)}"/><text x="110" y="79" text-anchor="middle" font-size="9" font-weight="700" fill="#000">CORE</text><text x="110" y="47" text-anchor="middle" font-size="9" fill="#fff">QUIET</text><text x="110" y="20" text-anchor="middle" font-size="9" fill="#fff">COLLECTIVE</text>`)},
@@ -508,7 +490,7 @@ function steps(){const n26=need(2,6).m,n25=need(2,5).m;return[
     <div>${svgW(90,26,'<path d="M5 13l5-5 5 5 5-5 5 5 5-5 5 5 5-5 5 5 5-5 5 5 5-5 5 5 5-5 5 5 5-5 5 5" fill="none" stroke="#F2F1EC" stroke-width="1.6"/>')}<b>FADE</b><span>Zigzag. Sound dies away along it.</span></div>
     <div>${svgW(90,26,'<path d="M5 20Q45 0 85 20" fill="none" stroke="#F2F1EC" stroke-width="1.6"/>')}<b>PROJECT · FOCUS</b><span>Curved. Pushes sound out on the bulging side, gathers it on the hollow side.</span></div>
     <div>${svgW(90,26,`<path d="M5 13H85" stroke="${FOAM}" stroke-width="2.2"/>`)}<b>TRIM</b><span>Foam (cyan). Takes off the highest pitches.</span></div></div>`},
-  {t:'Loud needs distance',b:`<p>The louder a neighbour, the further away it must be. When you choose a zone and move over the plan, red rings show where it would be too close.</p><p>Some pairs can't fit at all: Quiet and Industrial need about ${Math.round(n26)} m, more than the plot. The railway counts as a loud source too. Quiet and Fabrication need about ${Math.round(n25)} m. Distance alone can't protect Quiet from Industrial.</p>`,
+  {t:'Loud needs distance',b:`<p>The louder a neighbour, the further away it must be. When you choose a zone and move over the plan, red rings show where it would be too close.</p><p>Some pairs can't fit at all: Quiet and Industrial need about ${Math.round(n26)} m, more than the plot. Quiet and Fabrication need about ${Math.round(n25)} m. Distance alone can't protect Quiet from Industrial.</p>`,
     ill:svgW(300,130,`<circle cx="90" cy="65" r="55" fill="rgba(255,59,48,.08)" stroke="rgba(255,59,48,.5)"/><circle cx="90" cy="65" r="7" fill="${zc(5)}"/><circle cx="125" cy="60" r="7" fill="none" stroke="${BAD}" stroke-dasharray="2 2"/><circle cx="230" cy="70" r="7" fill="${zc(2)}"/><path d="M97 65H223" stroke="#F2F1EC" stroke-dasharray="3 3"/><text x="160" y="86" text-anchor="middle" font-size="10" fill="#cfcec8">${Math.round(n25)} m needed</text>`)},
   {t:'Is it safe?',b:`<p><b style="color:#6CFFAE">Safe</b> means every Quiet cell is wrapped by Core and Collective (never touching a loud zone or the street), and every pair that can fit in the block has its distance.</p><p><span style="color:${WARN}">◆</span> marks walls next to Fabrication or Industrial. Their sound is mostly low rumble, and no wall in the tests controlled it. That is the next thing to test on the 3 × 3 grid.</p>`},
   {t:'Build',b:`<p><b>Pick a zone and click the plan</b> to place it. Drag to move, click to inspect.</p><p><b>Safest layout</b> arranges your mix of zones. <b>Generate</b> picks a new random mix and makes it as safe as it can. <b>Starter layers</b> (Neighbourhood, Commercial, Industrial, Balanced) give you a place to begin.</p><p><b>Save</b> the ones you like. Hover any icon for help, and reopen this guide with ?.</p>`}]}
