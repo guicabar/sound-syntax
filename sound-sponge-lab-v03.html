@@ -558,10 +558,10 @@ function drawFrame(page){
   frameSvg.setAttribute('viewBox','0 0 '+w+' '+h);frameSvg.innerHTML=s}
 const PAGES={};
 /* two sections, each with its own pages */
-const SECTIONS={phase1:{label:'Phase 1',pages:[['surface','Surface test'],['surflive','Live surface test']]},prototype:{label:'Phase 2',pages:[['test','How the test works'],['live','Live grid']]}};
-const ORDER=['surface','surflive','test','live'];
+const SECTIONS={phase1:{label:'Phase 1',pages:[['surface','Surface test'],['surflive','Live surface test']]},prototype:{label:'Phase 2',pages:[['test','How the test works'],['live','Live grid']]},network:{label:'Network',pages:[['network','Network builder']]}};
+const ORDER=['surface','surflive','test','live','network'];
 const sectionOf=name=>Object.keys(SECTIONS).find(k=>SECTIONS[k].pages.some(p=>p[0]===name));
-const lastIn={phase1:'surface',prototype:'test'};
+const lastIn={phase1:'surface',prototype:'test',network:'network'};
 let current=null;
 function drawNav(name){const sec=sectionOf(name);
   $('mainnav').innerHTML=Object.entries(SECTIONS).map(([k,s])=>`<button data-section="${k}" aria-pressed="${k===sec}">${s.label}</button>`).join('');
@@ -609,6 +609,8 @@ window.lab={route,PAGES};
 <script src="city-sounds.js"></script>
 <script src="surface-report.js"></script>
 <script src="surface-page.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<script src="network-page.js"></script>
 <script src="recorder.js"></script>
 <script src="cover.js"></script>
 <script>show(location.hash.slice(1)||'cover')</script>
