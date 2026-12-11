@@ -2,7 +2,7 @@
 /* Builder > Voronoi builder: Voronoi cells drawn as a steel pole frame. Start from a random cell (about 7 x 7 x 5 m)
    with a chosen number of faces, then change it by clicking: grow a new cell off an outside face (the two cells share
    that face), poke a face (adds a joint out or in and turns the face into triangles), draw a pole between two joints
-   of a face, drag a joint, skin a face (fabric, or a façade from the surface tests) or remove poles and joints.
+   of a face, drag a joint, skin a face with a façade from the surface tests (foam is shown as the project's fiberglass cloth) or remove poles and joints.
    Joints on the ground stay on it and get a base plate. Mirror copies the whole frame across a vertical plane;
    Jitter moves every joint a little. Hover for pole lengths, angles between faces, face sides and cell volumes.
    Skin numbers: Phase 1 surface tests, far receiver vs the bare corridor, clean runs only (tests #20-#82).
@@ -20,25 +20,34 @@ const len=a=>Math.hypot(a[0],a[1],a[2]),unit=a=>{const l=len(a)||1;return[a[0]/l
 const r4=x=>+x.toFixed(4);
 const rngOf=s=>()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
 
-/* ---------------------------------------------------------------- skins: fabric, or a façade from the surface tests */
+/* ---------------------------------------------------------------- skins: the façades from the surface tests. Foam stands in for the
+   project's cloth, so it is drawn as fiberglass cloth */
 const FX={
   'straight-plastic':{high:2.30,mid:1.89,low:2.41,runs:1},'straight-foam':{high:1.64,mid:2.26,low:2.29,runs:3},
-  'zigzag-plastic':{high:-0.38,mid:2.05,low:2.50,runs:3},'zigzag-foam':{high:-1.91,mid:2.18,low:2.30,runs:3}};
+  'zigzag-plastic':{high:-0.38,mid:2.05,low:2.50,runs:3},'zigzag-foam':{high:-1.91,mid:2.18,low:2.30,runs:3},
+  'convex-plastic':{high:0.51,mid:2.65,low:2.84,runs:2},'convex-foam':{high:0.46,mid:2.00,low:2.57,runs:3},
+  'concave-foam':{high:1.52,mid:1.84,low:1.97,runs:3}};   /* concave plastic: no clean runs */
 const SKINS={
-  fabric:{label:'Fabric',col:0xD8C7A6,fx:null,kind:'fabric'},
   plastic:{label:'Plastic',col:0xEFEDE8,fx:'straight-plastic',kind:'plastic'},
-  foam:{label:'Foam',col:0x46474C,fx:'straight-foam',kind:'foam'},
+  foam:{label:'Foam',col:0xE6E0D0,fx:'straight-foam',kind:'cloth'},
   'zigzag-plastic':{label:'Zigzag plastic',col:0xEFEDE8,fx:'zigzag-plastic',kind:'plastic',zig:true},
-  'zigzag-foam':{label:'Zigzag foam',col:0x46474C,fx:'zigzag-foam',kind:'foam',zig:true}};
+  'zigzag-foam':{label:'Zigzag foam',col:0xE6E0D0,fx:'zigzag-foam',kind:'cloth',zig:true},
+  'convex-plastic':{label:'Convex plastic',col:0xEFEDE8,fx:'convex-plastic',kind:'plastic',bulge:1},
+  'convex-foam':{label:'Convex foam',col:0xE6E0D0,fx:'convex-foam',kind:'cloth',bulge:1},
+  'concave-plastic':{label:'Concave plastic',col:0xEFEDE8,fx:null,kind:'plastic',bulge:-1},
+  'concave-foam':{label:'Concave foam',col:0xE6E0D0,fx:'concave-foam',kind:'cloth',bulge:-1}};
+/* the skin picker is material x shape; flat skins keep their old keys */
+const skinKey=(shape,mat)=>shape==='flat'?mat:shape+'-'+mat;
 const ZIG={period:.6,depth:.12};   /* zigzag skins fold every 0.3 m, 12 cm deep */
 
 /* ---------------------------------------------------------------- state: joints V, cells C = [{F:[{v:[joint ids], skin}]}] */
 const KEY='sound-syntax-voronoi-v2',SKEY='sound-syntax-voronoi-saved-v1';
-const st={nf:10,seed:1,tool:'grow',h:.5,mat:'fabric',grow:5,vary:.5,tri:true,lock:true,jit:.4,V:[],C:[]};
+const st={nf:10,seed:1,tool:'grow',h:.5,mat:'foam',shape:'flat',steep:.5,grow:5,vary:.5,tri:true,lock:true,jit:.4,V:[],C:[]};
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.V)&&Array.isArray(s.C))Object.assign(st,s);
   else{const o=JSON.parse(localStorage.getItem('sound-syntax-voronoi-v1')||'null');if(o&&Array.isArray(o.V)&&Array.isArray(o.F)){st.V=o.V;st.C=[{F:o.F.map(f=>({v:f.v,skin:f.skin?'fabric':null}))}]}}}catch(e){}
+const toFoam=C=>(C||[]).forEach(c=>c.F.forEach(f=>{if(f.skin==='fabric')f.skin='foam'}));toFoam(st.C);if(st.mat==='fabric')st.mat='foam';if(!['plastic','foam'].includes(st.mat)){st.shape=st.mat.split('-')[0];st.mat=st.mat.split('-')[1]||'foam'}   /* fabric was merged into foam */
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
-let saved=[];try{saved=JSON.parse(localStorage.getItem(SKEY)||'[]')||[]}catch(e){saved=[]}
+let saved=[];try{saved=JSON.parse(localStorage.getItem(SKEY)||'[]')||[]}catch(e){saved=[]}saved.forEach(x=>toFoam(x.C));
 const storeSaved=()=>{try{localStorage.setItem(SKEY,JSON.stringify(saved));return true}catch(e){return false}};
 let undo=[];const keep=()=>{undo.push(JSON.stringify({V:st.V,C:st.C}));if(undo.length>60)undo.shift()};
 
@@ -56,8 +65,8 @@ const orient=c=>{const o=cellCentre(c);for(const f of c.F)if(dot(normalOf(f.v),s
 const twinOf=(ci,fi)=>{const s=sig(st.C[ci].F[fi].v);for(let c=0;c<st.C.length;c++){if(c===ci)continue;const j=st.C[c].F.findIndex(f=>sig(f.v)===s);if(j>=0)return[c,j]}return null};
 /* replace a face with smaller faces (same direction); its twin in the neighbouring cell gets them reversed */
 function replaceFace(ci,fi,polys){const f=st.C[ci].F[fi],tw=twinOf(ci,fi);
-  st.C[ci].F.splice(fi,1,...polys.map(v=>({v,skin:f.skin})));
-  if(tw){const g=st.C[tw[0]].F[tw[1]];st.C[tw[0]].F.splice(tw[1],1,...polys.map(v=>({v:v.slice().reverse(),skin:g.skin})))}}
+  st.C[ci].F.splice(fi,1,...polys.map(v=>({...f,v})));
+  if(tw){const g=st.C[tw[0]].F[tw[1]];st.C[tw[0]].F.splice(tw[1],1,...polys.map(v=>({...g,v:v.slice().reverse()})))}}
 function edges(){const E=new Map();st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>f.v.forEach((a,k)=>{const b=f.v[(k+1)%f.v.length],key=a<b?a+'|'+b:b+'|'+a;
   if(!E.has(key))E.set(key,{a:Math.min(a,b),b:Math.max(a,b),f:[]});E.get(key).f.push([ci,fi])})));return[...E.values()]}
 /* angle between two faces of the same cell at a pole, measured through the inside of the cell */
@@ -112,7 +121,9 @@ function split(a,b){for(let ci=0;ci<st.C.length;ci++){const fi=st.C[ci].F.findIn
     if(fi<0)continue;const v=st.C[ci].F[fi].v,m=v.length,i=v.indexOf(a),j=v.indexOf(b),A=[],B=[];
     for(let k=i;;k=(k+1)%m){A.push(v[k]);if(k===j)break}for(let k=j;;k=(k+1)%m){B.push(v[k]);if(k===i)break}
     keep();replaceFace(ci,fi,[A,B]);return true}return false}
-function skinFace(ci,fi){keep();const f=st.C[ci].F[fi],to=f.skin===st.mat?null:st.mat;f.skin=to;const tw=twinOf(ci,fi);if(tw)st.C[tw[0]].F[tw[1]].skin=to}
+/* the clicked side decides which way a convex or concave skin bulges; its twin is marked so it isn't drawn twice */
+function skinFace(ci,fi){keep();const f=st.C[ci].F[fi],k=skinKey(st.shape,st.mat),same=f.skin===k&&(!SKINS[k].bulge||f.d===st.steep),to=same?null:k,tw=twinOf(ci,fi);
+  f.skin=to;f.d=to&&SKINS[to].bulge?st.steep:undefined;delete f.tw;if(tw){const g=st.C[tw[0]].F[tw[1]];g.skin=to;g.d=f.d;if(to)g.tw=true;else delete g.tw}}
 /* tidy after a removal: drop repeated joints and spikes (x, y, x), faces under 3 joints, faces that cover each other,
    cells with under 4 faces, then joints nothing uses */
 function clean(){selJ=null;for(const c of st.C){const out=[];
@@ -120,7 +131,7 @@ function clean(){selJ=null;for(const c of st.C){const out=[];
       while(ch&&v.length>=3){ch=false;
         for(let k=0;k<v.length;k++){if(v[k]===v[(k+1)%v.length]){v.splice(k,1);ch=true;break}}
         if(!ch)for(let k=0;k<v.length&&v.length>=3;k++){const m=v.length;if(v[(k-1+m)%m]===v[(k+1)%m]){v.splice(Math.max(k,(k+1)%m),1);v.splice(Math.min(k,(k+1)%m),1);ch=true;break}}}
-      if(v.length>=3&&new Set(v).size===v.length)out.push({v,skin:f.skin})}
+      if(v.length>=3&&new Set(v).size===v.length)out.push({...f,v})}
     const n=new Map();for(const f of out)n.set(sig(f.v),(n.get(sig(f.v))||0)+1);c.F=out.filter(f=>n.get(sig(f.v))===1)}
   st.C=st.C.filter(c=>c.F.length>=4);
   const used=new Set();st.C.forEach(c=>c.F.forEach(f=>f.v.forEach(i=>used.add(i))));const map=new Map(),V=[];
@@ -131,7 +142,7 @@ function removeEdge(e){keep();let any=false;
     const F=st.C[ci].F,[A,B]=fs.map(i=>F[i]),from=(v,s,t)=>{const m=v.length,o=[];for(let k=v.indexOf(s);;k=(k+1)%m){o.push(v[k]);if(v[k]===t)break}return o};
     const[x,y]=A.v[(A.v.indexOf(e.a)+1)%A.v.length]===e.b?[e.a,e.b]:[e.b,e.a];
     const merged=from(A.v,y,x).concat(from(B.v,x,y).slice(1,-1));
-    st.C[ci].F=F.filter((f,i)=>i!==fs[0]&&i!==fs[1]);st.C[ci].F.push({v:merged,skin:A.skin||B.skin});any=true}
+    st.C[ci].F=F.filter((f,i)=>i!==fs[0]&&i!==fs[1]);st.C[ci].F.push(A.skin?{...A,v:merged}:{...B,v:merged});any=true}
   if(!any){undo.pop();return false}clean();return true}
 /* remove a joint: its poles reconnect to the nearest joint it was joined to */
 function removeJoint(v){const nb=[...new Set(E.filter(e=>e.a===v||e.b===v).map(e=>e.a===v?e.b:e.a))];if(!nb.length)return false;
@@ -139,7 +150,7 @@ function removeJoint(v){const nb=[...new Set(E.filter(e=>e.a===v||e.b===v).map(e
   st.C.forEach(c=>c.F.forEach(f=>f.v=f.v.map(i=>i===v?w:i)));clean();return true}
 /* mirror: a copy of the whole frame reflected across the vertical plane at its +x edge, joined where they touch */
 function mirror(){keep();const X=Math.max(...st.V.map(p=>p[0])),map=st.V.map((p,i)=>{if(Math.abs(p[0]-X)<1e-3)return i;st.V.push([r4(2*X-p[0]),p[1],p[2]]);return st.V.length-1});
-  const copy=st.C.map(c=>({F:c.F.map(f=>({v:f.v.map(i=>map[i]).reverse(),skin:f.skin}))}));st.C=st.C.concat(copy);clean();recentre()}
+  const copy=st.C.map(c=>({F:c.F.map(f=>({...f,v:f.v.map(i=>map[i]).reverse()}))}));st.C=st.C.concat(copy);clean();recentre()}
 function jitter(){keep();const r=Math.random,a=st.jit;st.V=st.V.map((p,i)=>{const g=onGround(i)&&st.lock;return[r4(p[0]+(r()-.5)*2*a),r4(p[1]+(r()-.5)*2*a),g?p[2]:r4(Math.max(0,p[2]+(r()-.5)*2*a))]})}
 /* keep the frame in the middle of the view */
 function recentre(){const n=st.V.length,cx=st.V.reduce((s,p)=>s+p[0],0)/n,cy=st.V.reduce((s,p)=>s+p[1],0)/n;st.V=st.V.map(p=>[r4(p[0]-cx),r4(p[1]-cy),p[2]])}
@@ -153,15 +164,17 @@ const nodeGeo=new THREE.SphereGeometry(.036,14,10);nodeGeo.userData.cached=true;
 const plateGeo=new THREE.CylinderGeometry(.075,.075,.012,20);plateGeo.userData.cached=true;
 const mat=o=>{const m=new THREE.MeshStandardMaterial(Object.assign({roughness:.38,metalness:.55},o));m.shared=true;return m};
 const steel=mat({color:0xB7BDC4}),steelHi=mat({color:0xffffff,emissive:0x666666}),steelSel=mat({color:0xFF9A4D,emissive:0x552200}),steelDel=mat({color:0xFF5A5A,emissive:0x661111}),plateMat=mat({color:0x7d838a});
-/* skins look like the real material: fabric is a thin see-through weave, plastic an opaque satin sheet, foam an
-   opaque matte egg-crate. Textures are drawn here, no image files */
+/* skins look like the real material: plastic is an opaque satin sheet; foam is drawn as fiberglass cloth, a tight
+   off-white plain weave with a slight sheen that lets a little light through. Textures are drawn here, no image files */
 const tex=(draw,rep)=>{const c=document.createElement('canvas');c.width=c.height=128;draw(c.getContext('2d'));const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;t.userData={rep};return t};
-const weave=tex(x=>{x.fillStyle='#d8c7a6';x.fillRect(0,0,128,128);for(let i=0;i<128;i+=4){x.fillStyle=(i/4)%2?'rgba(90,70,40,.28)':'rgba(255,250,235,.25)';x.fillRect(i,0,2,128);x.fillStyle=(i/4)%2?'rgba(255,250,235,.22)':'rgba(90,70,40,.25)';x.fillRect(0,i,128,2)}},.25);
-const eggs=tex(x=>{x.fillStyle='#000';x.fillRect(0,0,128,128);for(let i=0;i<4;i++)for(let j=0;j<4;j++){const g=x.createRadialGradient(16+i*32,16+j*32,1,16+i*32,16+j*32,17);g.addColorStop(0,'#fff');g.addColorStop(1,'#000');x.fillStyle=g;x.fillRect(i*32,j*32,32,32)}},.24);
+const glass=tex(x=>{x.fillStyle='#ece7da';x.fillRect(0,0,128,128);
+  for(let i=0;i<16;i++)for(let j=0;j<16;j++){const over=(i+j)%2,X=i*8,Y=j*8;
+    x.fillStyle=over?'rgba(255,255,250,.55)':'rgba(150,140,115,.28)';x.fillRect(X,Y+1,8,6);
+    x.fillStyle=over?'rgba(150,140,115,.28)':'rgba(255,255,250,.55)';x.fillRect(X+1,Y,6,8);
+    x.fillStyle='rgba(110,100,80,.35)';x.fillRect(X,Y,8,1);x.fillRect(X,Y,1,8)}},.3);
 const skinMat={
-  fabric:new THREE.MeshStandardMaterial({color:0xffffff,map:weave,transparent:true,opacity:.62,side:THREE.DoubleSide,depthWrite:false,roughness:.95,metalness:0}),
   plastic:new THREE.MeshStandardMaterial({color:0xEFEDE8,side:THREE.DoubleSide,roughness:.32,metalness:0}),
-  foam:new THREE.MeshStandardMaterial({color:0x46474C,bumpMap:eggs,bumpScale:2.2,side:THREE.DoubleSide,roughness:1,metalness:0})};
+  cloth:new THREE.MeshStandardMaterial({color:0xffffff,map:glass,bumpMap:glass,bumpScale:.6,transparent:true,opacity:.86,side:THREE.DoubleSide,roughness:.55,metalness:.05})};
 for(const m of Object.values(skinMat))m.shared=true;
 const pickMat=new THREE.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false,side:THREE.DoubleSide});pickMat.shared=true;
 const hiMat=new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.16,depthWrite:false,side:THREE.DoubleSide});hiMat.shared=true;
@@ -176,6 +189,14 @@ function clip2(P,u0,keepAbove){const o=[],s=p=>keepAbove?p[0]-u0:u0-p[0];for(let
 function skinGeo(list,rep){const pos=[],uv=[];
   for(const[ci,fi]of list){const v=st.C[ci].F[fi].v,sk=SKINS[st.C[ci].F[fi].skin],c=centroidOf(v),n=normalOf(v),U=unit(cross(n,Math.abs(n[2])<.9?[0,0,1]:[1,0,0])),W=cross(n,U);
     const P=v.map(i=>{const d=sub(st.V[i],c);return[dot(d,U),dot(d,W)]}),lift=(q,off)=>T(add(c,add(add(mul(U,q[0]),mul(W,q[1])),mul(n,off))));
+    if(sk.bulge){   /* convex or concave: an angular dome, the face scaled in two rings toward a raised (or sunk) centre */
+      const f=st.C[ci].F[fi],D=sk.bulge*(f.d==null?.5:f.d)*.45*Math.sqrt(areaOf(v)),R=[[0,D],[.5,D*.72],[1,0]];
+      const ring=([t,o])=>v.map((i,k)=>t===1?{p:T(st.V[i]),q:P[k]}:{p:lift([P[k][0]*t,P[k][1]*t],o),q:[P[k][0]*t,P[k][1]*t]});
+      const top=lift([0,0],D),rs=R.slice(1).map(ring);
+      rs[0].forEach((a,k)=>{const b=rs[0][(k+1)%v.length];pos.push(top,a.p,b.p);uv.push(0,0,a.q[0]/rep,a.q[1]/rep,b.q[0]/rep,b.q[1]/rep)});
+      for(let r=0;r+1<rs.length;r++)rs[r].forEach((a,k)=>{const b=rs[r][(k+1)%v.length],A=rs[r+1][k],B=rs[r+1][(k+1)%v.length];
+        pos.push(a.p,A.p,B.p,a.p,B.p,b.p);uv.push(a.q[0]/rep,a.q[1]/rep,A.q[0]/rep,A.q[1]/rep,B.q[0]/rep,B.q[1]/rep,a.q[0]/rep,a.q[1]/rep,B.q[0]/rep,B.q[1]/rep,b.q[0]/rep,b.q[1]/rep)});
+      continue}
     if(!sk.zig){const c2=[0,0];v.forEach((i,k)=>{const a=st.V[i],b=st.V[v[(k+1)%v.length]];pos.push(T(c),T(a),T(b));uv.push(0,0,P[k][0]/rep,P[k][1]/rep,P[(k+1)%v.length][0]/rep,P[(k+1)%v.length][1]/rep)});continue}
     const off=u=>{const h=ZIG.period/2,t=((u%(2*h))+2*h)%(2*h);return ZIG.depth*(t<h?t/h:2-t/h)};
     const u0=Math.min(...P.map(p=>p[0])),u1=Math.max(...P.map(p=>p[0])),h=ZIG.period/2;
@@ -190,8 +211,8 @@ function draw(){disposeGroup(g);E=edges();const up=new THREE.Vector3(0,1,0),del=
     if(onGround(i)){const pl=new THREE.Mesh(plateGeo,plateMat);pl.rotation.x=Math.PI/2;pl.position.set(p[0]*K,p[1]*K,.006);g.add(pl)}});
   /* skins: each shared face once */
   const by={},seen=new Set();
-  st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>{if(!f.skin||!SKINS[f.skin])return;const s=sig(f.v);if(seen.has(s))return;seen.add(s);(by[SKINS[f.skin].kind]=by[SKINS[f.skin].kind]||[]).push([ci,fi])}));
-  const REP={fabric:weave.userData.rep,plastic:1,foam:eggs.userData.rep};
+  st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>{if(!f.skin||!SKINS[f.skin]||f.tw)return;const s=sig(f.v);if(seen.has(s))return;seen.add(s);(by[SKINS[f.skin].kind]=by[SKINS[f.skin].kind]||[]).push([ci,fi])}));
+  const REP={plastic:1,cloth:glass.userData.rep};
   for(const[k,list]of Object.entries(by))g.add(new THREE.Mesh(skinGeo(list,REP[k]),skinMat[k]));
   const all=[];st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>all.push([ci,fi])));pick=new THREE.Mesh(fan(all,true),pickMat);g.add(pick);
   if(hover&&hover.type==='face'&&st.C[hover.c]&&st.C[hover.c].F[hover.i])g.add(new THREE.Mesh(fan([[hover.c,hover.i]],false),hiMat))}
@@ -212,7 +233,7 @@ function tipHtml(h){if(!h)return'';
   if(h.type==='edge'){const e=E[h.i],L=len(sub(st.V[e.a],st.V[e.b])),d=dihedral(e);return`<b>Pole ${e.a+1}–${e.b+1}</b>${L.toFixed(2)} m${d==null?'':`<br>${d.toFixed(0)}° between its two faces${d>180?' (folds in)':''}`}`}
   const f=st.C[h.c].F[h.i],tw=twinOf(h.c,h.i),sk=f.skin&&SKINS[f.skin],fx=sk&&sk.fx&&FX[sk.fx];
   return`<b>Cell ${h.c+1} · face with ${f.v.length} sides</b>${areaOf(f.v).toFixed(1)} m²${tw?` · shared with cell ${tw[0]+1}`:''} · cell ${Math.round(volume(st.C[h.c]))} m³`+
-    (sk?`<br>Skin: ${esc(sk.label)}`+(fx?`<br>In the surface tests: high ${fmt(fx.high)} · mid ${fmt(fx.mid)} · low ${fmt(fx.low)} dB<br><small>far mic vs bare corridor, about 7 m of wall · ${fx.runs} run${fx.runs>1?'s':''}</small>`:' (not tested)'):'')}
+    (sk?`<br>Skin: ${esc(sk.label)}${sk.bulge?` · steepness ${(f.d==null?.5:f.d).toFixed(2)}, ${sk.bulge>0?'bulges out':'dips in'} ${((f.d==null?.5:f.d)*.45*Math.sqrt(areaOf(f.v))).toFixed(2)} m`:''}${sk.kind==='cloth'?' (drawn as fiberglass cloth)':''}`+(fx?`<br>In the surface tests: high ${fmt(fx.high)} · mid ${fmt(fx.mid)} · low ${fmt(fx.low)} dB<br><small>far mic vs bare corridor, about 7 m of wall · ${fx.runs} run${fx.runs>1?'s':''}</small>`:sk.bulge?'<br>No clean test runs for this one.':' (not tested)'):'')}
 function showTip(e,h){if(!h){tip.hidden=true;return}tip.innerHTML=tipHtml(h);const r=stage.getBoundingClientRect();tip.hidden=false;
   let x=e.clientX-r.left+14,y=e.clientY-r.top+14;if(x+tip.offsetWidth>r.width-panelWidth())x=e.clientX-r.left-tip.offsetWidth-14;tip.style.left=x+'px';tip.style.top=y+'px'}
 const WANT={grow:['face'],poke:['face'],line:['joint'],move:['joint'],skin:['face'],remove:['joint','edge']};
@@ -296,8 +317,14 @@ function renderOpts(){const box=$('vb-opts');if(!box)return;
     $('vb-v').oninput=()=>{st.vary=+$('vb-v').value;$('vb-v-v').textContent=st.vary;save()};
     $('vb-tri').onchange=()=>{st.tri=$('vb-tri').checked;save()};return}
   if(st.tool==='poke'){box.innerHTML=slider('vb-h','In / out',-1,1.5,.05,st.h);$('vb-h').oninput=()=>{st.h=+$('vb-h').value;$('vb-h-v').textContent=st.h;save()};return}
-  if(st.tool==='skin'){box.innerHTML=`<div class="vb-seg" id="vb-mats">${Object.entries(SKINS).map(([k,s])=>`<button data-v="${k}" aria-pressed="${k===st.mat}" title="${s.fx?'Tested in the surface tests':'Not tested'}"><i class="vb-sw" style="background:#${s.col.toString(16).padStart(6,'0')}"></i>${s.label}</button>`).join('')}</div>`;
-    $('vb-mats').querySelectorAll('button').forEach(b=>b.onclick=()=>{st.mat=b.dataset.v;renderOpts();save()});return}
+  if(st.tool==='skin'){const k=skinKey(st.shape,st.mat),sk=SKINS[k];
+    box.innerHTML=`<div class="vb-seg" id="vb-mats">${[['plastic','Plastic','#EFEDE8'],['foam','Foam','#E6E0D0']].map(([v,l,c])=>`<button data-v="${v}" aria-pressed="${v===st.mat}"${v==='foam'?' title="Tested as foam; drawn as fiberglass cloth"':''}><i class="vb-sw" style="background:${c}"></i>${l}</button>`).join('')}</div>
+    <div class="vb-seg" id="vb-shapes">${[['flat','Flat'],['zigzag','Zigzag'],['convex','Convex'],['concave','Concave']].map(([v,l])=>`<button data-v="${v}" aria-pressed="${v===st.shape}">${l}</button>`).join('')}</div>
+    ${sk.bulge?slider('vb-st','Steepness',.1,1.5,.05,st.steep):''}
+    <p class="vb-hint" style="margin-top:4px">${sk.fx?`${esc(sk.label)} in the surface tests: high ${fmt(FX[sk.fx].high)} · mid ${fmt(FX[sk.fx].mid)} · low ${fmt(FX[sk.fx].low)} dB (${FX[sk.fx].runs} run${FX[sk.fx].runs>1?'s':''})`:`${esc(sk.label)}: no clean test runs.`}</p>`;
+    $('vb-mats').querySelectorAll('button').forEach(b=>b.onclick=()=>{st.mat=b.dataset.v;renderOpts();save()});
+    $('vb-shapes').querySelectorAll('button').forEach(b=>b.onclick=()=>{st.shape=b.dataset.v;renderOpts();save()});
+    if(sk.bulge)$('vb-st').oninput=()=>{st.steep=+$('vb-st').value;$('vb-st-v').textContent=st.steep;save()};return}
   box.innerHTML=''}
 function renderStats(){const box=$('vb-stats');if(!box)return;const L=E.map(e=>len(sub(st.V[e.a],st.V[e.b]))),sides={},seen=new Set();let faces=0,skins={};
   st.C.forEach(c=>c.F.forEach(f=>{const s=sig(f.v);if(seen.has(s))return;seen.add(s);faces++;sides[f.v.length]=(sides[f.v.length]||0)+1;if(f.skin)skins[f.skin]=(skins[f.skin]||0)+1}));
