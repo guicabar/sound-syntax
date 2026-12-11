@@ -1,5 +1,5 @@
 "use strict";
-/* Prototype > How the test works: the experiment told in six short steps, one idea per step.
+/* Experiment > Aggregation test: the experiment told in six short steps, one idea per step.
    The picture is made of soft particles, like the cover (visual direction inspired by DAO's Gather, be-of-dao.com):
    they flow from one step's drawing to the next, sound is rings of light running through them, and a few drift off as dust.
    Crisp labels sit on top in SVG, in the same 1000 × 625 frame. Clicking a pod on the last step opens a small façade inventory. */
@@ -295,7 +295,7 @@ function runPanel(){
 
 function text(){
   const s=STEPS[step];
-  hudL.innerHTML='<div class="layername">How the test works</div>';hudR.innerHTML='';hudB.innerHTML='';
+  hudL.innerHTML='<div class="layername">Aggregation test</div>';hudR.innerHTML='';hudB.innerHTML='';
   cap.innerHTML=`<div class="th"><h2>${s.t}</h2><small>${step+1} / ${STEPS.length}</small></div>
   <p class="lead">${s.lead}${s.tip?tip(s.tip):''}</p>${s.body?`<p>${s.body}</p>`:''}
   ${step===5?runPanel():''}

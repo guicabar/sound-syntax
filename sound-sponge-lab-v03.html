@@ -558,7 +558,7 @@ function drawFrame(page){
   frameSvg.setAttribute('viewBox','0 0 '+w+' '+h);frameSvg.innerHTML=s}
 const PAGES={};
 /* one section: the experiment, surface tests first, then the grid */
-const SECTIONS={experiment:{label:'Experiment',pages:[['surface','Surface test'],['surflive','Live surface test'],['test','How the test works'],['live','Live grid']]}};
+const SECTIONS={experiment:{label:'Experiment',pages:[['surface','Surface test'],['surflive','Live surface test'],['test','Aggregation test'],['live','Live grid']]}};
 const ORDER=['surface','surflive','test','live'];
 const sectionOf=name=>Object.keys(SECTIONS).find(k=>SECTIONS[k].pages.some(p=>p[0]===name));
 const lastIn={experiment:'surface'};
