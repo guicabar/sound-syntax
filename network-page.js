@@ -179,22 +179,22 @@ function layout(fresh,restarts=5){needTable();
 function score(){const fit=PR.filter(q=>q.n.m<=q.lim),ok=fit.filter(q=>q.ok).length;
   const z2=st.points.map((p,i)=>i).filter(i=>st.points[i].zone===2),z2ok=z2.filter(i=>!exposed(i).length).length;
   const cant=[...new Set(PR.filter(q=>q.n.m>q.lim).map(q=>pk(st.points[q.i].zone,st.points[q.j].zone).split('-').map(z=>Z(+z).short).join(' ↔ ')))];
-  const all6=ZONES.every(z=>st.points.some(p=>p.zone===z.id));
+  const all6=ZONES.filter(z=>z.id!==6).every(z=>st.points.some(p=>p.zone===z.id));
   const label=!st.points.length?'Empty':z2ok<z2.length?'Unsafe':ok<fit.length?'Close':'Safe';
   return{label,ok,fit:fit.length,z2:z2.length,z2ok,cant,low:G.edges.filter(e=>e.low).length,all6}}
 
 /* ---------------------------------------------------------------- starter layers and saved layers */
-/* zone mixes for one block* (every layer has all six zones, at least one Fabrication & utilities) */
+/* zone mixes for one block* (every layer has Zones 1-5, at least one Fabrication & utilities; Industrial is optional) */
 const STARTERS=[
   {id:'hood',name:'Neighbourhood',counts:[2,8,12,1,1,1],seed:11,tip:'Mostly living: two cores, each with homes around them and a shared-living ring. One of each loud zone.'},
   {id:'civic',name:'Commercial',counts:[1,4,8,4,2,1],seed:23,tip:'A district hub: four civic commons, a smaller neighbourhood, two fabrication points.'},
   {id:'ind',name:'Industrial',counts:[1,3,7,2,4,3],seed:37,tip:'Making and industry first, with a small protected neighbourhood.'},
-  {id:'mix',name:'Balanced',counts:[2,6,10,2,2,2],seed:53,tip:'An even mix of every zone.'}];
+  {id:'mix',name:'Balanced',counts:[2,6,10,2,2,2],seed:53,tip:'An even mix of all six zones.'}];
 const SKEY='sound-syntax-network-saved-v1';
 let saved=[];try{saved=JSON.parse(localStorage.getItem(SKEY)||'[]')||[]}catch(e){saved=[]}
 const storeSaved=()=>{try{localStorage.setItem(SKEY,JSON.stringify(saved));return true}catch(e){return false}};
-/* random mix for Generate*: every zone at least once */
-const RANGE=[[1,3],[3,10],[6,16],[1,3],[1,3],[1,2]];
+/* random mix for Generate*: Zones 1-5 at least once, Industrial optional */
+const RANGE=[[1,3],[3,10],[6,16],[1,3],[1,3],[0,2]];
 const randMix=()=>RANGE.map(([a,b])=>a+Math.floor(Math.random()*(b-a+1)));
 
 /* ---------------------------------------------------------------- icons */
@@ -372,7 +372,7 @@ function text(){
   <h3>Mix</h3><div class="nw-mix" id="nw-mix"></div>
   <div class="nw-acts">
     <button class="main" id="nw-safe" ${nt('Safest layout','Places this mix on the block: Quiet wrapped by Core and Collective first, then every zone pair as far apart as it needs.')}>${icon('safe',18)}Safest layout</button>
-    <button id="nw-gen" ${nt('Generate','Picks a random mix with every zone (at least one Fabrication & utilities), runs Safest layout four times and keeps the safest. Press again for another.')}>${icon('gen',18)}Generate</button>
+    <button id="nw-gen" ${nt('Generate','Picks a random mix with Zones 1-5 (at least one Fabrication & utilities; Industrial is optional), runs Safest layout four times and keeps the safest. Press again for another.')}>${icon('gen',18)}Generate</button>
     <button id="nw-improve" ${nt('Improve','Nudges the points you have now toward a safer layout without starting over.')}>${icon('imp',18)}Improve</button>
     <button id="nw-clear" ${nt('Clear','Removes every point so you can place your own.')}>${icon('clear',18)}Clear</button></div>
   <p id="nw-msg" role="status"></p>
@@ -422,7 +422,7 @@ function renderHeights(){const box=$('nw-hts');if(!box)return;
     st.levels[k]=n;save();renderHeights();dirty3=true;if(st.view3==='3d')build3()})}
 function renderSum(){const box=$('nw-sum');if(!box)return;const s=score();
   const why=s.label==='Safe'?'Every Quiet cell is wrapped by Core and Collective, and every zone pair that can fit in the block has its distance.':s.label==='Close'?'Quiet is wrapped, but some zone pairs are closer than they need to be.':s.label==='Unsafe'?'A Quiet cell touches a louder zone or the street.':'No points yet.';
-  box.innerHTML=`<span class="nw-badge ${s.label}" ${nt(s.label,why)}>${s.label}</span>${s.all6||!st.points.length?'':` <span class="nw-star" ${nt('Missing zones','A full network has all six zones, including at least one Fabrication & utilities.')}>missing zones</span>`}
+  box.innerHTML=`<span class="nw-badge ${s.label}" ${nt(s.label,why)}>${s.label}</span>${s.all6||!st.points.length?'':` <span class="nw-star" ${nt('Missing zones','A full network has Core, Quiet, Collective, Civic and at least one Fabrication & utilities. Industrial is optional.')}>missing zones</span>`}
   ${s.cant.length?`<p style="margin:8px 0 0;color:${BAD};font-size:12.5px">Except ${s.cant.join(', ')}: they need more room than the plot has.</p>`:''}
   <div class="nw-tiles">
     <div class="${s.ok===s.fit?'ok':'bad'}" ${nt('Distances',`${s.ok} of ${s.fit} zone pairs are at least as far apart as they need to be. Select a point to see its red links.`)}>${icon('pairs')}<b>${s.ok}/${s.fit}</b></div>
