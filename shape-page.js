@@ -368,7 +368,7 @@ function find(e,want){const r=aim(e),m=[e.clientX-r.left,e.clientY-r.top];
   if(want.includes('face')&&pick){const h=ray.intersectObject(pick);if(h.length){const[c,i]=pick.geometry.userData.face[h[0].faceIndex];return{type:'face',c,i}}}
   return null}
 const fmt=v=>(v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(1);
-function tipHtml(h){if(!h)return'';if(h.type==='net'){const u=st.net[h.u];return st.netTool==='remove'?`<b>Unit ${h.u+1}</b>Click to remove it`:`<b>Unit ${h.u+1}</b>${unitOk(u)?'':'<span style="color:#FF5A5A">Outside the plot</span><br>'}${st.net[h.u]&&withUnit(st.net[h.u],()=>normalOf(st.net[h.u].C[h.c].F[h.i].v))[2]<-.5?'This face points down: nothing can go below it':`Click to add a unit off this face, ${st.gap} m away`}<br><small>Double-click to fly to this unit</small>`}if(h.type==='item')return itemTip(h.i);
+function tipHtml(h){if(!h)return'';if(h.type==='net'){const u=st.net[h.u];return st.netTool==='remove'?`<b>Unit ${h.u+1}</b>Click to remove it`:`<b>Unit ${h.u+1}</b>${unitOk(u)?'':'<span style="color:#FF5A5A">Outside the plot</span><br>'}${st.net[h.u]&&withUnit(st.net[h.u],()=>normalOf(st.net[h.u].C[h.c].F[h.i].v))[2]<-.5?'This face points down: nothing can go below it':(st.netSrc==='random'&&st.netTool==='add'?(()=>{const pv=previewFor(h);if(!pv||!pv.cell)return pv?pv.msg:'';const n=pv.cell.C[0].F.length;return`Click to place the cell shown: ${n} faces, ${Math.round(withUnit(pv.cell,()=>volume(st.C[0])))} m³${pv.cell.full?'':' (less than the target: not more room here)'}`})():`Click to add a unit off this face, ${st.gap} m away`)}<br><small>Double-click to fly to this unit</small>`}if(h.type==='item')return itemTip(h.i);
   if(h.type==='joint'){const n=E.filter(e=>e.a===h.i||e.b===h.i).length;return`<b>Joint ${h.i+1}</b>${n} poles meet here · ${onGround(h.i)?'on the ground (base plate)':st.V[h.i][2].toFixed(2)+' m above ground'}`}
   if(h.type==='edge'){const e=E[h.i],L=len(sub(st.V[e.a],st.V[e.b])),d=dihedral(e);return`<b>Pole ${e.a+1}–${e.b+1}</b>${L.toFixed(2)} m${d==null?'':`<br>${d.toFixed(0)}° between its two faces${d>180?' (folds in)':''}`}`}
   const f=st.C[h.c].F[h.i],tw=twinOf(h.c,h.i),sk=f.skin&&SKINS[f.skin],fx=sk&&sk.fx&&FX[sk.fx];
@@ -763,28 +763,81 @@ function hull3(P){const n=P.length,E=1e-5,planes=[];
 /* a new random cell that mirrors the clicked side: its facing face is that side moved straight out by the gap, so the two
    faces are parallel with an even void between, like neighbours in a Voronoi structure. The rest is a New cell (size,
    form, rules) set beyond that face and wrapped together with it, scaled so the whole cell holds the target volume */
-/* a new random cell that mirrors the clicked face: its facing face is that face moved straight out by the gap, so the two
-   faces are parallel with an even void between, like neighbours in a Voronoi structure. The rest is a New cell (size,
-   form, rules) set beyond that face, at the face's height (never below the ground), wrapped together with it and scaled
-   so the whole cell holds the target volume. Built in plot space */
-function mirrorCell(host,fv){const n=withUnit(host,()=>normalOf(fv)),P0=withUnit(host,()=>fv.map(i=>add(st.V[i],mul(n,st.gap)))),pc=P0.reduce((a,p)=>add(a,mul(p,1/P0.length)),[0,0,0]);
-  const Pf=P0.map(q=>sub(q,mul(n,dot(n,sub(q,pc)))));   /* flattened onto one plane, so the copy is one face */
-  if(Pf.some(p=>p[2]<-1e-6))return null;
-  const c=Pf.reduce((a,p)=>add(a,mul(p,1/Pf.length)),[0,0,0]),raw=sourceUnitRandom();if(!raw)return null;
-  const build=s=>{let R=raw.V.map(q=>[q[0]*s,q[1]*s,q[2]*s]);const rz=(Math.min(...R.map(q=>q[2]))+Math.max(...R.map(q=>q[2])))/2;
-    R=R.map(q=>[q[0]+c[0],q[1]+c[1],q[2]+c[2]-rz]);
-    for(let it=0;it<4;it++){let t=0;for(const q of R)t=Math.max(t,dot(n,c)+.3-dot(n,q));R=R.map(q=>add(q,mul(n,t)));const z0=Math.min(...R.map(q=>q[2]));if(z0<0)R=R.map(q=>[q[0],q[1],q[2]-z0]);else break}
-    return hull3(Pf.concat(R))};
-  const vol=h=>{const o=h.V.reduce((a,p)=>add(a,mul(p,1/h.V.length)),[0,0,0]);let v=0;for(const f of h.F)for(let k=1;k+1<f.length;k++)v+=Math.abs(dot(sub(h.V[f[0]],o),cross(sub(h.V[f[k]],o),sub(h.V[f[k+1]],o))))/6;return v};
-  let lo=.15,hi=1.2,h=build(1);if(st.vol>0){for(let it=0;it<14;it++){const m=(lo+hi)/2;if(vol(build(m))>st.vol)hi=m;else lo=m}h=build((lo+hi)/2)}
-  const u={V:h.V.map(p=>p.map(r4)),C:[{F:h.F.map(v=>({v,skin:null}))}],items:[]};withUnit(u,()=>orient(st.C[0]));return normUnit(u)}
 /* a New cell made on the side, without touching the editor */
-function sourceUnitRandom(){const keepV=st.V,keepC=st.C,keepI=st.items,keepU=undo;st.seed++;let out;try{st.items=[];newCell();out=normUnit({V:st.V,C:st.C,items:[]})}finally{st.V=keepV;st.C=keepC;st.items=keepI;undo=keepU}return out}
+function sourceUnitRandom(){const keepV=st.V,keepC=st.C,keepI=st.items,keepU=undo,keepN=st.nf;st.seed++;let out;try{st.items=[];st.nf=5+Math.floor(rngOf(st.seed)()*3);newCell();out=normUnit({V:st.V,C:st.C,items:[]})}finally{st.V=keepV;st.C=keepC;st.items=keepI;undo=keepU;st.nf=keepN}return out}
 /* add next to a face, in any direction: beside, on top, or off an upper side. Faces pointing down can't take a unit */
+/* a new random cell off a face, made to fit (user: like Tetris): the face is copied out by the gap and flattened, then
+   pushed outward into a simple solid whose far end is that face scaled and shifted a little (about the ground, so a
+   floor on the ground stays flat). A 3- or 4-sided face gives 5 or 6 faces. The solid is then trimmed so it keeps the
+   gap from every nearby unit (cut parallel to that unit's nearest face), stays inside the plot and above the ground,
+   and is pushed out until it holds the target volume or there is no more room */
+const hullCache=new WeakMap();
+function unitHull(u){const key=JSON.stringify(P3(u));const c=hullCache.get(u);if(c&&c.key===key)return c.h;
+  const W=withUnit(u,()=>st.V.map(q=>q.slice())),h=hull3(W),faces=h.F.map(f=>{const P=f.map(i=>h.V[i]),n=unit(P.reduce((a,p,k)=>{const q=P[(k+1)%P.length];return add(a,[(p[1]-q[1])*(p[2]+q[2]),(p[2]-q[2])*(p[0]+q[0]),(p[0]-q[0])*(p[1]+q[1])])},[0,0,0]));return{n,d:dot(n,P[0])}});
+  const lo=[0,1,2].map(a=>Math.min(...W.map(q=>q[a]))),hi=[0,1,2].map(a=>Math.max(...W.map(q=>q[a]))),out={faces,lo,hi};hullCache.set(u,{key,h:out});return out}
+/* trim a cell (convex, as polygons) to the site: above the ground, inside the plot, and the gap from every nearby unit
+   except skip (cut parallel to that unit's nearest face) */
+function fitClip(F,skip){F=cutFaces(F,[0,0,-1],0);
+  SITE.forEach((a,k)=>{if(!F.length)return;const b=SITE[(k+1)%SITE.length],o=unit([b[1]-a[1],a[0]-b[0],0]),s0=dot(o,[a[0],a[1],0]);const inner=dot(o,[0,0,0])<s0?1:-1;F=cutFaces(F,mul(o,inner),inner*s0)});
+  if(!F.length)return F;const all0=F.flat(),lo=[0,1,2].map(a=>Math.min(...all0.map(p=>p[a]))),hi=[0,1,2].map(a=>Math.max(...all0.map(p=>p[a])));
+  for(let i=0;i<st.net.length;i++){if(i===skip||!F.length)continue;const H=unitHull(st.net[i]),g=st.gap;
+    if(H.lo[0]>hi[0]+g||H.hi[0]<lo[0]-g||H.lo[1]>hi[1]+g||H.hi[1]<lo[1]-g||H.lo[2]>hi[2]+g||H.hi[2]<lo[2]-g)continue;
+    const all=F.flat();let best=null,bs=-1e9;for(const f of H.faces){const v=Math.min(...all.map(p=>dot(f.n,p)-f.d));if(v>bs){bs=v;best=f}}
+    if(best&&bs<g)F=cutFaces(F,mul(best.n,-1),-(best.d+g))}
+  return F}
+/* level cut through polygons at height z: its plan outline */
+const levelPts=(F,z)=>{const pts=[];for(const P of F)P.forEach((A,k)=>{const B=P[(k+1)%P.length];if((A[2]-z)*(B[2]-z)<0){const t=(z-A[2])/(B[2]-A[2]);pts.push([A[0]+(B[0]-A[0])*t,A[1]+(B[1]-A[1])*t])}});return pts.length>2?hull2(pts):[]};
+/* a reasonable floor (user): a flat floor of at least the floor rules' size and width, with Min clear headroom over most
+   of it. On the ground the floor is the ground; higher up the cell is cut level where the floor is big enough */
+function floorCut(F){if(F.length<4)return[];const zs=F.flat().map(p=>p[2]),z0=Math.min(...zs),z1=Math.max(...zs);
+  const ok=z=>{const S=levelPts(F,z+.02);if(S.length<3)return false;const A=area2(S);return A>=st.minFloor&&widthOf(S)>=st.minWidth&&levelArea(F,z+st.minClear)>=HEAD_SHARE*A};
+  if(z0<.05)return ok(0)?F:[];
+  for(let z=z0;z<=z0+.5*(z1-z0);z+=.2)if(ok(z))return cutFaces(F,[0,0,-1],-z);
+  return[]}
+/* weld polygons into a unit */
+function polysToUnit(F){const Vv=[],id=p=>{let i=Vv.findIndex(q=>len(sub(p,q))<1e-6);if(i<0){Vv.push(p);i=Vv.length-1}return i};
+  const faces=F.map(P=>{const v=[];for(const p of P){const i=id(p);if(v[v.length-1]!==i)v.push(i)}if(v.length>1&&v[0]===v[v.length-1])v.pop();return v}).filter(v=>v.length>=3);
+  const u={V:Vv.map(p=>p.map(r4)),C:[{F:faces.map(v=>({v,skin:null}))}],items:[]};withUnit(u,()=>orient(st.C[0]));return normUnit(u)}
+const volOf=F=>F.length>=4?polyVol(F):0;
+/* a new random cell off a face, made to fit (user: like Tetris): the face is copied out by the gap and flattened, then
+   pushed outward into a solid whose far end is that face scaled and shifted a little (about the ground, so a floor on the
+   ground stays flat). 2-4 random cuts on its far side make it a Voronoi-like cell, not a box. It is trimmed to the site
+   (fitClip), given a reasonable floor (floorCut) and pushed out until it holds the target volume or there's no more room */
+function tetrisCell(ui,fv,rnd){const host=st.net[ui],n=withUnit(host,()=>normalOf(fv)),P0=withUnit(host,()=>fv.map(i=>add(st.V[i],mul(n,st.gap)))),pc=P0.reduce((a,p)=>add(a,mul(p,1/P0.length)),[0,0,0]);
+  const Pf=P0.map(q=>sub(q,mul(n,dot(n,sub(q,pc)))));   /* a copy that dips below the ground is trimmed by it */
+  const onGround=Pf.some(p=>p[2]<.05)&&Math.abs(n[2])<.5,centre=onGround?[pc[0],pc[1],0]:pc;
+  const e=n[2]>.7?[0,0,1]:unit([n[0],n[1],0]);   /* grow straight: out level from a side, up from a roof */
+  const side=unit(Math.abs(n[2])<.9?[-n[1],n[0],0]:[1,0,0]),sc=.85+rnd()*.4,sh=(rnd()-.5)*.4*Math.sqrt(Math.max(1,areaPoly(Pf)));
+  const cuts=[];for(let k=0,m=1+Math.floor(rnd()*3);k<m;k++){let d;do{const z=rnd()*1.4-.3,a=rnd()*6.283,r=Math.sqrt(Math.max(0,1-z*z));d=[r*Math.cos(a),r*Math.sin(a),z]}while(dot(d,e)<.25);cuts.push({d:unit(d),f:.12+rnd()*.25})}
+  const make=D=>{const far=Pf.map(q=>add(add(add(centre,mul(sub(q,centre),sc)),mul(e,D)),mul(side,sh)));
+    let F=[Pf.slice(),far.slice()];Pf.forEach((a,k)=>{const b=Pf[(k+1)%Pf.length];F.push([a,b,far[(k+1)%Pf.length],far[k]])});
+    for(const c of cuts){if(F.length<4)break;const pr=F.flat().map(p=>dot(c.d,p)),hi=Math.max(...pr),lo=Math.min(...pr);F=cutFaces(F,c.d,hi-c.f*(hi-lo))}   /* corners off the far side */
+    return floorCut(fitClip(F,ui))};
+  const Dmax=Math.max(4,1.8*Math.cbrt(st.vol));   /* no longer than about 1.8 x the side of a cube of the target volume */
+  let lo=1,hi=1,V=0;for(;hi<=Dmax;hi+=.5){V=volOf(make(hi));if(V>=st.vol)break;lo=hi}
+  let F;if(V>=st.vol){for(let it=0;it<12;it++){const m=(lo+hi)/2;if(volOf(make(m))>=st.vol)hi=m;else lo=m}F=make(hi)}else{let best=null,bv=0;for(let D=2;D<=Dmax;D+=.5){const G=make(D),v=volOf(G);if(v>bv){bv=v;best=G}}F=best||[]}
+  const got=volOf(F);if(got<Math.min(40,.35*st.vol))return null;
+  const nu=polysToUnit(F);nu.plane=Pf;nu.full=got>=st.vol-1;return nu}
+/* a new random cell on the plot surface at p (user: the plot is a surface to build on too): a New cell with 7-10 cuts set
+   there, trimmed to the site, given a reasonable floor and scaled until it holds the target volume. Tries a few cells */
+function groundCell(p){for(let t=0;t<6;t++){const raw=sourceUnitRandom();if(!raw)continue;const P=raw.C[0].F.map(f=>f.v.map(i=>raw.V[i]));
+    const make=s=>floorCut(fitClip(P.map(Q=>Q.map(q=>[p[0]+q[0]*s,p[1]+q[1]*s,q[2]*s])),-1));
+    let lo=.5,hi=2.2;if(volOf(make(hi))<st.vol){const F=make(1);if(volOf(F)>=Math.min(40,.35*st.vol))return polysToUnit(F);continue}
+    for(let it=0;it<12;it++){const m=(lo+hi)/2;if(volOf(make(m))>=st.vol)hi=m;else lo=m}const F=make(hi);if(F.length)return polysToUnit(F)}
+  return null}
+const areaPoly=P=>len(P.reduce((a,p,k)=>{const q=P[(k+1)%P.length];return add(a,[(p[1]-q[1])*(p[2]+q[2]),(p[2]-q[2])*(p[0]+q[0]),(p[0]-q[0])*(p[1]+q[1])])},[0,0,0]))/2;
+/* the cell shown while hovering is the cell a click places */
+let preview=null;
+function previewFor(h){if(!h||st.netTool!=='add'||st.netSrc!=='random')return null;const k=h.u+'/'+h.c+'/'+h.i+'/'+st.gap+'/'+st.vol+'/'+st.net.length;
+  if(preview&&preview.k===k)return preview;const n=withUnit(st.net[h.u],()=>normalOf(st.net[h.u].C[h.c].F[h.i].v));
+  if(n[2]<-.5){preview={k,cell:null,msg:'That face points down: nothing can go below it.'};return preview}
+  const rnd=rngOf((st.seed+1)*7919+st.net.length*104729+h.i*131+h.u*31);const cell=tetrisCell(h.u,st.net[h.u].C[h.c].F[h.i].v,rnd);
+  preview={k,cell,msg:cell?'':'Not enough room off this face.'};return preview}
 function addBeside(ui,fv){const host=st.net[ui],n=withUnit(host,()=>normalOf(fv)),c=withUnit(host,()=>centroidOf(fv));
   if(n[2]<-.5)return'That face points down: there is nothing to stand on below it.';
   let u;
-  if(st.netSrc==='random'){u=mirrorCell(host,fv);if(!u)return'There is no room for a cell off that face.'}
+  if(st.netSrc==='random'){const h=netHover&&netHover.u===ui?netHover:null,pv=h?previewFor(h):null;u=pv&&pv.cell?clone(pv.cell):null;
+    if(!u){const rnd=rngOf((st.seed+1)*7919+st.net.length*104729);u=tetrisCell(ui,fv,rnd)}if(!u)return(pv&&pv.msg)||'Not enough room off this face.';delete u.plane;delete u.full;st.seed++;preview=null;keep();st.net.push(u);flyTo(u);return null}
   else{u=sourceUnit(host);if(!u)return'Pick something to add first.';
     /* examples, saved shapes and copies keep their own shape: set beyond the face by the gap, centred on it */
     const W=withUnit({...u,pos:[0,0,0]},()=>st.V),A=withUnit(host,()=>st.V),maxA=Math.max(...A.map(q=>dot(n,q))),minB=Math.min(...W.map(q=>dot(n,q))),cB=W.reduce((a,q)=>add(a,mul(q,1/W.length)),[0,0,0]);
@@ -794,10 +847,13 @@ function addBeside(ui,fv){const host=st.net[ui],n=withUnit(host,()=>normalOf(fv)
   if(clashes(u,host))return`Too close to another unit (gap ${st.gap} m).`;
   if(!unitOk(u))return'That would go past the edge of the plot. Units must stay inside it.';
   keep();st.net.push(u);flyTo(u);return null}
-function addAt(p){if(st.net.length)return'Add next to a unit: click one of its faces.';const u=sourceUnit(null);if(!u)return st.netSrc==='copy'?'Copy needs a unit to copy.':'Pick something to add first.';u.pos=[r4(p[0]),r4(p[1]),0];
+function addAt(p){if(st.netSrc==='random'){const u=groundCell(p);if(!u)return'Not enough room here for a cell with a reasonable floor.';st.seed++;keep();st.net.push(u);flyTo(u);return null}
+  const u=sourceUnit(null);if(!u)return st.netSrc==='copy'?'Copy needs a unit to copy.':'Pick something to add first.';u.pos=[r4(p[0]),r4(p[1]),0];
   if(!unitOk(u))return'That would go past the edge of the plot. Click further inside it.';
+  if(clashes(u))return`Too close to another unit (gap ${st.gap} m). Click somewhere with more room.`;
   keep();st.net.push(u);flyTo(u);return null}
-const unitOk=u=>footprint(u).every(inPlot);   /* the plot is convex, so the footprint's corners inside means all of it is */
+const nearEdge=p=>SITE.some((a,k)=>{const b=SITE[(k+1)%SITE.length],dx=b[0]-a[0],dy=b[1]-a[1],L=dx*dx+dy*dy,t=L?clamp(((p[0]-a[0])*dx+(p[1]-a[1])*dy)/L,0,1):0;return Math.hypot(p[0]-a[0]-t*dx,p[1]-a[1]-t*dy)<.05});
+const unitOk=u=>footprint(u).every(p=>inPlot(p)||nearEdge(p));   /* the plot is convex, so the footprint's corners inside means all of it is */
 /* fly the camera: to one unit (unit scale) or out to the whole plot; in the flat views it pans and zooms */
 let fly=null;
 function flyGoal(lo,hi){const c=[(lo[0]+hi[0])/2,(lo[1]+hi[1])/2,(lo[2]+hi[2])/2],R=Math.max(hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2],4)*K,t=new THREE.Vector3(c[0]*K,c[2]*K,-c[1]*K);
@@ -824,12 +880,17 @@ function drawNet(){netPicks=[];
   itemMeshes=[]}
 /* the hover highlight lives in its own group, so moving the mouse doesn't rebuild the network */
 const gHover=new THREE.Group();view.root.add(gHover);
+const ghostMat=new THREE.MeshBasicMaterial({color:0x6CFFAE,transparent:true,opacity:.18,depthWrite:false,side:THREE.DoubleSide});ghostMat.shared=true;
+const ghostLine=new THREE.LineBasicMaterial({color:0x6CFFAE,transparent:true,opacity:.9});ghostLine.shared=true;const planeLine=new THREE.LineBasicMaterial({color:0xFF9A4D});planeLine.shared=true;
 function drawHover(){disposeGroup(gHover);const h=netHover;if(!h||st.mode!=='network'||!st.net[h.u])return;
+  const pv=previewFor(h);if(pv&&pv.cell){const u=pv.cell;withUnit(u,()=>{const all=[];st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>all.push([ci,fi])));gHover.add(new THREE.Mesh(fan(all,false),ghostMat));
+      const L=[];for(const e of edges())L.push(T(st.V[e.a]),T(st.V[e.b]));gHover.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(L),ghostLine))});
+    gHover.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(u.plane.map(p=>T(p))),planeLine))}
   withUnit(st.net[h.u],()=>{const all=[];st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>all.push([ci,fi])));gHover.add(new THREE.Mesh(fan(st.netTool==='remove'?all:[[h.c,h.i]],false),st.netTool==='remove'?selMat:hiMat))})}
 function netFind(e){aim(e);const h=ray.intersectObjects(netPicks);if(!h.length)return null;const o=h[0].object,[c,i]=o.geometry.userData.face[h[0].faceIndex];return{u:o.userData.unit,c,i}}
 const groundAt=e=>{aim(e);const w=new THREE.Vector3();if(!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),0),w))return null;const q=view.root.worldToLocal(w);return[q.x/K,q.y/K]};
 const netDrag={down(e){downAt=[e.clientX,e.clientY];return false},
-  move(e){if(!shown)return;const h=netFind(e);if(JSON.stringify(h)!==JSON.stringify(netHover)){netHover=h;drawHover()}
+  move(e){if(!shown)return;const h=netFind(e);if(JSON.stringify(h)!==JSON.stringify(netHover)){netHover=h;drawHover()}const pv=h&&previewFor(h);
     showTip(e,h?{type:'net',...h}:null)},
   up(e){if(!e||!downAt||Math.hypot(e.clientX-downAt[0],e.clientY-downAt[1])>5||e.shiftKey){downAt=null;return}downAt=null;const h=netFind(e);let msg=null;
     if(st.netTool==='remove'){if(!h)return;keep();st.net.splice(h.u,1)}
@@ -845,7 +906,7 @@ function renderNet(){const box=$('vb-net');if(!box)return;if(st.mode!=='network'
   box.innerHTML=`<h3>Add</h3><select id="vb-src" style="width:100%;background:#000;color:#fff;border:1px solid #3a3a3f;padding:6px;font:inherit;font-size:12.5px;margin-bottom:8px">${opts.map(([v,l])=>`<option value="${v}"${v===st.netSrc?' selected':''}>${esc(l)}</option>`).join('')}</select>
     ${slider('vb-gap','Gap',.5,10,.5,st.gap,' m')}
     <div class="vb-seg" id="vb-ntool"><button data-v="add" aria-pressed="${st.netTool==='add'}" data-tt="Add|Click a side of a unit: the new one goes beyond it with the gap between. Click empty ground to put one there.">Add</button><button data-v="remove" aria-pressed="${st.netTool==='remove'}" data-tt="Remove|Click a unit to take it out of the network.">Remove</button></div>
-    <p class="vb-hint${netMsg?' warn':''}">${esc(netMsg||(st.netTool==='remove'?'Click a unit to remove it.':st.net.length?(st.netSrc==='random'?'Click a face of a unit (side or roof): a new cell grows off it, its facing face mirroring that one across the gap.':'Click a face of a unit (side or roof): this one goes beyond it, the gap between.'):'Click inside the plot to place the first unit.'))}</p>
+    <p class="vb-hint${netMsg?' warn':''}">${esc(netMsg||(st.netTool==='remove'?'Click a unit to remove it.':st.netSrc==='random'?'Click the plot or a face of a unit: a new cell is fitted there, the gap from everything around it. Off a face, its facing face mirrors that one.':'Click the plot, or a face of a unit to put this one beyond it with the gap between.'))}</p>
     <div class="vb-seg"><button id="vb-flyplot" data-tt="Whole plot|Fly out to see the whole plot.">Whole plot</button><button id="vb-flyunit" data-tt="Last unit|Fly to the unit added last. Double-click any unit to fly to it.">Last unit</button></div>
     <div class="vb-seg"><button id="vb-nundo">Undo</button><button id="vb-nclear">${clearArm?'Clear all?':'Clear network'}</button></div>
     <h3>Network</h3><div class="vb-stats"><div><b>${s.n}</b><span>Units</span></div><div><b>${Math.round(s.vol).toLocaleString()}</b><span>m³</span></div><div><b>${Math.round(s.floor).toLocaleString()}</b><span>Floor m²</span></div><div><b>${(s.foot/SITE_AREA*100).toFixed(1)}%</b><span>of plot</span></div></div>
