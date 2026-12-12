@@ -45,7 +45,7 @@ const zigDepth=a=>ZIG.period/2/Math.tan((a==null?ZIG.fold:a)*Math.PI/360);
 
 /* ---------------------------------------------------------------- state: joints V, cells C = [{F:[{v:[joint ids], skin}]}] */
 const KEY='sound-syntax-voronoi-v2',SKEY='sound-syntax-voronoi-saved-v1';
-const st={even:.5,jag:.4,lean:0,leanDir:0,roof:'peaked',roofAng:30,roofDir:0,W:7,D:7,H:5,vol:250,vmode:'persp',vstyle:'dark',dims:true,secAxis:'front',secPos:.5,show:{poles:true,joints:true,skins:true,floors:true,people:true,grid:true},minFloor:15,minWidth:2.5,storey:2.5,minClear:2.2,snap:true,items:[],add:'person',rot:0,nf:10,seed:1,tool:'grow',h:.5,mat:'foam',shape:'flat',steep:.5,fold:90,turn:0,grow:5,vary:.5,tri:true,lock:true,jit:.4,V:[],C:[]};
+const st={even:.5,jag:.4,lean:0,leanDir:0,roof:'peaked',roofAng:30,roofDir:0,W:7,D:7,H:5,vol:250,vmode:'persp',vstyle:'dark',dims:true,secAxis:'front',secPos:.5,show:{poles:true,joints:true,skins:true,floors:true,people:true,grid:true},minFloor:15,minWidth:2.5,storey:2.5,minClear:2.2,snap:true,items:[],add:'person',rot:0,nf:10,seed:1,tool:'move',h:.5,mat:'foam',shape:'flat',steep:.5,fold:90,turn:0,grow:5,vary:.5,tri:true,lock:true,jit:.4,V:[],C:[]};
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.V)&&Array.isArray(s.C))Object.assign(st,s);
   else{const o=JSON.parse(localStorage.getItem('sound-syntax-voronoi-v1')||'null');if(o&&Array.isArray(o.V)&&Array.isArray(o.F)){st.V=o.V;st.C=[{F:o.F.map(f=>({v:f.v,skin:f.skin?'fabric':null}))}]}}}catch(e){}
 const toFoam=C=>(C||[]).forEach(c=>c.F.forEach(f=>{if(f.skin==='fabric')f.skin='foam'}));toFoam(st.C);if(st.mat==='fabric')st.mat='foam';if(!['plastic','foam','glass'].includes(st.mat)){const[x,y]=st.mat.split('-');if(y){st.shape=x;st.mat=y}else st.mat='foam'}
@@ -438,14 +438,14 @@ body.vb-white #vb-dims line,body.vb-white #vb-dims path{stroke:#111}body.vb-whit
 .vb-list .dl{color:#77767A;padding:2px 6px}.vb-list .dl:hover,.vb-list .dl.arm{color:#FF5A5A}`;
 document.head.appendChild(style);
 /* the tools, each with its icon and exactly what a click does */
-const TOOLS={
+const TOOLS={   /* in order of use: the everyday tools first */
+  move:{name:'Move',svg:'<path d="M8 1.5v13M1.5 8h13M8 1.5L6.2 3.3M8 1.5l1.8 1.8M8 14.5l-1.8-1.8M8 14.5l1.8-1.8M1.5 8l1.8-1.8M1.5 8l1.8 1.8M14.5 8l-1.8-1.8M14.5 8l-1.8 1.8"/>',tip:'Drag a joint, or click it and use the arrow keys (Shift + up/down to lift, Alt for 1 cm steps). Joints on the ground slide along it.'},
   grow:{name:'Grow',svg:'<path d="M2.5 10.5l3-6h5l3 6-5.5 3z"/><path d="M8 4.5V1.2M6.3 2.8L8 1.2l1.7 1.6"/>',tip:'Click an outside face: a new cell grows out of it and the two cells share that face. Length and Variation set how far and how irregular.'},
+  skin:{name:'Skin',svg:'<path d="M2.5 11.5l3-8h7l1 8z" fill="currentColor" fill-opacity=".35"/><path d="M2.5 11.5l3-8h7l1 8z"/>',tip:'Click a face to cover it with the chosen material and shape; click again to take it off. Shift + click faces to select them and change them live.'},
   poke:{name:'Poke',svg:'<path d="M2 12.5h12L8 3z"/><path d="M8 3v9.5M2 12.5l6-3 6 3"/>',tip:'Click a face: a new joint is pulled out of its centre (or pushed in) and the face becomes triangles. In / out sets how far.'},
   line:{name:'Line',svg:'<circle cx="3.5" cy="12.5" r="1.6"/><circle cx="12.5" cy="3.5" r="1.6"/><path d="M4.7 11.3l6.6-6.6"/>',tip:'Click two joints on the same face: a pole is added between them and the face splits in two.'},
-  move:{name:'Move',svg:'<path d="M8 1.5v13M1.5 8h13M8 1.5L6.2 3.3M8 1.5l1.8 1.8M8 14.5l-1.8-1.8M8 14.5l1.8-1.8M1.5 8l1.8-1.8M1.5 8l1.8 1.8M14.5 8l-1.8-1.8M14.5 8l-1.8 1.8"/>',tip:'Drag a joint, or click it and use the arrow keys (Shift + up/down to lift, Alt for 1 cm steps). Joints on the ground slide along it.'},
-  skin:{name:'Skin',svg:'<path d="M2.5 11.5l3-8h7l1 8z" fill="currentColor" fill-opacity=".35"/><path d="M2.5 11.5l3-8h7l1 8z"/>',tip:'Click a face to cover it with the chosen material and shape; click again to take it off. Shift + click faces to select them and change them live.'},
   add:{name:'Add',svg:'<circle cx="8" cy="3" r="1.6"/><path d="M8 5v5M5.2 7h5.6M8 10l-2 4.5M8 10l2 4.5"/>',tip:'Click the ground or a floor to stand a 1.75 m person there, or click a wall to add a floor slab that fills the cell at a storey height.'},
-  remove:{name:'Remove',svg:'<path d="M3 4.5h10M6.3 4.5V3h3.4v1.5M4.4 4.5l.7 9h5.8l.7-9"/>',tip:'Click a pole (its two faces join into one), a joint (its poles reconnect to the nearest joint), or a person or floor to delete it.'}};
+  remove:{name:'Remove',svg:'<path d="M3 4.5h10M6.3 4.5V3h3.4v1.5M4.4 4.5l.7 9h5.8l.7-9"/>',tip:'Click a pole (its two faces join into one), a joint (its poles reconnect to the nearest joint), or a person or floor to delete it.'};
 const ticon=d=>`<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 /* panel tooltips: any element with data-tt="Title|text" */
 const ptt=document.createElement('div');ptt.className='vb-ptt';ptt.hidden=true;document.body.appendChild(ptt);
