@@ -11,6 +11,7 @@ Everything runs in the browser. There is no build step and no backend: plain HTM
 | Section | Page | What it does |
 |---|---|---|
 | Experiment | Live grid | The nine receivers of the 3 × 3 test grid, live from the Arduino (or a clearly marked simulation), with history and CSV export |
+| Experiment | Findings | Every saved surface test drawn as a glowing 3D trace with smoke (phase portrait or frequency sweep), as a sheet or one big view to turn; filters, look controls and PNG export (black or transparent, up to 4×) |
 | Builder | Voronoi builder | Voronoi cells as a steel pole frame. Grow new cells off faces, poke faces, add poles, drag joints, skin faces (fabric or a tested façade), remove poles and joints, mirror, jitter and save shapes; shows pole lengths, angles, face sides and cell volumes. A Network mode places units on the real Poblenou plot with a void between them |
 
 Interface sounds (twist, fill, page changes) are synthesised in the browser and can be switched off with the **Sound** button in the header.
@@ -36,6 +37,7 @@ store.js                    keeps saved data in serve.py's SQLite database (soun
 grid-serial.js              Web Serial link to grid_monitor.ino (JSON lines) + simulator
 grid-data.js                live grid state: smoothing, baseline, clipping, history, CSV
 grid-page.js                "Live grid" page: the 3 x 3 receivers in their real positions
+findings-page.js            "Findings" page: saved surface tests as traces, PNG export
 shape-page.js               "Voronoi builder" page: editable 3D Voronoi cells as a steel pole frame with skins
 shape-examples.js           five example units for the Voronoi builder
 site-geometry.js            the site model (from "clean site model.3dm"): block ground, streets, rail, train, existing buildings

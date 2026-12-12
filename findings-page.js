@@ -1,0 +1,291 @@
+"use strict";
+/* Experiment > Findings: every saved surface test drawn as a glowing trace with smoke, a sheet of small multiples
+   (like a page of attractors), one opens big to orbit. Two ways to draw a test:
+     phase   phase portrait: X = middle receiver dB, Y = far receiver dB, Z = time, from the live readings (~8 a second)
+     sweep   frequency sweep: X = tone (or sound), Y = dB above background or reduction vs bare, Z = round; one line per
+             round and receiver
+   Drawn in 2D canvas with its own projection, so the picture saves as a PNG at any size, on black or transparent.
+   Reads the tests the surface page keeps in this browser (IndexedDB 'sound-syntax-surface'); never writes them.
+   Settings are kept in localStorage (and so in serve.py's database). */
+(()=>{
+const DBNAME='sound-syntax-surface',KEY='sound-syntax-findings-v1';
+const FREQS=[500,1000,2000,3000,4000];
+const GEOMS=[['bare','Bare','#C9C4B8'],['straight','Straight','#F2F1EC'],['zigzag','Zigzag','#FF4F8B'],['concave','Concave','#FFD45E'],['convex','Convex','#9A72FF'],['wave','Wave','#35D8D0']];
+const MATS=[['plastic','Plastic'],['foam','Foam'],['fabric','Fabric']];
+const SRCS=[['tone','Buzzer'],['sound','Speaker']];
+const COL={mid:'#35D8D0',far:'#FF4F8B'};
+const TONECOL=['#35D8D0','#7FB2FF','#9A72FF','#FF4F8B','#FFD45E'];
+const SPKCOLS=['#35D8D0','#9A72FF','#FF4F8B','#6CFFAE','#FFD45E','#7FB2FF','#FF9F5A','#C9C4B8'];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const name=(list,k)=>(list.find(x=>x[0]===k)||[k,k])[1];
+const gcol=k=>(GEOMS.find(g=>g[0]===k)||GEOMS[0])[2];
+const kindOf=t=>t.kind||'tone';
+const gapTxt=g=>g===0?'touching':(g/10)+' cm';
+const setupTxt=s=>s.geometry==='bare'?`Bare · ${gapTxt(s.gap)}`:`${name(GEOMS,s.geometry)} · ${name(MATS,s.material)} · ${gapTxt(s.gap)} · ${s.orientation}°`;
+const allDb=(p,k)=>p[k+'Rms']==null?null:20*Math.log10(p[k+'Rms']+.1);
+const keysOf=t=>kindOf(t)==='sound'?(t.sounds||[]):FREQS;
+const sndName=(k,t)=>(t&&t.names&&t.names[k])||String(k).split('+').map(id=>((window.CITYSOUNDS&&CITYSOUNDS.list().find(s=>s.id===id))||{name:id}).name).join(' + ');
+const keyName=(t,k)=>kindOf(t)==='sound'?sndName(k,t):k+' Hz';
+const keyCol=k=>{const i=FREQS.indexOf(+k);if(i>=0)return TONECOL[i];let h=0;for(const ch of String(k))h=(h*31+ch.charCodeAt(0))>>>0;return SPKCOLS[h%SPKCOLS.length]};
+const rk=r=>r.sound??r.freq;
+const tag=t=>'S'+t.id;
+
+/* ---------------------------------------------------------------- data */
+let dbp=null;
+function db(){if(dbp)return dbp;
+  dbp=new Promise((res,rej)=>{if(!('indexedDB' in window)){rej(new Error('no IndexedDB'));return}
+    const r=indexedDB.open(DBNAME,1);r.onupgradeneeded=()=>r.result.createObjectStore('tests',{keyPath:'id',autoIncrement:true});
+    r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+  dbp.catch(()=>{dbp=null});return dbp}
+async function load(){try{const d=await db();tests=await new Promise((res,rej)=>{const q=d.transaction('tests').objectStore('tests').getAll();q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})}
+  catch(e){console.warn(e);tests=[]}
+  tests.sort((a,b)=>a.id-b.id);cache.clear();loaded=true;if(on){text();layout()}}
+let tests=[],loaded=false;
+
+const DEF={map:'phase',measure:'above',off:[],geo:[],mat:[],src:[],koff:[],mics:['mid','far'],bgPhase:false,
+  smooth:.85,depth:.6,glow:1,width:1,smoke:.6,colour:'white',same:false,axes:true,spin:false,cols:3,bg:'black',scale:2,yaw:.45,pitch:.2,zoom:1};
+let st={...DEF};
+try{const o=JSON.parse(localStorage.getItem(KEY)||'null');if(o)st=Object.assign(st,o)}catch(e){}
+let saveT=0;const save=()=>{clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}},250)};
+
+const matOf=t=>t.setup.geometry==='bare'?'':t.setup.material;
+const passes=t=>(!st.geo.length||st.geo.includes(t.setup.geometry))&&(!st.mat.length||st.mat.includes(matOf(t)))&&(!st.src.length||st.src.includes(kindOf(t)));
+const shownTests=()=>tests.filter(t=>passes(t)&&!st.off.includes(t.id));
+const keyOn=k=>!st.koff.includes(String(k));
+
+/* the bare reference, as on the surface page: the latest bare test with the same spacers (or gap), played the same way */
+const playedAlike=(a,b)=>kindOf(a)!=='sound'||(Math.abs((a.volume??-1)-(b.volume??-1))<.005&&(a.volumeControl&&a.volumeControl.mode)===(b.volumeControl&&b.volumeControl.mode)
+  &&!!(a.levelled&&a.levelled.real_ref_dba)===!!(b.levelled&&b.levelled.real_ref_dba)&&(a.soundCal&&a.soundCal.time)===(b.soundCal&&b.soundCal.time)&&(a.balance||'real')===(b.balance||'real'));
+const bareFor=t=>t&&t.setup.geometry!=='bare'?[...tests].reverse().find(b=>b.setup.geometry==='bare'&&(t.setup.spL!=null&&b.setup.spL!=null?b.setup.spL===t.setup.spL&&b.setup.spR===t.setup.spR:b.setup.gap===t.setup.gap)&&kindOf(b)===kindOf(t)&&playedAlike(t,b))||null:null;
+
+/* a test's trace in data units: {strands:[[x,y,z,colour]...], rng:{x,y,z}, ax:{...}} or {none:'why'} */
+const cache=new Map();
+const sig=()=>[st.map,st.measure,st.koff.join(),st.mics.join(),st.bgPhase,st.smooth,st.colour].join('|');
+function built(t){const k=t.id+'|'+sig();if(!cache.has(k))cache.set(k,st.map==='phase'?buildPhase(t):buildSweep(t));return cache.get(k)}
+function colourOf(t,key,mic){return st.colour==='tone'?keyCol(key):st.colour==='facade'?gcol(t.setup.geometry):st.colour==='receiver'&&mic?COL[mic]:'#F2F1EC'}
+function buildPhase(t){const R=t.readings||[];if(!R.length)return{none:'No live readings saved with this test'};
+  const strands=[],s=st.smooth;let cur=null,em=0,ef=0,last=-1e9;
+  for(const p of R){const ok=(p.phase!=='background'||st.bgPhase)&&keyOn(p.key),m=allDb(p,'mid'),f=allDb(p,'far');
+    if(!ok||m==null||f==null){cur=null;continue}
+    if(!cur||p.ms-last>1500){cur=[];strands.push(cur);em=m;ef=f}else{em=s*em+(1-s)*m;ef=s*ef+(1-s)*f}
+    cur.push([em,ef,p.ms/1000,colourOf(t,p.key)]);last=p.ms}
+  const pts=strands.flat();if(pts.length<2)return{none:'Nothing left after the tone and phase choices'};
+  return{strands:strands.filter(a=>a.length>1),rng:ranges(pts),ax:{x:'MID dB',y:'FAR dB',z:'TIME s'}}}
+function buildSweep(t){const ks=keysOf(t).filter(k=>keyOn(k)&&t.rows.some(r=>rk(r)===k));if(ks.length<2)return{none:'Pick at least two tones or sounds'};
+  const rows=t.rows.filter(r=>st.mics.includes(r.mic));if(!rows.length)return{none:'Pick a receiver'};
+  let base=null;
+  if(st.measure==='red'){if(t.setup.geometry==='bare')return{none:'A bare test is the reference itself'};
+    const b=bareFor(t);if(!b)return{none:'No bare test at this gap to compare with'};base={};
+    for(const r of b.rows){const q=(base[rk(r)+'/'+r.mic]=base[rk(r)+'/'+r.mic]||[]);q.push(r.level)}
+    for(const k in base)base[k]=base[k].reduce((a,v)=>a+v,0)/base[k].length}
+  const rounds=[...new Set(rows.map(r=>r.round))].sort((a,b)=>a-b),strands=[];
+  for(const mic of st.mics)rounds.forEach((rd,ri)=>{let cur=null;
+    ks.forEach((k,i)=>{const r=rows.find(r=>rk(r)===k&&r.mic===mic&&r.round===rd);
+      const v=!r?null:base?(base[k+'/'+mic]!=null?base[k+'/'+mic]-r.level:null):r.level-r.noise;
+      if(v==null){cur=null;return}if(!cur){cur=[];strands.push(cur)}cur.push([i,v,ri,colourOf(t,k,mic)])})});
+  const pts=strands.flat();if(pts.length<2)return{none:'No readings for these choices'};
+  const rng=ranges(pts);rng.x=[0,ks.length-1];
+  return{strands:strands.filter(a=>a.length>1),rng,ax:{x:kindOf(t)==='sound'?'SOUND':'TONE Hz',y:base?'REDUCTION dB':'dB ABOVE BG',z:'ROUND',
+    x0:kindOf(t)==='sound'?sndName(ks[0],t):ks[0],x1:kindOf(t)==='sound'?sndName(ks[ks.length-1],t):ks[ks.length-1]}}}
+function ranges(pts){const r={};['x','y','z'].forEach((a,i)=>{let lo=Infinity,hi=-Infinity;for(const p of pts){if(p[i]<lo)lo=p[i];if(p[i]>hi)hi=p[i]}if(hi-lo<1e-6){lo-=1;hi+=1}r[a]=[lo,hi]});return r}
+/* with "same scale", every shown test uses the widest range of all of them */
+function rangesFor(b){if(!st.same)return b.rng;const all=shownTests().map(built).filter(x=>!x.none),r={};
+  for(const a of['x','y','z'])r[a]=[Math.min(...all.map(x=>x.rng[a][0])),Math.max(...all.map(x=>x.rng[a][1]))];return r}
+
+/* ---------------------------------------------------------------- drawing */
+const FILTER=(()=>{try{return'filter' in document.createElement('canvas').getContext('2d')}catch(e){return false}})();
+const sprite=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),gr=g.createRadialGradient(32,32,0,32,32,32);
+  gr.addColorStop(0,'rgba(255,255,255,1)');gr.addColorStop(.4,'rgba(255,255,255,.35)');gr.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=gr;g.fillRect(0,0,64,64);return c})();
+let offC=null;const off=(w,h)=>{if(!offC)offC=document.createElement('canvas');if(offC.width!==w||offC.height!==h){offC.width=w;offC.height=h}return offC};
+const rnd=seed=>()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+/* a smooth curve through the points (Catmull-Rom), n steps per span */
+function spline(P,n){if(P.length<3||n<2)return P;const out=[];
+  for(let i=0;i<P.length-1;i++){const p0=P[Math.max(0,i-1)],p1=P[i],p2=P[i+1],p3=P[Math.min(P.length-1,i+2)];
+    for(let j=0;j<n;j++){const t=j/n,t2=t*t,t3=t2*t,f=(a,b,c,d)=>.5*(2*b+(-a+c)*t+(2*a-5*b+4*c-d)*t2+(-a+3*b-3*c+d)*t3);
+      out.push([f(p0[0],p1[0],p2[0],p3[0]),f(p0[1],p1[1],p2[1],p3[1]),f(p0[2],p1[2],p2[2],p3[2]),p1[3]])}}
+  out.push(P[P.length-1]);return out}
+
+/* draws test t into ctx (W × H device pixels). o: {pr: pixels per css px, bg: 'black'|'clear', axes, cam} */
+function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;ctx.filter='none';
+  ctx.clearRect(0,0,W,H);if(o.bg==='black'){ctx.fillStyle='#000';ctx.fillRect(0,0,W,H)}
+  const u=Math.min(W,H)/400,fs=Math.max(10*o.pr,11*u),b=built(t);
+  const fr=o.axes?{x:fs*2.9,y:fs*.7,w:W-fs*2.9-fs*.7,h:H-fs*.7-fs*2.4}:{x:0,y:0,w:W,h:H};
+  if(b.none){ctx.fillStyle='#77767A';ctx.font=`${fs}px "Space Grotesk",sans-serif`;ctx.textAlign='center';ctx.fillText(b.none,fr.x+fr.w/2,fr.y+fr.h/2)}
+  else{const rg=rangesFor(b),nx=v=>(v-rg.x[0])/(rg.x[1]-rg.x[0])*2-1,ny=v=>(v-rg.y[0])/(rg.y[1]-rg.y[0])*2-1,nz=v=>((v-rg.z[0])/(rg.z[1]-rg.z[0])*2-1)*st.depth;
+    const cyw=Math.cos(cam.yaw),syw=Math.sin(cam.yaw),cp=Math.cos(cam.pitch),sp=Math.sin(cam.pitch),R=Math.min(fr.w,fr.h)*.42*(cam.zoom||1),cx=fr.x+fr.w/2,cy=fr.y+fr.h/2;
+    const P=([x,y,z,c])=>{const x1=x*cyw+z*syw,z1=-x*syw+z*cyw,y1=y*cp-z1*sp,z2=y*sp+z1*cp,k=3.4/(3.4+z2);return[cx+x1*k*R,cy-y1*k*R,Math.max(0,Math.min(1,(1.7-z2)/3.4)),c]};
+    const n=st.map==='sweep'?14:3,lines=b.strands.map(s=>spline(s.map(p=>[nx(p[0]),ny(p[1]),nz(p[2]),p[3]]),n).map(P));
+    ctx.save();ctx.beginPath();ctx.rect(fr.x,fr.y,fr.w,fr.h);ctx.clip();ctx.lineCap=ctx.lineJoin='round';
+    /* segments grouped by colour and depth band: nearer = brighter and a little wider */
+    const groups=new Map();
+    for(const L of lines)for(let i=0;i<L.length-1;i++){const a=L[i],c=L[i+1],band=Math.min(4,Math.floor((a[2]+c[2])/2*5)),key=a[3]+'|'+band;
+      let g=groups.get(key);if(!g){g={col:a[3],band,segs:[]};groups.set(key,g)}g.segs.push(a,c)}
+    const stroke=(g2,wMul,aMul)=>{for(const g of groups.values()){const near=(g.band+.5)/5;g2.strokeStyle=g.col;g2.globalAlpha=Math.min(1,aMul*(.25+.75*near));
+      g2.lineWidth=Math.max(.5,st.width*u*wMul*(.6+.7*near));g2.beginPath();let lx=NaN,ly=NaN;
+      for(let i=0;i<g.segs.length;i+=2){const a=g.segs[i],c=g.segs[i+1];if(a[0]!==lx||a[1]!==ly)g2.moveTo(a[0],a[1]);g2.lineTo(c[0],c[1]);lx=c[0];ly=c[1]}g2.stroke()}};
+    /* smoke: the trace blurred and drifted down-right, plus soft dust along it */
+    if(st.smoke>0){const oc=off(W,H),g2=oc.getContext('2d');g2.setTransform(1,0,0,1,0,0);g2.globalCompositeOperation='source-over';g2.globalAlpha=1;g2.clearRect(0,0,W,H);
+      g2.globalCompositeOperation='lighter';g2.lineCap=g2.lineJoin='round';stroke(g2,5,.09);ctx.globalCompositeOperation='lighter';
+      if(FILTER){ctx.filter=`blur(${Math.round(16*u)}px)`;ctx.globalAlpha=Math.min(1,st.smoke);ctx.drawImage(oc,9*u,12*u);
+        ctx.filter=`blur(${Math.round(5*u)}px)`;ctx.globalAlpha=Math.min(1,st.smoke*.6);ctx.drawImage(oc,0,0);ctx.filter='none'}
+      else{ctx.globalAlpha=Math.min(1,st.smoke*.5);ctx.drawImage(oc,4*u,6*u)}
+      const r=rnd(t.id*977+7),sz=7*u;ctx.globalAlpha=Math.min(1,.05*st.smoke);
+      for(const L of lines){const step=Math.max(1,Math.floor(L.length/160));for(let i=0;i<L.length;i+=step){const p=L[i];
+        for(let j=0;j<2;j++){const gx=(r()+r()+r()-1.5)*14*u,gy=(r()+r()+r()-1.5)*14*u,d=r()*16*u;ctx.drawImage(sprite,p[0]+gx+d*.6-sz,p[1]+gy+d*.8-sz,sz*2,sz*2)}}}}
+    /* lines: a wide faint glow, then the crisp trace */
+    ctx.globalCompositeOperation='lighter';stroke(ctx,3.2,.12*st.glow);stroke(ctx,1,.85*st.glow);ctx.restore();
+    if(o.axes){ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;ctx.fillStyle='#F2F1EC';ctx.font=`${fs*.82}px "Space Grotesk",sans-serif`;
+      const f=v=>Math.abs(v)>=100?Math.round(v):Math.round(v*10)/10,ax=b.ax,yb=fr.y+fr.h+fs*1.05;
+      ctx.textAlign='left';ctx.fillText(ax.x0!=null?ax.x0:f(rg.x[0]),fr.x,yb);ctx.textAlign='right';ctx.fillText(ax.x1!=null?ax.x1:f(rg.x[1]),fr.x+fr.w,yb);
+      ctx.textAlign='right';ctx.fillText(f(rg.y[1]),fr.x-fs*.35,fr.y+fs*.75);ctx.fillText(f(rg.y[0]),fr.x-fs*.35,fr.y+fr.h);
+      ctx.font=`700 ${fs*.82}px "Space Grotesk",sans-serif`;ctx.textAlign='center';ctx.fillText(ax.x,fr.x+fr.w/2,yb+fs*.15);
+      ctx.save();ctx.translate(fr.x-fs*1.1,fr.y+fr.h/2);ctx.rotate(-Math.PI/2);ctx.fillText(ax.y,0,0);ctx.restore();
+      if(st.depth>0){ctx.font=`${fs*.72}px "Space Grotesk",sans-serif`;ctx.textAlign='right';ctx.fillStyle='#8d8c92';ctx.fillText(`Z: ${ax.z.split(' ')[0]} ${f(rg.z[0]+(st.map==='sweep'?1:0))}–${f(rg.z[1]+(st.map==='sweep'?1:0))}${ax.z.split(' ')[1]?' '+ax.z.split(' ')[1]:''}`,fr.x+fr.w-fs*.5,fr.y+fs*1.2)}}}
+  if(o.axes){ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;ctx.strokeStyle='#F2F1EC';ctx.lineWidth=Math.max(1,o.pr);ctx.strokeRect(fr.x,fr.y,fr.w,fr.h);
+    ctx.fillStyle='#fff';ctx.textAlign='left';ctx.font=`700 ${fs*1.15}px "Space Grotesk",sans-serif`;ctx.fillText(tag(t),fr.x+fs*.6,fr.y+fs*1.5);
+    ctx.font=`${fs*.72}px "Space Grotesk",sans-serif`;ctx.fillStyle='#c9c8c2';ctx.fillText(setupTxt(t.setup)+(kindOf(t)==='sound'?' · speaker':''),fr.x+fs*.6,fr.y+fs*2.5)}
+  ctx.restore()}
+
+/* ---------------------------------------------------------------- stage */
+const style=document.createElement('style');
+style.textContent=`html.pg-find #frame{display:none}
+#fd{position:absolute;top:64px;left:20px;right:calc(var(--panelw) + 14px);bottom:16px;overflow:auto;scrollbar-width:thin;scrollbar-color:#333 transparent}
+#fd[hidden]{display:none}
+#fd .fd-grid{display:grid;gap:6px}
+#fd .fd-cell{position:relative;aspect-ratio:1;cursor:zoom-in;outline:1px solid transparent}#fd .fd-cell:hover{outline-color:#55545a}
+#fd canvas{display:block;width:100%;height:100%}
+#fd .fd-empty{position:absolute;inset:0;display:grid;place-content:center;text-align:center;color:#8d8c92;font-size:14px;gap:12px;max-width:420px;margin:auto}
+#fd .fd-big{position:absolute;inset:0;display:flex;flex-direction:column}
+#fd .fd-bar{display:flex;align-items:center;gap:8px;margin-bottom:6px}#fd .fd-bar b{font:700 13px 'Space Grotesk',sans-serif;letter-spacing:.12em;color:#fff;margin-left:6px}
+#fd .fd-bar span{color:#8d8c92;font-size:12px}
+#fd .fd-bc{flex:1;min-height:0;position:relative;cursor:grab}#fd .fd-bc:active{cursor:grabbing}#fd .fd-bc canvas{position:absolute;inset:0}
+.fd-chips{display:flex;flex-wrap:wrap;gap:2px 4px;margin:0 0 8px}.fd-chips small{width:100%;color:#77767A;font-size:11px;letter-spacing:.1em;text-transform:uppercase}
+.fd-list{list-style:none;margin:4px 0 6px;padding:0;max-height:220px;overflow:auto;scrollbar-width:thin}
+.fd-list li{display:flex;gap:8px;align-items:center;font-size:12.5px;padding:3px 0;color:#c9c8c2}.fd-list input{accent-color:#F2F1EC}
+.fd-list li.out{opacity:.35}.fd-list i{display:inline-block;width:8px;height:8px;border-radius:50%;flex:none}
+.fd-help::after{content:' ⓘ';color:#77767A;font-size:10px}
+.fd-save{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}.fd-save button{border:1px solid #55545a;color:#fff}.fd-save button:hover{border-color:#fff}
+.fd-save button.pri{background:#F2F1EC;color:#000;font-weight:700}
+#fd-tip{position:fixed;z-index:1000;max-width:280px;background:rgba(6,6,8,.95);border:1px solid #3a3a40;padding:8px 10px;font:400 12px/1.45 'Space Grotesk',sans-serif;color:#cfcec8;pointer-events:none}
+#fd-tip[hidden]{display:none}#fd-tip b{display:block;color:#fff;margin-bottom:2px}`;
+document.head.appendChild(style);
+const host=document.createElement('div');host.id='fd';host.hidden=true;stage.appendChild(host);
+const ftip=document.createElement('div');ftip.id='fd-tip';ftip.hidden=true;document.body.appendChild(ftip);
+document.addEventListener('mouseover',e=>{const el=on&&e.target.closest&&e.target.closest('[data-ft]');if(!el){ftip.hidden=true;return}
+  const[a,b]=el.dataset.ft.split('|');ftip.innerHTML=`<b>${a}</b>${b||''}`;ftip.hidden=false;const r=el.getBoundingClientRect();
+  ftip.style.left=Math.max(8,Math.min(innerWidth-290,r.left-60))+'px';ftip.style.top=(r.bottom+8+ftip.offsetHeight>innerHeight?r.top-ftip.offsetHeight-8:r.bottom+8)+'px'});
+
+let on=false,big=null,drag=null,dirty=true,lastSpin=0;
+const view=makeView([0,0,10],[0,0,0]);
+const dpr=()=>Math.min(2,window.devicePixelRatio||1);
+function layout(){if(!on)return;
+  if(!loaded){host.innerHTML='<div class="fd-empty">Loading the saved tests…</div>';return}
+  if(!tests.length){host.innerHTML=`<div class="fd-empty"><p>No saved surface tests in this browser yet.</p><p>Run and save one on Live surface test and it appears here as a trace.</p><div><button id="fd-go" style="border:1px solid #55545a;color:#fff">Live surface test →</button></div></div>`;$('fd-go').onclick=()=>route('surflive');return}
+  const T=shownTests();
+  if(big!=null&&!T.some(t=>t.id===big))big=null;
+  if(big!=null){const t=tests.find(x=>x.id===big),i=T.indexOf(t);
+    host.innerHTML=`<div class="fd-big"><div class="fd-bar"><button id="fd-back" data-ft="Back to the sheet (Esc)|All shown tests side by side.">← Sheet</button><button id="fd-prev" ${i>0?'':'disabled'} data-ft="Previous test (←)|">‹</button><button id="fd-next" ${i<T.length-1?'':'disabled'} data-ft="Next test (→)|">›</button><b>${tag(t)}</b><span>${esc(setupTxt(t.setup))} · ${new Date(t.time).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})} · drag to turn, scroll to zoom, double-click to reset</span></div><div class="fd-bc"><canvas></canvas></div></div>`;
+    $('fd-back').onclick=()=>{big=null;layout();text()};$('fd-prev').onclick=()=>step(-1);$('fd-next').onclick=()=>step(1);
+    const bc=host.querySelector('.fd-bc');
+    bc.onpointerdown=e=>{drag={x:e.clientX,y:e.clientY,yaw:st.yaw,pitch:st.pitch};bc.setPointerCapture(e.pointerId)};
+    bc.onpointermove=e=>{if(!drag)return;st.yaw=drag.yaw+(e.clientX-drag.x)*.008;st.pitch=Math.max(-1.5,Math.min(1.5,drag.pitch+(e.clientY-drag.y)*.008));paintBig()};
+    bc.onpointerup=bc.onpointercancel=()=>{if(drag){drag=null;save();dirty=true}};
+    bc.onwheel=e=>{e.preventDefault();st.zoom=Math.max(.4,Math.min(4,st.zoom*Math.exp(-e.deltaY*.0015)));paintBig();save();dirty=true};
+    bc.ondblclick=()=>{st.yaw=DEF.yaw;st.pitch=DEF.pitch;st.zoom=1;paintBig();save();dirty=true};
+    paintBig();return}
+  if(!T.length){host.innerHTML='<div class="fd-empty">No tests match the choices on the right.</div>';return}
+  host.innerHTML=`<div class="fd-grid" style="grid-template-columns:repeat(${st.cols},minmax(0,1fr))">${T.map(t=>`<div class="fd-cell" data-id="${t.id}" data-ft="${tag(t)} · ${esc(setupTxt(t.setup))}|Click to open it big and turn it in 3D."><canvas></canvas></div>`).join('')}</div>`;
+  host.querySelectorAll('.fd-cell').forEach(c=>c.onclick=()=>{big=+c.dataset.id;ftip.hidden=true;layout();text()});
+  requestAnimationFrame(paintGrid)}
+function paintGrid(){if(!on||big!=null)return;const T=shownTests();
+  host.querySelectorAll('.fd-cell').forEach(c=>{const t=T.find(x=>x.id===+c.dataset.id);if(!t)return;const cv=c.querySelector('canvas'),p=dpr(),w=Math.round(c.clientWidth*p),h=Math.round(c.clientHeight*p);
+    if(!w||!h)return;if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}draw(cv.getContext('2d'),w,h,t,{pr:p,bg:'black',axes:st.axes})});
+  dirty=false}
+function paintBig(){const bc=host.querySelector('.fd-bc');if(!bc)return;const cv=bc.querySelector('canvas'),p=dpr(),w=Math.round(bc.clientWidth*p),h=Math.round(bc.clientHeight*p);
+  if(!w||!h)return;if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}draw(cv.getContext('2d'),w,h,tests.find(x=>x.id===big),{pr:p,bg:'black',axes:st.axes})}
+function step(d){const T=shownTests(),i=T.findIndex(t=>t.id===big);if(T[i+d]){big=T[i+d].id;layout();text()}}
+const repaint=()=>{if(big!=null)paintBig();else paintGrid()};
+new ResizeObserver(()=>{if(on)repaint()}).observe(host);
+addEventListener('keydown',e=>{if(!on||big==null||e.target.tagName==='INPUT')return;if(e.key==='Escape'){big=null;layout();text()}if(e.key==='ArrowLeft')step(-1);if(e.key==='ArrowRight')step(1)});
+
+/* ---------------------------------------------------------------- saving pictures */
+function download(cv,file){cv.toBlob(b=>{if(!b)return;const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=file;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)},'image/png')}
+const stamp=()=>new Date().toISOString().slice(0,16).replace(/[:T]/g,'-');
+function saveOne(){const t=tests.find(x=>x.id===big);if(!t)return;const bc=host.querySelector('.fd-bc'),k=st.scale,w=Math.round(bc.clientWidth*k),h=Math.round(bc.clientHeight*k);
+  const cv=document.createElement('canvas');cv.width=w;cv.height=h;draw(cv.getContext('2d'),w,h,t,{pr:k,bg:st.bg,axes:st.axes});
+  download(cv,`findings-${tag(t)}-${st.map}-${st.bg}-${k}x-${stamp()}.png`)}
+function saveSheet(){const T=shownTests();if(!T.length)return;const cols=Math.min(st.cols,T.length),rows=Math.ceil(T.length/cols);
+  /* each cell 400 px × size, kept under the browser's largest canvas (16,000 px a side) */
+  const cell=Math.floor(Math.min(400*st.scale,15000/cols,15000/rows)),gap=Math.round(cell*.02),k=cell/400*Math.max(1,st.scale/2);
+  const cv=document.createElement('canvas');cv.width=cols*cell+(cols-1)*gap;cv.height=rows*cell+(rows-1)*gap;const g=cv.getContext('2d');
+  if(st.bg==='black'){g.fillStyle='#000';g.fillRect(0,0,cv.width,cv.height)}
+  const one=document.createElement('canvas');one.width=one.height=cell;
+  T.forEach((t,i)=>{draw(one.getContext('2d'),cell,cell,t,{pr:k,bg:st.bg,axes:st.axes});g.drawImage(one,(i%cols)*(cell+gap),Math.floor(i/cols)*(cell+gap))});
+  download(cv,`findings-sheet-${st.map}-${st.bg}-${st.scale}x-${stamp()}.png`)}
+
+/* ---------------------------------------------------------------- panel */
+const tt=(a,b)=>`data-ft="${esc(a)}|${esc(b)}"`;
+const chip=(attr,v,label,pressed,help)=>`<button data-${attr}="${esc(v)}" aria-pressed="${pressed}" ${help?tt(label,help):''}>${esc(label)}</button>`;
+const sl=(id,label,min,max,stp,val,help,fmt=v=>v)=>`<div class="ctl" ${tt(label,help)}><label for="${id}" class="fd-help"><span>${label}</span></label><output id="${id}-o">${fmt(val)}</output><input type="range" id="${id}" min="${min}" max="${max}" step="${stp}" value="${val}"></div>`;
+const tog=(id,label,v,help)=>`<button id="${id}" aria-pressed="${v}" ${tt(label,help)}>${label}</button>`;
+function text(){if(!on)return;const T=shownTests(),ph=st.map==='phase';
+  hudL.innerHTML='<div class="layername">Findings</div>';hudR.innerHTML='';hudB.innerHTML='';
+  const present=(list,f)=>list.filter(([k])=>tests.some(t=>f(t)===k));
+  const allKeys=[...new Set(tests.filter(passes).flatMap(t=>keysOf(t).map(String)))],kt=tests.find(t=>keysOf(t).map(String).includes(allKeys[0]));
+  panel.innerHTML=`<h2>Findings</h2>
+  <p class="lead">Every saved surface test as a trace you can turn, compare and save as a picture.</p>
+  <div class="row" id="fd-map">${chip('map','phase','Phase portrait',ph,'X = middle receiver dB, Y = far receiver dB, Z = time, from the live readings (about 8 a second). A façade that takes more sound out pulls the loops down and in.')}${chip('map','sweep','Frequency sweep',!ph,'X = tone (or sound), Y = the measured level, Z = round. One line per round and receiver.')}</div>
+  <p style="font-size:12.5px;color:#8d8c92">${ph?'X middle receiver · Y far receiver · Z time. The trace runs through every tone as the test played it.':'X tone · Y '+(st.measure==='red'?'reduction vs bare (positive = quieter)':'dB above the background')+' · Z round.'}</p>
+  ${ph?'':`<div class="row" id="fd-meas">${chip('meas','above','Above background',st.measure==='above','dB the receiver heard above the room with the speaker silent.')}${chip('meas','red','Reduction vs bare',st.measure==='red','Bare level − this level, against the latest bare test with the same spacers. Positive = less sound got through.')}</div>`}
+  <h3>Tests · ${T.length} of ${tests.length} shown</h3>
+  <div class="fd-chips"><small>Façade</small>${present(GEOMS,t=>t.setup.geometry).map(([k,l])=>chip('geo',k,l,st.geo.includes(k),'Show only these façades. None picked = all.')).join('')}</div>
+  <div class="fd-chips"><small>Material</small>${present(MATS,matOf).map(([k,l])=>chip('mat',k,l,st.mat.includes(k),'Show only these materials (bare tests have none). None picked = all.')).join('')||'<span style="font-size:12px;color:#77767A">Only bare tests so far</span>'}</div>
+  <div class="fd-chips"><small>Source</small>${present(SRCS,kindOf).map(([k,l])=>chip('src',k,l,st.src.includes(k),k==='tone'?'Tests played with the buzzer (tones).':'Tests played with city sounds through the speaker.')).join('')}</div>
+  <div class="row"><button id="fd-all" ${tt('All','Tick every test that matches the filters.')}>All</button><button id="fd-none" ${tt('None','Untick every test.')}>None</button></div>
+  <ul class="fd-list">${tests.map(t=>`<li class="${passes(t)?'':'out'}"><input type="checkbox" data-t="${t.id}" ${st.off.includes(t.id)?'':'checked'} ${passes(t)?'':'disabled'} aria-label="Show ${tag(t)}"><i style="background:${gcol(t.setup.geometry)}"></i><span>${tag(t)} · ${esc(setupTxt(t.setup))}${kindOf(t)==='sound'?' · speaker':''}</span></li>`).join('')}</ul>
+  <h3>${allKeys.some(k=>!FREQS.includes(+k))?'Tones and sounds':'Tones'}</h3>
+  <div class="fd-chips">${allKeys.map(k=>chip('key',k,keyName(tests.find(t=>keysOf(t).map(String).includes(k))||kt,isNaN(+k)?k:+k),keyOn(k),'Include this tone or sound in the traces.')).join('')}</div>
+  ${ph?`<div class="row">${tog('fd-bgp','Background readings',st.bgPhase,'Also draw the quiet seconds before each tone. Off = only while the tone or sound played.')}</div>`
+      :`<div class="row" id="fd-mics">${chip('mic','mid','Middle receiver',st.mics.includes('mid'),'A6, 20.5 cm from the speaker.')}${chip('mic','far','Far receiver',st.mics.includes('far'),'A0, 41.5 cm from the speaker.')}</div>`}
+  <h3>Look</h3>
+  ${ph?sl('fd-sm','Smoothing',0,.97,.01,st.smooth,'Averages each reading with the ones before it, so the trace flows in loops instead of jitter. 0 = raw readings.',v=>(+v).toFixed(2)):''}
+  ${sl('fd-dp','Depth',0,1,.05,st.depth,'How far the third axis (time or round) is pulled out. 0 = flat, like a 2D plot.',v=>(+v).toFixed(2))}
+  ${sl('fd-gl','Lines',0.2,2,.05,st.glow,'How bright the lines are.',v=>(+v).toFixed(2))}
+  ${sl('fd-lw','Line width',0.3,3,.05,st.width,'Thickness of the lines.',v=>(+v).toFixed(2))}
+  ${sl('fd-sk','Smoke',0,1.5,.05,st.smoke,'The soft haze around the trace. 0 = clean lines only.',v=>(+v).toFixed(2))}
+  ${sl('fd-cl','Columns',1,6,1,st.cols,'Tests per row on the sheet (and in the saved sheet).')}
+  <div class="fd-chips" id="fd-col"><small>Colour</small>${chip('col','white','White',st.colour==='white','White lines, like a print.')}${chip('col','tone','By tone',st.colour==='tone','Each tone or sound its own colour.')}${ph?'':chip('col','receiver','By receiver',st.colour==='receiver','Middle teal, far pink.')}${chip('col','facade','By façade',st.colour==='facade','The façade colours used on the surface page.')}</div>
+  <div class="row">${tog('fd-same','Same scale',st.same,'Every test drawn on the same axes, so sizes can be compared. Off = each test fills its own frame.')}${tog('fd-axes','Axes and labels',st.axes,'The frame, axis names, numbers and test name. Off = the trace alone, also in saved pictures.')}${tog('fd-spin','Turn slowly',st.spin,'Turns the open test slowly (in the big view only).')}<button id="fd-ang" ${tt('Reset angle','Back to the starting view. Turning the big view also turns the sheet, so saved sheets match it.')}>Reset angle</button></div>
+  <h3>Picture</h3>
+  <div class="fd-chips"><small>Background</small>${chip('bg','black','Black',st.bg==='black','Saved on black, like the screen.')}${chip('bg','clear','Transparent',st.bg==='clear','Saved with no background: only the lines and smoke, to lay over other images (screen or add blend mode works best).')}</div>
+  <div class="fd-chips"><small>Size</small>${[1,2,4].map(k=>chip('sc',k,k+'×',st.scale===k,k===1?'Same size as on screen.':k+'× the size on screen, for print. A big sheet is kept under 15,000 px a side.')).join('')}</div>
+  <div class="fd-save">${big!=null?`<button class="pri" id="fd-one" ${tt('Save this view','A PNG of the open test, at the angle you turned it to.')}>Save this view</button>`:''}<button id="fd-sheet" ${T.length?'':'disabled'} ${tt('Save sheet','A PNG of every shown test side by side, in the columns above.')}>Save sheet · ${T.length}</button></div>
+  <p style="font-size:11.5px;color:#77767A">Tests come from Live surface test and are kept in this browser. ${tests.length} saved. <button id="fd-reload" style="padding:2px 4px" ${tt('Reload','Read the saved tests again.')}>Reload</button></p>`;
+  const set=(k,v)=>{st[k]=v;save();cache.clear();text();layout()};
+  const togArr=(k,v)=>{const a=st[k];set(k,a.includes(v)?a.filter(x=>x!==v):[...a,v])};
+  panel.querySelectorAll('[data-map]').forEach(b=>b.onclick=()=>{if(st.map!==b.dataset.map){if(b.dataset.map==='phase'&&st.colour==='receiver')st.colour='white';set('map',b.dataset.map)}});
+  panel.querySelectorAll('[data-meas]').forEach(b=>b.onclick=()=>set('measure',b.dataset.meas));
+  panel.querySelectorAll('[data-geo]').forEach(b=>b.onclick=()=>togArr('geo',b.dataset.geo));
+  panel.querySelectorAll('[data-mat]').forEach(b=>b.onclick=()=>togArr('mat',b.dataset.mat));
+  panel.querySelectorAll('[data-src]').forEach(b=>b.onclick=()=>togArr('src',b.dataset.src));
+  panel.querySelectorAll('[data-key]').forEach(b=>b.onclick=()=>togArr('koff',b.dataset.key));
+  panel.querySelectorAll('[data-mic]').forEach(b=>b.onclick=()=>togArr('mics',b.dataset.mic));
+  panel.querySelectorAll('[data-col]').forEach(b=>b.onclick=()=>set('colour',b.dataset.col));
+  panel.querySelectorAll('[data-bg]').forEach(b=>b.onclick=()=>set('bg',b.dataset.bg));
+  panel.querySelectorAll('[data-sc]').forEach(b=>b.onclick=()=>set('scale',+b.dataset.sc));
+  panel.querySelectorAll('[data-t]').forEach(c=>c.onchange=()=>{const id=+c.dataset.t;set('off',c.checked?st.off.filter(x=>x!==id):[...st.off,id])});
+  $('fd-all').onclick=()=>set('off',st.off.filter(id=>!tests.some(t=>t.id===id&&passes(t))));
+  $('fd-none').onclick=()=>set('off',[...new Set([...st.off,...tests.filter(passes).map(t=>t.id)])]);
+  if($('fd-bgp'))$('fd-bgp').onclick=()=>set('bgPhase',!st.bgPhase);
+  $('fd-ang').onclick=()=>{st.yaw=DEF.yaw;st.pitch=DEF.pitch;st.zoom=1;save();repaint()};$('fd-same').onclick=()=>set('same',!st.same);$('fd-axes').onclick=()=>set('axes',!st.axes);$('fd-spin').onclick=()=>set('spin',!st.spin);
+  /* sliders redraw as they move; smoothing also rebuilds the traces; columns re-lay the sheet */
+  for(const[id,k,re]of[['fd-sm','smooth',1],['fd-dp','depth'],['fd-gl','glow'],['fd-lw','width'],['fd-sk','smoke'],['fd-cl','cols',2]]){const el=$(id);if(!el)continue;
+    el.oninput=()=>{st[k]=+el.value;$(id+'-o').textContent=k==='cols'?el.value:(+el.value).toFixed(2);save();if(re===1)cache.clear();if(re===2)layout();else repaint()}}
+  if($('fd-one'))$('fd-one').onclick=saveOne;$('fd-sheet').onclick=saveSheet;$('fd-reload').onclick=()=>{loaded=false;layout();load()}}
+
+PAGES.findings={view,drag:null,
+  show(){on=true;host.hidden=false;document.documentElement.classList.add('pg-find');text();layout();load()},
+  hide(){on=false;host.hidden=true;ftip.hidden=true;document.documentElement.classList.remove('pg-find')},
+  trackers(){return[]},
+  tick(t){if(!on)return;if(st.spin&&big!=null&&!drag&&!reduceMotion){const dt=lastSpin?Math.min(.1,(t-lastSpin)/1000):0;st.yaw+=dt*.3;paintBig()}lastSpin=t}};
+})();
