@@ -578,7 +578,10 @@ function pointsPanel(){
   return`<p style="font-size:12px;color:#8d8c92">${st.poiMine?'Click the trace to add a point; it snaps to the nearest reading. Drag a point to slide it along the trace; Delete removes the selected one.':'Turn on My points to add and see your own.'}</p>
   ${Q.length?`<ul class="fd-marks">${Q.map(p=>`<li class="${p.idx===selMark?'on':''}"><b>${p.num}</b><div><span>${esc(p.txt)}</span><input data-mk="${p.idx}" value="${esc(p.note)}" placeholder="Add a note" maxlength="60" aria-label="Note for point ${p.num}"></div><button data-mkx="${p.idx}" aria-label="Delete point ${p.num}" ${tt('Delete','Removes this point.')}>✕</button></li>`).join('')}</ul>`:''}`}
 const tog=(id,label,v,help)=>`<button id="${id}" aria-pressed="${v}" ${tt(label,help)}>${label}</button>`;
-function text(){if(!on)return;const T=shownTests(),ph=st.map==='phase';
+/* the panel is redrawn on every change: keep where it (and the test list) was scrolled, so a click doesn't jump to the top */
+function text(){if(!on)return;const top=panel.scrollTop,lst=panel.querySelector('.fd-list'),ltop=lst?lst.scrollTop:0;text0();
+  const keep=()=>{panel.scrollTop=top;const l=panel.querySelector('.fd-list');if(l)l.scrollTop=ltop};keep();requestAnimationFrame(keep)}
+function text0(){const T=shownTests(),ph=st.map==='phase';
   hudL.innerHTML='<div class="layername">Findings</div>';hudR.innerHTML='';hudB.innerHTML='';
   const present=(list,f)=>list.filter(([k])=>tests.some(t=>f(t)===k));
   const allKeys=[...new Set(tests.filter(passes).flatMap(t=>keysOf(t).map(String)))],kt=tests.find(t=>keysOf(t).map(String).includes(allKeys[0]));
