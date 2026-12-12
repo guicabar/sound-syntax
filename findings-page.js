@@ -62,8 +62,8 @@ const STARTERS=[
   set:{...ALL,map:'sweep',measure:'red',mics:['mid','far'],layout:'overlay',ocol:'facade',same:true,poiAuto:false}},
  {name:'What reaches the far end',desc:'The level at the far receiver (41.5 cm from the speaker) above the room\'s background, one line per façade. Lower = quieter at the end of the corridor.',
   set:{...ALL,map:'sweep',measure:'above',mics:['far'],layout:'overlay',ocol:'facade',same:true,poiAuto:false}},
- {name:'Drop along the corridor',desc:'Each test on its own: middle receiver (teal) and far receiver (pink). The gap between the two lines is how much the sound dropped between them.',
-  set:{...ALL,map:'sweep',measure:'above',mics:['mid','far'],layout:'sheet',colour:'receiver',same:true,poiAuto:true}},
+ {name:'Drop along the corridor',desc:'Each test on its own, one line per tone from the middle receiver (20.5 cm) to the far one (41.5 cm). A steeper line = that tone fades more along the corridor; the label gives its drop.',
+  set:{...ALL,map:'decay',measure:'above',mics:['mid','far'],layout:'sheet',colour:'tone',same:true,poiAuto:true}},
  {name:'Materials compared',desc:'Reduction vs bare at the far receiver, coloured by material. Shows which material takes out more sound, and at which tones.',
   set:{...ALL,map:'sweep',measure:'red',mics:['far'],layout:'overlay',ocol:'material',same:true,poiAuto:false}},
  {name:'Spectrum fingerprint',desc:'Each façade as a ring: angle = tone, radius = level above background. A smaller ring is a quieter corridor; a dent shows the tone a façade works on.',
@@ -86,7 +86,7 @@ const bareFor=t=>t&&t.setup.geometry!=='bare'?[...tests].reverse().find(b=>b.set
 /* a test's trace in data units: {strands:[[x,y,z,colour]...], rng:{x,y,z}, ax:{...}} or {none:'why'} */
 const cache=new Map();
 const sig=()=>[st.map,st.measure,st.koff.join(),st.mics.join(),st.bgPhase,st.smooth,st.colour].join('|');
-function built(t){const k=t.id+'|'+sig();if(!cache.has(k))cache.set(k,st.map==='phase'?buildPhase(t):st.map==='rings'?buildRings(t):buildSweep(t));return cache.get(k)}
+function built(t){const k=t.id+'|'+sig();if(!cache.has(k))cache.set(k,st.map==='phase'?buildPhase(t):st.map==='rings'?buildRings(t):st.map==='decay'?buildDecay(t):buildSweep(t));return cache.get(k)}
 function colourOf(t,key,mic){return st.colour==='tone'?keyCol(key):st.colour==='facade'?gcol(t.setup.geometry):st.colour==='receiver'&&mic?COL[mic]:'#F2F1EC'}
 function buildPhase(t){const R=t.readings||[];if(!R.length)return{none:'No live readings saved with this test'};
   const strands=[],s=st.smooth;let cur=null,em=0,ef=0,last=-1e9;
@@ -128,6 +128,23 @@ function buildRings(t){const ks=keysOf(t).filter(k=>keyOn(k)&&t.rows.some(r=>rk(
   return{strands,rng:{x:[-Rm,Rm],y:[-Rm,Rm],z:rounds.length>1?[0,rounds.length-1]:[-1,1]},autos,find:m=>byKey.get(m.key),markOf:p=>({map:'rings',key:kk(p)}),
     markTxt:p=>`${keyName(t,p[4].k)} · ${p[4].v.toFixed(1)} dB`,zl:rounds,polar:{n,ang,labels:ks.map(k=>kindOf(t)==='sound'?sndName(k,t):k+' Hz'),c0},
     ax:{x:'',y:base?'REDUCTION dB':'dB ABOVE BG',z:'ROUND'}}}
+/* down the corridor: X = distance from the speaker (middle receiver 20.5 cm, far 41.5 cm), Y = the level, one line per tone and
+   round, Z = round. The slope of a line is that tone's drop along the corridor */
+const DIST={mid:20.5,far:41.5};
+function buildDecay(t){const ks=keysOf(t).filter(k=>keyOn(k)&&t.rows.some(r=>rk(r)===k));if(!ks.length)return{none:'Pick a tone or sound'};
+  const B=baseFor(t);if(B.none)return B;const base=B.base,rows=t.rows,mean=a=>a.reduce((x,v)=>x+v,0)/a.length;
+  const val=(k,mic,rd)=>{const r=rows.find(r=>rk(r)===k&&r.mic===mic&&r.round===rd);return!r?null:base?(base[k+'/'+mic]!=null?base[k+'/'+mic]-r.level:null):r.level-r.noise};
+  const rounds=[...new Set(rows.map(r=>r.round))].sort((a,b)=>a-b),strands=[],col=k=>st.colour==='white'?'#F2F1EC':st.colour==='facade'?gcol(t.setup.geometry):keyCol(k);
+  ks.forEach(k=>rounds.forEach((rd,ri)=>{const a=val(k,'mid',rd),c=val(k,'far',rd);if(a==null||c==null)return;
+    strands.push([[DIST.mid,a,ri,col(k),{k,mic:'mid',rd,v:a}],[DIST.far,c,ri,col(k),{k,mic:'far',rd,v:c}]])}));
+  if(!strands.length)return{none:'No tone heard at both receivers'};
+  const pts=strands.flat(),rng=ranges(pts);rng.x=[DIST.mid,DIST.far];
+  /* each tone's label at the far end: its drop between the receivers (measured levels, averaged over the rounds) */
+  const autos=[];ks.forEach(k=>{const F=pts.filter(p=>p[4].k===k&&p[4].mic==='far');if(!F.length)return;const lv=m=>mean(rows.filter(r=>rk(r)===k&&r.mic===m).map(r=>r.level));
+    autos.push({grp:'tones',at:[DIST.far,mean(F.map(p=>p[1])),mean(F.map(p=>p[2]))],txt:`${keyName(t,k)} · drop ${(lv('mid')-lv('far')).toFixed(1)} dB`})});
+  const kk=p=>p[4].k+'|'+p[4].mic+'|'+p[4].rd,byKey=new Map(pts.map(p=>[kk(p),p]));
+  return{strands,rng,autos,find:m=>byKey.get(m.key),markOf:p=>({map:'decay',key:kk(p)}),markTxt:p=>`${keyName(t,p[4].k)} · ${p[4].mic==='mid'?'middle':'far'} · ${p[4].v.toFixed(1)} dB`,
+    xt:[[DIST.mid,'middle 20.5 cm'],[DIST.far,'far 41.5 cm']],zl:rounds,ax:{x:'DISTANCE FROM SPEAKER cm',y:base?'REDUCTION dB':'dB ABOVE BG',z:'ROUND',x0:'20.5',x1:'41.5'}}}
 function buildSweep(t){const ks=keysOf(t).filter(k=>keyOn(k)&&t.rows.some(r=>rk(r)===k));if(ks.length<2)return{none:'Pick at least two tones or sounds'};
   const rows=t.rows.filter(r=>st.mics.includes(r.mic));if(!rows.length)return{none:'Pick a receiver'};
   let base=null;
@@ -239,8 +256,8 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
       const nice=r=>{const e=Math.pow(10,Math.floor(Math.log10(r))),f=r/e;return(f<1.5?1:f<3.5?2:f<7.5?5:10)*e};
       const tk=(lo,hi,n)=>{const st2=nice((hi-lo)/n),out=[];for(let v=Math.ceil(lo/st2-1e-9)*st2;v<=hi+1e-9;v+=st2)out.push(+v.toFixed(6));return out};
       const ints=(lo,hi)=>{const out=[];for(let v=Math.ceil(lo);v<=hi+1e-9;v++)out.push(v);return out};
-      const TX=sw?ints(rg.x[0],rg.x[1]):tk(rg.x[0],rg.x[1],5),TY=tk(rg.y[0],rg.y[1],5),TZ=sw?ints(rg.z[0],rg.z[1]):tk(rg.z[0],rg.z[1],4);
-      const LX=v=>sw&&b.xl?b.xl[v]:fmt(v),LZ=v=>sw&&b.zl?'R'+b.zl[v]:fmt(v);
+      const cz=sw||st.map==='decay',TX=b.xt?b.xt.map(x=>x[0]):sw?ints(rg.x[0],rg.x[1]):tk(rg.x[0],rg.x[1],5),TY=tk(rg.y[0],rg.y[1],5),TZ=cz?ints(rg.z[0],rg.z[1]):tk(rg.z[0],rg.z[1],4);
+      const LX=v=>b.xt?(b.xt.find(x=>x[0]===v)||[0,fmt(v)])[1]:sw&&b.xl?b.xl[v]:fmt(v),LZ=v=>cz&&b.zl?'R'+b.zl[v]:fmt(v);
       const far=(a,bb)=>P(a)[2]<P(bb)[2];   /* smaller = further from you */
       const zb=D>0?(far([0,0,D],[0,0,-D])?D:-D):0,yb=far([0,1,0],[0,-1,0])?1:-1,xb=far([1,0,0],[-1,0,0])?1:-1;
       const seg=[],edge=[],ln=(a,c,e)=>(e?edge:seg).push(P(a),P(c));
@@ -316,7 +333,7 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
       ctx.textAlign='right';ctx.fillText(f(rg.y[1]),fr.x-fs*.35,fr.y+fs*.75);ctx.fillText(f(rg.y[0]),fr.x-fs*.35,fr.y+fr.h);
       ctx.font=`700 ${fs*.82}px "Space Grotesk",sans-serif`;ctx.textAlign='center';ctx.fillText(ax.x,fr.x+fr.w/2,yb+fs*.15);
       ctx.save();ctx.translate(fr.x-fs*1.1,fr.y+fr.h/2);ctx.rotate(-Math.PI/2);ctx.fillText(ax.y,0,0);ctx.restore();
-      if(st.depth>0){ctx.font=`${fs*.72}px "Space Grotesk",sans-serif`;ctx.textAlign='right';ctx.fillStyle=lt?'#6b6a70':'#8d8c92';ctx.fillText(`Z: ${ax.z.split(' ')[0]} ${f(rg.z[0]+(st.map==='sweep'?1:0))}–${f(rg.z[1]+(st.map==='sweep'?1:0))}${ax.z.split(' ')[1]?' '+ax.z.split(' ')[1]:''}`,fr.x+fr.w-fs*.5,fr.y+fs*1.2)}}}
+      if(st.depth>0){ctx.font=`${fs*.72}px "Space Grotesk",sans-serif`;ctx.textAlign='right';ctx.fillStyle=lt?'#6b6a70':'#8d8c92';ctx.fillText(`Z: ${ax.z.split(' ')[0]} ${f(rg.z[0]+(st.map!=='phase'?1:0))}–${f(rg.z[1]+(st.map!=='phase'?1:0))}${ax.z.split(' ')[1]?' '+ax.z.split(' ')[1]:''}`,fr.x+fr.w-fs*.5,fr.y+fs*1.2)}}}
   if(o.axes){ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;ctx.strokeStyle=INK;ctx.lineWidth=Math.max(1,o.pr);ctx.strokeRect(fr.x,fr.y,fr.w,fr.h);
     ctx.fillStyle=lt?'#000':'#fff';ctx.textAlign='left';ctx.font=`700 ${fs*1.15}px "Space Grotesk",sans-serif`;ctx.fillText(tag(t),fr.x+fs*.6,fr.y+fs*1.5);
     ctx.font=`${fs*.72}px "Space Grotesk",sans-serif`;ctx.fillStyle=lt?'#55545a':'#c9c8c2';ctx.fillText(t._sub!=null?t._sub:setupTxt(t.setup)+(kindOf(t)==='sound'?' · speaker':''),fr.x+fs*.6,fr.y+fs*2.5);
@@ -438,7 +455,7 @@ const tt=(a,b)=>`data-ft="${esc(a)}|${esc(b)}"`;
 const chip=(attr,v,label,pressed,help)=>`<button data-${attr}="${esc(v)}" aria-pressed="${pressed}" ${help?tt(label,help):''}>${esc(label)}</button>`;
 const sl=(id,label,min,max,stp,val,help,fmt=v=>v)=>`<div class="ctl" ${tt(label,help)}><label for="${id}" class="fd-help"><span>${label}</span></label><output id="${id}-o">${fmt(val)}</output><input type="range" id="${id}" min="${min}" max="${max}" step="${stp}" value="${val}"></div>`;
 function gcard(g,id,mine){const act=st.gname===g.name&&!st.gdirty;
-  return`<div class="fd-g${act?' on':''}"><button data-g="${id}"><b>${esc(g.name)}${act?'':st.gname===g.name?' · edited':''}</b><span>${esc(g.desc||'')}</span><small>${mine?'yours':'starter'} · ${{phase:'phase portrait',sweep:'frequency sweep',rings:'spectrum rings'}[g.set.map]} · ${g.set.layout==='overlay'?'overlay':'sheet'}</small></button>${mine?`<button class="x" data-gx="${id.slice(1)}" aria-label="Delete ${esc(g.name)}" ${tt('Delete','Removes this saved graph (click twice).')}>✕</button>`:''}</div>`}
+  return`<div class="fd-g${act?' on':''}"><button data-g="${id}"><b>${esc(g.name)}${act?'':st.gname===g.name?' · edited':''}</b><span>${esc(g.desc||'')}</span><small>${mine?'yours':'starter'} · ${{phase:'phase portrait',sweep:'frequency sweep',rings:'spectrum rings',decay:'down the corridor'}[g.set.map]} · ${g.set.layout==='overlay'?'overlay':'sheet'}</small></button>${mine?`<button class="x" data-gx="${id.slice(1)}" aria-label="Delete ${esc(g.name)}" ${tt('Delete','Removes this saved graph (click twice).')}>✕</button>`:''}</div>`}
 let gArmed=null;
 function pointsPanel(){
   if(big==null)return'<p style="font-size:12px;color:#8d8c92">Open a test to add your own points: click the trace and type a note. The sheet shows the point numbers, the big view and saved pictures the full labels.</p>';
@@ -457,10 +474,10 @@ function text(){if(!on)return;const T=shownTests(),ph=st.map==='phase';
   <div class="fd-graphs">${STARTERS.map((g,i)=>gcard(g,'s'+i,false)).join('')}${graphs.map((g,i)=>gcard(g,'u'+i,true)).join('')}</div>
   <div class="fd-gsave"><input id="fd-gname" maxlength="40" placeholder="Name this graph" value="${esc(st.gname)}" aria-label="Graph name"><textarea id="fd-gdesc" rows="2" maxlength="240" placeholder="What it shows (optional, printed on the overlay)" aria-label="What the graph shows">${esc(st.gdesc)}</textarea>
   <button id="fd-gsave" ${tt('Save graph','Keeps the current view, tests, tones, receivers, compare mode, look and angle under this name. Same name = replaced.')}>Save graph</button><span id="fd-gmsg"></span></div>
-  <div class="row" id="fd-map">${chip('map','phase','Phase portrait',ph,'X = middle receiver dB, Y = far receiver dB, Z = time, from the live readings (about 8 a second). A façade that takes more sound out pulls the loops down and in.')}${chip('map','sweep','Frequency sweep',st.map==='sweep','X = tone (or sound), Y = the measured level, Z = round. One line per round and receiver.')}${chip('map','rings','Spectrum rings',st.map==='rings','Angle = tone (the first at the top, clockwise), radius = the level, Z = round. One closed ring per round and receiver: a façade that takes out more makes a smaller ring, and the gap between the middle and far rings is the drop.')}</div>
+  <div class="row" id="fd-map">${chip('map','phase','Phase portrait',ph,'X = middle receiver dB, Y = far receiver dB, Z = time, from the live readings (about 8 a second). A façade that takes more sound out pulls the loops down and in.')}${chip('map','sweep','Frequency sweep',st.map==='sweep','X = tone (or sound), Y = the measured level, Z = round. One line per round and receiver.')}${chip('map','decay','Down the corridor',st.map==='decay','X = distance from the speaker (middle receiver 20.5 cm, far 41.5 cm), Y = the level, one line per tone. The slope is the drop: a steep line is a tone that fades fast along the corridor.')}${chip('map','rings','Spectrum rings',st.map==='rings','Angle = tone (the first at the top, clockwise), radius = the level, Z = round. One closed ring per round and receiver: a façade that takes out more makes a smaller ring, and the gap between the middle and far rings is the drop.')}</div>
   <div class="fd-chips"><small>Compare</small>${chip('lay','sheet','Sheet',st.layout==='sheet','One small plot per test, side by side.')}${chip('lay','overlay','Overlay',st.layout==='overlay','All shown tests in one plot, a colour each (by façade, material or test), with a legend. The far receiver is a darker shade.')}</div>
   ${st.layout==='overlay'?`<div class="fd-chips"><small>Overlay colour</small>${chip('oc','facade','By façade',st.ocol==='facade','One colour per façade.')}${chip('oc','material','By material',st.ocol==='material','One colour per material.')}${chip('oc','test','By test',st.ocol==='test','One colour per test.')}</div>`:''}
-  <p style="font-size:12.5px;color:#8d8c92">${ph?'X middle receiver · Y far receiver · Z time. The trace runs through every tone as the test played it.':st.map==='rings'?'Angle tone · radius '+(st.measure==='red'?'reduction vs bare (centre = 20 dB louder than bare)':'dB above the background (centre = 0)')+' · Z round. Bigger ring = louder.':'X tone · Y '+(st.measure==='red'?'reduction vs bare (positive = quieter)':'dB above the background')+' · Z round.'}</p>
+  <p style="font-size:12.5px;color:#8d8c92">${ph?'X middle receiver · Y far receiver · Z time. The trace runs through every tone as the test played it.':st.map==='decay'?'X distance from the speaker · Y '+(st.measure==='red'?'reduction vs bare':'dB above the background')+' · Z round. One line per tone: steeper = bigger drop along the corridor.'+(st.colour==='white'?' Tip: Colour by tone tells the lines apart.':''):st.map==='rings'?'Angle tone · radius '+(st.measure==='red'?'reduction vs bare (centre = 20 dB louder than bare)':'dB above the background (centre = 0)')+' · Z round. Bigger ring = louder.':'X tone · Y '+(st.measure==='red'?'reduction vs bare (positive = quieter)':'dB above the background')+' · Z round.'}</p>
   ${ph?'':`<div class="row" id="fd-meas">${chip('meas','above','Above background',st.measure==='above','dB the receiver heard above the room with the speaker silent.')}${chip('meas','red','Reduction vs bare',st.measure==='red','Bare level − this level, against the latest bare test with the same spacers. Positive = less sound got through.')}</div>`}
   <h3>Tests · ${T.length} of ${tests.length} shown</h3>
   <div class="fd-chips"><small>Façade</small>${present(GEOMS,t=>t.setup.geometry).map(([k,l])=>chip('geo',k,l,st.geo.includes(k),'Show only these façades. None picked = all.')).join('')}</div>
@@ -471,7 +488,7 @@ function text(){if(!on)return;const T=shownTests(),ph=st.map==='phase';
   <h3>${allKeys.some(k=>!FREQS.includes(+k))?'Tones and sounds':'Tones'}</h3>
   <div class="fd-chips">${allKeys.map(k=>chip('key',k,keyName(tests.find(t=>keysOf(t).map(String).includes(k))||kt,isNaN(+k)?k:+k),keyOn(k),'Include this tone or sound in the traces.')).join('')}</div>
   ${ph?`<div class="row">${tog('fd-bgp','Background readings',st.bgPhase,'Also draw the quiet seconds before each tone. Off = only while the tone or sound played.')}</div>`
-      :`<div class="row" id="fd-mics">${chip('mic','mid','Middle receiver',st.mics.includes('mid'),'A6, 20.5 cm from the speaker.')}${chip('mic','far','Far receiver',st.mics.includes('far'),'A0, 41.5 cm from the speaker.')}</div>`}
+      :st.map==='decay'?'':`<div class="row" id="fd-mics">${chip('mic','mid','Middle receiver',st.mics.includes('mid'),'A6, 20.5 cm from the speaker.')}${chip('mic','far','Far receiver',st.mics.includes('far'),'A0, 41.5 cm from the speaker.')}</div>`}
   <h3>Points</h3>
   <div class="row">${tog('fd-pa','Tone results',st.poiAuto,'A point at each tone\'s average result, labelled with what it means. Phase portrait: the tone and its drop, how much quieter the far receiver was than the middle one. Sweep: the tone and its level per receiver, averaged over the rounds.')}${tog('fd-pm','My points',st.poiMine,'Points you add yourself, with your notes. Kept per test and per view (portrait or sweep).')}${tog('fd-pl','Connecting lines',st.poiLinks,'Thin lines joining the points in order.')}</div>
   ${pointsPanel()}
@@ -485,7 +502,7 @@ function text(){if(!on)return;const T=shownTests(),ph=st.map==='phase';
   ${sl('fd-gr','Grain',.5,4,.25,st.grain,'Size of each grain, in screen pixels (saved pictures keep the same look at any size).',v=>(+v).toFixed(2))}
   ${sl('fd-hz','Haze',0,1.5,.05,st.haze,'A soft blurred glow behind the trace (the earlier smoke). 0 = off.',v=>(+v).toFixed(2))}
   ${sl('fd-cl','Columns',1,6,1,st.cols,'Tests per row on the sheet (and in the saved sheet).')}
-  <div class="fd-chips" id="fd-col"><small>Colour</small>${chip('col','white','White',st.colour==='white','White lines, like a print.')}${chip('col','tone','By tone',st.colour==='tone','Each tone or sound its own colour.')}${ph?'':chip('col','receiver','By receiver',st.colour==='receiver','Middle teal, far pink.')}${chip('col','facade','By façade',st.colour==='facade','The façade colours used on the surface page.')}</div>
+  <div class="fd-chips" id="fd-col"><small>Colour</small>${chip('col','white','White',st.colour==='white','White lines, like a print.')}${chip('col','tone','By tone',st.colour==='tone','Each tone or sound its own colour.')}${ph||st.map==='decay'?'':chip('col','receiver','By receiver',st.colour==='receiver','Middle teal, far pink.')}${chip('col','facade','By façade',st.colour==='facade','The façade colours used on the surface page.')}</div>
   <div class="row">${tog('fd-grid','Grid',st.grid,'Metric grid on the back walls of the plot box, with X, Y and Z numbers along the edges (in the big view and saved pictures; the sheet shows the lines only).')}${tog('fd-same','Same scale',st.same,'Every test drawn on the same axes, so sizes can be compared. Off = each test fills its own frame.')}${tog('fd-axes','Axes and labels',st.axes,'The frame, axis names, numbers and test name. Off = the trace alone, also in saved pictures.')}${tog('fd-spin','Turn slowly',st.spin,'Turns the open test slowly (in the big view only).')}${tog('fd-drift','Drift',st.drift,'The dust keeps blowing off the open test (big view only), like the cover.')}<button id="fd-ang" ${tt('Reset angle','Back to the starting view. Turning the big view also turns the sheet, so saved sheets match it.')}>Reset angle</button></div>
   <h3>Picture</h3>
   <div class="fd-chips"><small>Background</small>${chip('bg','black','Black',st.bg==='black','Saved on black, like the screen.')}${chip('bg','white','White',st.bg==='white','Dark ink lines and mist on white, for print and light layouts. The screen shows it too.')}${chip('bg','clear','Transparent',st.bg==='clear','Saved with no background: only the lines and smoke, to lay over other images (screen or add blend mode works best).')}</div>
@@ -494,7 +511,7 @@ function text(){if(!on)return;const T=shownTests(),ph=st.map==='phase';
   <p style="font-size:11.5px;color:#77767A">Tests come from Live surface test and are kept in this browser. ${tests.length} saved. <button id="fd-reload" style="padding:2px 4px" ${tt('Reload','Read the saved tests again.')}>Reload</button></p>`;
   const set=(k,v)=>{st[k]=v;st.gdirty=true;save();cache.clear();text();layout()};
   const togArr=(k,v)=>{const a=st[k];set(k,a.includes(v)?a.filter(x=>x!==v):[...a,v])};
-  panel.querySelectorAll('[data-map]').forEach(b=>b.onclick=()=>{if(st.map!==b.dataset.map){if(b.dataset.map==='phase'&&st.colour==='receiver')st.colour='white';set('map',b.dataset.map)}});
+  panel.querySelectorAll('[data-map]').forEach(b=>b.onclick=()=>{if(st.map!==b.dataset.map){if((b.dataset.map==='phase'||b.dataset.map==='decay')&&st.colour==='receiver')st.colour='white';if(b.dataset.map==='decay'&&st.colour==='white')st.colour='tone';set('map',b.dataset.map)}});
   panel.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{const id=b.dataset.g,g=id[0]==='s'?STARTERS[+id.slice(1)]:graphs[+id.slice(1)];useGraph(g);text();layout()});
   panel.querySelectorAll('[data-gx]').forEach(b=>b.onclick=()=>{const i=+b.dataset.gx;if(gArmed!==i){gArmed=i;b.textContent='Delete?';return}gArmed=null;
     if(graphs[i]&&st.gname===graphs[i].name)st.gdirty=true;graphs.splice(i,1);saveGraphs();text()});
