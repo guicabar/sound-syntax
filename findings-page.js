@@ -43,7 +43,7 @@ async function load(){try{const d=await db();tests=await new Promise((res,rej)=>
 let tests=[],loaded=false;
 
 const DEF={map:'phase',measure:'above',off:[],geo:[],mat:[],src:[],koff:[],mics:['mid','far'],bgPhase:false,
-  smooth:.85,depth:1.1,glow:.85,width:1.6,haze:0,mist:1,dust:.6,grain:1,drift:false,grid:true,plan:false,layout:'sheet',ocol:'facade',oz:'facade',ui:'build',chartName:'',chartDirty:false,vmap:'sweep',
+  smooth:.85,depth:1.1,glow:.85,width:1.6,haze:0,mist:1,dust:.6,grain:1,drift:false,grid:true,plan:false,theme:'brand',layout:'sheet',ocol:'facade',oz:'facade',ui:'build',chartName:'',chartDirty:false,vmap:'sweep',
   chart:{y:'red',rec:'far',x:'facade',by:'none',f:{tone:[],facade:[],material:[],gap:[],angle:[],src:[]},vals:true,view:'flat'},gname:'',gdesc:'',gdirty:false,poiAuto:true,poiMine:true,poiLinks:true,colour:'white',same:false,axes:true,spin:false,cols:3,bg:'black',scale:2,yaw:.45,pitch:-.25,zoom:1};
 let st={...DEF};
 try{const o=JSON.parse(localStorage.getItem(KEY)||'null');if(o){if(o.width===.8&&o.glow===.45){delete o.width;delete o.glow}if(o.depth===.6)delete o.depth;st=Object.assign(st,o)}}catch(e){}   /* the old thin defaults give way to the new ones */
@@ -56,7 +56,7 @@ const saveMarks=()=>{try{localStorage.setItem(MKEY,JSON.stringify(marks))}catch(
 const GKEY='sound-syntax-findings-graphs-v1';let graphs=[];
 try{graphs=JSON.parse(localStorage.getItem(GKEY)||'[]')||[]}catch(e){graphs=[]}
 const saveGraphs=()=>{try{localStorage.setItem(GKEY,JSON.stringify(graphs))}catch(e){}};
-const GFIELDS=['map','measure','koff','mics','bgPhase','smooth','geo','mat','src','off','layout','ocol','oz','colour','depth','glow','width','haze','mist','dust','grain','grid','same','axes','poiAuto','poiMine','poiLinks','yaw','pitch','zoom','cols','bg','spin','drift','plan','vx'];
+const GFIELDS=['map','measure','koff','mics','bgPhase','smooth','geo','mat','src','off','layout','ocol','oz','colour','depth','glow','width','haze','mist','dust','grain','grid','same','axes','poiAuto','poiMine','poiLinks','yaw','pitch','zoom','cols','bg','spin','drift','plan','vx','theme'];
 const ALL={geo:[],mat:[],src:[],off:[],koff:[]};
 /* starters, drafted: standard ones read like plain charts (flat, front-on, grid, little mist); experimental ones are for pictures */
 const STD={depth:0,yaw:0,pitch:0,zoom:1,glow:1,width:1.6,haze:0,mist:.5,dust:.2,grain:1,grid:true,axes:true,same:true,poiLinks:true,spin:false,drift:false};
@@ -90,7 +90,7 @@ const STARTERS=[
   set:{...ALL,...EXP,map:'decay',measure:'above',mics:['mid','far'],layout:'overlay',ocol:'facade',oz:'facade',depth:1.4,yaw:.55,pitch:-.3,zoom:1.1,glow:1.4,width:3,haze:.2,mist:1.2,dust:.9,spin:false,drift:true}},
  {group:'exp',name:'Ghost prints',desc:'Mist only, no lines, on white: every test\'s live readings layered into one cloud in the façade colours, for print.',
   set:{...ALL,...EXP,map:'phase',bgPhase:true,smooth:.9,layout:'overlay',ocol:'facade',colour:'white',depth:.6,yaw:.3,pitch:-.15,glow:0,width:1,haze:0,mist:3,dust:.6,grid:false,axes:false,spin:false,drift:false,bg:'white'}}];
-function useGraph(g){Object.assign(st,JSON.parse(JSON.stringify(g.set)));if(!g.set.vx)st.vx={};st.vsel=null;selLink=null;st.gname=g.name;st.gdesc=g.desc||'';st.gdirty=false;big=null;selMark=null;cache.clear();save()}
+function useGraph(g){const th=st.theme;Object.assign(st,JSON.parse(JSON.stringify(g.set)));if(!g.set.theme)st.theme=th;applyTheme();if(!g.set.vx)st.vx={};st.vsel=null;selLink=null;st.gname=g.name;st.gdesc=g.desc||'';st.gdirty=false;big=null;selMark=null;cache.clear();save()}
 function keepGraph(nm,desc){const set={};for(const k of GFIELDS)set[k]=JSON.parse(JSON.stringify(st[k]));const i=graphs.findIndex(g=>g.name===nm);
   const g={name:nm,desc,set,time:new Date().toISOString()};if(i>=0)graphs[i]=g;else graphs.push(g);saveGraphs();st.gname=nm;st.gdesc=desc;st.gdirty=false;save();return i>=0}
 let saveT=0;const save=()=>{clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}},250)};
@@ -611,6 +611,7 @@ style.textContent=`html.pg-find #frame{display:none}
 .fd-form select,.fd-form input{background:#000;color:#fff;border:1px solid #3a3a3f;padding:5px 7px;font:inherit;font-size:13px;text-transform:none;letter-spacing:0}
 .fd-form select:disabled{opacity:.5}.fd-form p{margin:-4px 0 2px 118px;font-size:11.5px;color:#8d8c92;line-height:1.4}
 .fd-hand label{grid-template-columns:90px minmax(0,1fr)}
+.fd-pal{display:inline-flex;gap:2px;margin-left:6px;align-self:center}.fd-pal i{width:12px;height:12px;display:block}
 .fd-vw{display:inline-flex}.fd-vw button[data-vwx]{color:#77767A;padding:5px 4px}
 .sw-b{width:20px;height:20px;padding:0;border:1px solid #3a3a3f!important;background:var(--c)!important}.sw-b[aria-pressed="true"]{outline:2px solid #fff;outline-offset:1px}
 .fd-lookbox .fd-chips{margin:6px 0}.fd-lookbox .fd-form{margin:4px 0}
@@ -792,6 +793,7 @@ function camBox(){const cur=camNow();
   ${views.length?`<div class="fd-chips"><small>Your angles</small>${views.map((v,i)=>`<span class="fd-vw"><button data-vw="${i}">${esc(v.name)}</button><button data-vwx="${i}" aria-label="Delete ${esc(v.name)}">✕</button></span>`).join('')}</div>`:''}
   <div class="fd-gsave" style="grid-template-columns:minmax(0,1fr) auto"><input id="vw-name" maxlength="30" placeholder="Name this angle"><button id="vw-save" ${tt('Save angle','Keeps the current turn, tilt, zoom and depth under this name.')}>Save angle</button></div>
   <div class="fd-save"><button id="vw-all" ${tt('A picture from every angle','Saves one PNG per angle (the presets and yours), named after the angle, with the background and size set under Picture. The browser may ask to allow several downloads.')}>A picture from every angle</button><span id="vw-msg" style="font-size:12px;color:#8d8c92"></span></div>`}
+function themeWire(){panel.querySelectorAll('[data-th]').forEach(b=>b.onclick=()=>{st.theme=b.dataset.th;applyTheme();save();text();layout()})}
 function camWire(){const go=()=>{cache.clear();text();layout()};
   panel.querySelectorAll('[data-cam]').forEach(b=>b.onclick=()=>{const c=CAMS.find(x=>x[0]===b.dataset.cam);goCam(c[2],c[3],1);go()});
   panel.querySelectorAll('[data-vw]').forEach(b=>b.onclick=()=>{const v=views[+b.dataset.vw];goCam(v.yaw,v.pitch,v.zoom,v.depth);go()});
@@ -904,6 +906,7 @@ function builderPanel(){const c=st.chart,{recs,skip}=buildChart(),sel=(id,val,op
   <div class="fd-save"><button class="pri" id="cb-save">Save</button><button id="cb-saveas">Save as new</button><button id="cb-new">New chart</button><span id="cb-msg" style="font-size:12px;color:#8d8c92"></span></div>
   ${camBox()}
   <h3>Picture</h3>
+  <div class="fd-chips"><small>Colours</small>${chip('th','brand','Export palette',st.theme!=='site','Blue #19398E, light blue #7A90C4 and orange #D97B42, with accents made from them: tones run blue → orange, middle receiver light blue, far receiver orange.')}${chip('th','site','Site colours',st.theme==='site','The colours used on the rest of the site.')}<span class="fd-pal">${['#0E2463','#19398E','#4A64A9','#7A90C4','#B9C6E3','#F0B48C','#D97B42','#A85524'].map(c=>`<i style="background:${c}"></i>`).join('')}</span></div>
   <div class="fd-chips"><small>Background</small>${chip('bg','black','Black',st.bg==='black','')}${chip('bg','white','White',st.bg==='white','')}${chip('bg','clear','Transparent',st.bg==='clear','For laying over other images.')}</div>
   <div class="fd-chips"><small>Size</small>${[1,2,4].map(k=>chip('sc',k,k+'×',st.scale===k,'')).join('')}</div>
   <div class="fd-save"><button class="pri" id="fd-one">Save picture (PNG)</button></div>
@@ -915,7 +918,7 @@ function builderPanel(){const c=st.chart,{recs,skip}=buildChart(),sel=(id,val,op
   <div class="row">${tog('fd-grid','Grid',st.grid,'Grid lines and numbers.')}${tog('fd-axes','Axes and labels',st.axes,'Frame, axis names, title.')}</div></details>
   <p style="font-size:11.5px;color:#77767A">Tests come from Live surface test. ${tests.length} saved.</p>`;
   const redo=()=>{st.chartDirty=true;save();text();layout()},C=st.chart;
-  panel.querySelectorAll('[data-ui]').forEach(b=>b.onclick=()=>setUi(b.dataset.ui));pointsWire();camWire();
+  panel.querySelectorAll('[data-ui]').forEach(b=>b.onclick=()=>setUi(b.dataset.ui));pointsWire();camWire();themeWire();
   $('cb-name').oninput=e=>{st.chartName=e.target.value;st.chartDirty=true;save();paintBig()};
   $('cb-desc').oninput=e=>{C.desc=e.target.value;st.chartDirty=true;save();paintBig()};$('cb-sub').onclick=()=>{C.hideSub=!C.hideSub;redo()};
   $('cb-y').onchange=e=>{C.y=e.target.value;redo()};if(!$('cb-rec').disabled)$('cb-rec').onchange=e=>{C.rec=e.target.value;redo()};
@@ -989,6 +992,7 @@ function text0(){if(st.ui==='build'){builderPanel();return}const T=shownTests(),
   <div class="row">${tog('fd-plan','Façade plan',st.plan,'A small plan of the corridor in the corner of each plot: the test\'s façade on both walls (as on the surface page), the gap, the speaker and both receivers. In the overlay, a plan beside each legend entry.')}${tog('fd-grid','Grid',st.grid,'Metric grid on the back walls of the plot box, with X, Y and Z numbers along the edges (in the big view and saved pictures; the sheet shows the lines only).')}${tog('fd-same','Same scale',st.same,'Every test drawn on the same axes, so sizes can be compared. Off = each test fills its own frame.')}${tog('fd-axes','Axes and labels',st.axes,'The frame, axis names, numbers and test name. Off = the trace alone, also in saved pictures.')}${tog('fd-spin','Turn slowly',st.spin,'Turns the open test slowly (in the big view only).')}${tog('fd-drift','Drift',st.drift,'The dust keeps blowing off the open test (big view only), like the cover.')}<button id="fd-ang" ${tt('Reset angle','Back to the starting view. Turning the big view also turns the sheet, so saved sheets match it.')}>Reset angle</button></div>
   ${camBox()}
   <h3>Picture</h3>
+  <div class="fd-chips"><small>Colours</small>${chip('th','brand','Export palette',st.theme!=='site','Blue #19398E, light blue #7A90C4 and orange #D97B42, with accents made from them: tones run blue → orange, middle receiver light blue, far receiver orange.')}${chip('th','site','Site colours',st.theme==='site','The colours used on the rest of the site.')}<span class="fd-pal">${['#0E2463','#19398E','#4A64A9','#7A90C4','#B9C6E3','#F0B48C','#D97B42','#A85524'].map(c=>`<i style="background:${c}"></i>`).join('')}</span></div>
   <div class="fd-chips"><small>Background</small>${chip('bg','black','Black',st.bg==='black','Saved on black, like the screen.')}${chip('bg','white','White',st.bg==='white','Dark ink lines and mist on white, for print and light layouts. The screen shows it too.')}${chip('bg','clear','Transparent',st.bg==='clear','Saved with no background: only the lines and smoke, to lay over other images (screen or add blend mode works best).')}</div>
   <div class="fd-chips"><small>Size</small>${[1,2,4].map(k=>chip('sc',k,k+'×',st.scale===k,k===1?'Same size as on screen.':k+'× the size on screen, for print. A big sheet is kept under 15,000 px a side.')).join('')}</div>
   <div class="fd-save">${big!=null||st.layout==='overlay'||isAgg()?`<button class="pri" id="fd-one" ${tt('Save this view','A PNG of the open test (or the overlay), at the angle you turned it to.')}>Save this view</button>`:''}<button id="fd-sheet" ${T.length?'':'disabled'} ${tt('Save sheet','A PNG of every shown test side by side, in the columns above.')}>Save sheet · ${T.length}</button></div>
@@ -996,7 +1000,7 @@ function text0(){if(st.ui==='build'){builderPanel();return}const T=shownTests(),
   const set=(k,v)=>{st[k]=v;st.gdirty=true;save();cache.clear();text();layout()};
   const togArr=(k,v)=>{const a=st[k];set(k,a.includes(v)?a.filter(x=>x!==v):[...a,v])};
   panel.querySelectorAll('[data-map]').forEach(b=>b.onclick=()=>{if(st.map!==b.dataset.map){if((b.dataset.map==='phase'||b.dataset.map==='decay')&&st.colour==='receiver')st.colour='white';if(b.dataset.map==='decay'&&st.colour==='white')st.colour='tone';set('map',b.dataset.map)}});
-  panel.querySelectorAll('[data-ui]').forEach(b=>b.onclick=()=>setUi(b.dataset.ui));camWire();vxWire();
+  panel.querySelectorAll('[data-ui]').forEach(b=>b.onclick=()=>setUi(b.dataset.ui));camWire();vxWire();themeWire();
   panel.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{const id=b.dataset.g,g=id[0]==='s'?STARTERS[+id.slice(1)]:graphs[+id.slice(1)];useGraph(g);text();layout()});
   panel.querySelectorAll('[data-gx]').forEach(b=>b.onclick=()=>{const i=+b.dataset.gx;if(gArmed!==i){gArmed=i;b.textContent='Delete?';return}gArmed=null;
     if(graphs[i]&&st.gname===graphs[i].name)st.gdirty=true;graphs.splice(i,1);saveGraphs();text()});
@@ -1026,6 +1030,17 @@ function text0(){if(st.ui==='build'){builderPanel();return}const T=shownTests(),
     el.oninput=()=>{st[k]=+el.value;st.gdirty=true;$(id+'-o').textContent=k==='cols'?el.value:(+el.value).toFixed(2);save();if(re===1)cache.clear();if(re===2)layout();else repaint()}}
   if($('fd-one'))$('fd-one').onclick=()=>saveOne();$('fd-sheet').onclick=saveSheet;$('fd-reload').onclick=()=>{loaded=false;layout();load()}}
 
+/* colours: 'brand' = the export palette (blue #19398E, light blue #7A90C4, orange #D97B42, and accents made from them),
+   'site' = the site's own colours. Written into the shared colour tables, so every view, legend and swatch follows */
+const BRAND={tone:['#19398E','#4A64A9','#7A90C4','#E3A178','#D97B42'],
+  geoms:{bare:'#9AA3B5',straight:'#B9C6E3',zigzag:'#D97B42',concave:'#19398E',convex:'#F0B48C',wave:'#4A64A9'},
+  col:{mid:'#7A90C4',far:'#D97B42'},mat:{plastic:'#7A90C4',foam:'#D97B42',fabric:'#19398E','':'#9AA3B5'},
+  spk:['#19398E','#D97B42','#7A90C4','#A85524','#4A64A9','#F0B48C','#0E2463','#B9C6E3'],
+  pc:['#F2F1EC','#0E2463','#19398E','#4A64A9','#7A90C4','#B9C6E3','#D97B42','#F0B48C','#A85524','#111114']};
+const SITE={tone:[...TONECOL],geoms:Object.fromEntries(GEOMS.map(g=>[g[0],g[2]])),col:{...COL},mat:{...MATCOL},spk:[...SPKCOLS],pc:[...PCOLS]};
+function applyTheme(){const T=st.theme==='site'?SITE:BRAND;TONECOL.splice(0,TONECOL.length,...T.tone);GEOMS.forEach(g=>g[2]=T.geoms[g[0]]);Object.assign(COL,T.col);
+  Object.assign(MATCOL,T.mat);SPKCOLS.splice(0,SPKCOLS.length,...T.spk);PCOLS.splice(0,PCOLS.length,...T.pc);cache.clear()}
+applyTheme();
 PAGES.findings={view,drag:null,
   /* where the labelled points sit on screen (css px, relative to the plot), for scripted checks */
   api:{points:()=>(bigOut.pts||[]).map(p=>({x:p.q[0]/dpr(),y:p.q[1]/dpr(),kind:p.kind||'value',txt:p.txt}))},
