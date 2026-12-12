@@ -515,7 +515,7 @@ const HELP={
  'vb-new':'New cell|A fresh random cell that follows the rules (flat floor, headroom, size). Undo brings the old one back.','vb-undo':'Undo|Steps back one change.',
  'vb-mirror':'Mirror|Copies the whole frame across a vertical plane and joins the copy to it.','vb-jit':'Jitter|Moves every joint a little at random, by up to Jitter metres.','vb-j':'Jitter|How far Jitter moves each joint, at most.',
  'vb-lock':'Keep ground joints on the ground|Joints on the ground stay there when you move or jitter them, so the floor stays flat.',
- 'vb-obj':'Export OBJ|Joints, poles and faces as an .obj file to open in Rhino.','vb-png':'Export PNG|The drawing area as a high-resolution picture, with dimensions if they are on.','vb-svg':'Export SVG|Linework for Illustrator; save as PDF from there.',
+ 'vb-obj':'Export OBJ|Joints, poles and faces as an .obj file to open in Rhino.','vb-png':'Export PNG|The drawing area as a high-resolution picture, with dimensions if they are on.','vb-pngclr':'Transparent|Export the PNG with no background: only the shape (and the grid and dimensions, if they are on), to lay over other images.','vb-svg':'Export SVG|Linework for Illustrator; save as PDF from there.',
  'vb-dimchk':'Dimensions|Shows lengths and heights on the drawing.','vb-centre':'Centre (F)|Flies the camera to the middle of what you are working on.','vb-auto':'Centre on new shapes|Re-centres the camera when you make or load a shape or a cluster.',
  'vb-secax':'Section direction|Which way the section cuts through the shape.','vb-sp':'Cut at|Where the section cuts, from one side (0) to the other (1).',
  'vb-g':'Length|How far a grown cell reaches out from the face you click.','vb-v':'Variation|How much grown cells vary in shape: 0 is regular, 1 is wild.','vb-tri':'Triangulate the new cell|Splits the new cell\'s faces into triangles, for a faceted look.',
@@ -619,7 +619,7 @@ function text0(){
   <div id="vb-sec"></div>
   <div class="vb-seg" id="vb-style"><button data-v="dark" aria-pressed="${st.vstyle==='dark'}">Dark</button><button data-v="white" aria-pressed="${st.vstyle==='white'}">Drawing</button></div>
   <div class="vb-layers">${[['poles','Poles'],['joints','Joints'],['skins','Skins'],['floors','Floors'],['people','People'],['paths','Paths'],['grid','Grid']].map(([k,l])=>`<label class="vb-chk"><input type="checkbox" data-l="${k}" ${st.show[k]?'checked':''}> ${l}</label>`).join('')}<label class="vb-chk"><input type="checkbox" id="vb-dimchk" ${st.dims?'checked':''}> Dimensions</label></div>
-  <div class="vb-seg"><button id="vb-png" title="The drawing area as a high-resolution picture, with dimensions">Export PNG</button><button id="vb-svg" title="Linework for Illustrator; save as PDF from there">Export SVG</button></div>
+  <div class="vb-seg"><button id="vb-png" title="The drawing area as a high-resolution picture, with dimensions">Export PNG</button><button id="vb-pngclr" aria-pressed="${!!st.pngClear}">Transparent</button><button id="vb-svg" title="Linework for Illustrator; save as PDF from there">Export SVG</button></div>
   <div class="vb-unitonly">
   <h3>Shape</h3><div id="vb-stats"></div>
   <h3>Saved shapes</h3>
@@ -639,7 +639,7 @@ function text0(){
   $('vb-style').querySelectorAll('button').forEach(b=>b.onclick=()=>{st.vstyle=b.dataset.v;$('vb-style').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));applyStyle();save()});
   panel.querySelectorAll('[data-l]').forEach(el=>el.onchange=()=>{st.show[el.dataset.l]=el.checked;applyStyle();draw();save()});
   $('vb-dimchk').onchange=()=>{st.dims=$('vb-dimchk').checked;save()};
-  $('vb-png').onclick=exportPng;$('vb-svg').onclick=exportSvg;renderSec();
+  $('vb-png').onclick=exportPng;$('vb-pngclr').onclick=()=>{st.pngClear=!st.pngClear;save();text()};$('vb-svg').onclick=exportSvg;renderSec();
   $('vb-mf').oninput=()=>{st.minFloor=+$('vb-mf').value;$('vb-mf-v').textContent=st.minFloor+' m²';save()};
   $('vb-mw').oninput=()=>{st.minWidth=+$('vb-mw').value;$('vb-mw-v').textContent=st.minWidth+' m';save()};
   ruleTxt();
@@ -823,12 +823,13 @@ function drawDims(){const m=st.vmode,flat=m!=='persp'&&m!=='axo';if(!shown||!st.
   dimSvg.innerHTML=o}
 /* export: a picture of the drawing area (the canvas left of the panel), with the dimensions */
 const download=(href,name)=>{const a=document.createElement('a');a.href=href;a.download=name;document.body.appendChild(a);a.click();a.remove()};
-function exportPng(){const pr=renderer.getPixelRatio();renderer.setPixelRatio(pr*2);resize();fitOrtho();view.controls.update();renderer.render(view.scene,view.camera);
+function exportPng(){const pr=renderer.getPixelRatio(),clear=!!st.pngClear,bg0=view.scene.background;if(clear)view.scene.background=null;   /* transparent: nothing behind the shape */
+  renderer.setPixelRatio(pr*2);resize();fitOrtho();view.controls.update();renderer.render(view.scene,view.camera);
   const W=canvas.width,H=canvas.height,cw=canvas.clientWidth,dw=Math.round(W*(cw-panelWidth())/cw),c2=document.createElement('canvas');c2.width=dw;c2.height=H;const x=c2.getContext('2d');
-  x.fillStyle=st.vstyle==='white'?'#fff':'#000';x.fillRect(0,0,dw,H);x.drawImage(canvas,0,0,dw,H,0,0,dw,H);renderer.setPixelRatio(pr);resize();
+  if(!clear){x.fillStyle=st.vstyle==='white'?'#fff':'#000';x.fillRect(0,0,dw,H)}x.drawImage(canvas,0,0,dw,H,0,0,dw,H);view.scene.background=bg0;renderer.setPixelRatio(pr);resize();
   const col=st.vstyle==='white'?'#111':'#cfcec8',img=new Image(),svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${cw}" height="${canvas.clientHeight}"><style>line,path{stroke:${col};stroke-width:.8;fill:none}.ext{stroke-opacity:.5}.gl{stroke-width:1.4}.lv{fill:${col};stroke:none}text{fill:${col};font:11px Helvetica,Arial,sans-serif}</style>${dimSvg.innerHTML}</svg>`;
-  img.onload=()=>{x.drawImage(img,0,0,cw*W/cw,canvas.clientHeight*H/canvas.clientHeight);download(c2.toDataURL('image/png'),`voronoi-${st.vmode}.png`)};
-  img.onerror=()=>download(c2.toDataURL('image/png'),`voronoi-${st.vmode}.png`);img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg)}
+  img.onload=()=>{x.drawImage(img,0,0,cw*W/cw,canvas.clientHeight*H/canvas.clientHeight);download(c2.toDataURL('image/png'),`voronoi-${st.vmode}${clear?'-transparent':''}.png`)};
+  img.onerror=()=>download(c2.toDataURL('image/png'),`voronoi-${st.vmode}${clear?'-transparent':''}.png`);img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg)}
 /* SVG linework: skins, floors, people and poles projected from the current view, drawn back to front; a section drops
    (or cuts) what lies in front of the cut */
 function exportSvg(){if(st.mode==='network'){netMsg='SVG export works on one unit for now; use Export PNG for the network.';renderNet();return}const cw=canvas.clientWidth-panelWidth(),ch=canvas.clientHeight,els=[];
