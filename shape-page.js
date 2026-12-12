@@ -50,7 +50,7 @@ try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.
   else{const o=JSON.parse(localStorage.getItem('sound-syntax-voronoi-v1')||'null');if(o&&Array.isArray(o.V)&&Array.isArray(o.F)){st.V=o.V;st.C=[{F:o.F.map(f=>({v:f.v,skin:f.skin?'fabric':null}))}]}}}catch(e){}
 const toFoam=C=>(C||[]).forEach(c=>c.F.forEach(f=>{if(f.skin==='fabric')f.skin='foam'}));toFoam(st.C);if(st.mat==='fabric')st.mat='foam';if(!['plastic','foam','glass'].includes(st.mat)){const[x,y]=st.mat.split('-');if(y){st.shape=x;st.mat=y}else st.mat='foam'}
 if(!['flat','zigzag','convex','concave'].includes(st.shape)||!SKINS[skinKey(st.shape,st.mat)]){st.shape='flat';if(!['plastic','foam','glass'].includes(st.mat))st.mat='foam'}   /* a saved pick that no longer exists */   /* fabric was merged into foam */
-st.items=(st.items||[]).filter(it=>it.type==='person'||it.type==='floor');if(!['person','floor'].includes(st.add))st.add='person';   /* doors, windows and stairs were removed */
+const KEEP_ITEMS=['person','floor','tree','grass'];st.items=(st.items||[]).filter(it=>KEEP_ITEMS.includes(it.type));if(!KEEP_ITEMS.includes(st.add))st.add='person';   /* doors, windows and stairs were removed */
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
 let saved=[];try{saved=JSON.parse(localStorage.getItem(SKEY)||'[]')||[]}catch(e){saved=[]}saved.forEach(x=>toFoam(x.C));
 const storeSaved=()=>{try{localStorage.setItem(SKEY,JSON.stringify(saved));return true}catch(e){return false}};
@@ -292,12 +292,20 @@ function draw(){disposeGroup(g);disposeGroup(gHover);if(st.mode==='network'){dra
 
 /* ---------------------------------------------------------------- building pieces, low poly, in metres: a 1.75 m person and floor slabs
    (a cell cut level at a height, with an optional loft opening) */
-const ITEMS={person:'Person',floor:'Floor'};
+/* pod types (user): the kinds of pods the zones will hold, each with a colour. size: draft volume relative to a quiet home */
+const PODS={core:{label:'Nature core',col:'#6CFFAE',size:2},quiet:{label:'Quiet home',col:'#43B8FF',size:1},collective:{label:'Collective',col:'#FFD45E',size:1.5},
+  civic:{label:'Civic commons',col:'#FF9A4D',size:3},fab:{label:'Fabrication',col:'#FF4F8B',size:4},industrial:{label:'Industrial',col:'#9A72FF',size:6}};
+const podOf=s=>PODS[s&&s.type]?s.type:'quiet';
+const podMat={};const podJoint=t=>{if(!podMat[t]){podMat[t]=new THREE.MeshStandardMaterial({color:PODS[t].col,emissive:PODS[t].col,emissiveIntensity:.35,roughness:.4,metalness:.3});podMat[t].shared=true}return podMat[t]};
+const podDot=t=>`<i class="vb-sw" style="background:${PODS[t].col};border-radius:50%"></i>`;
+const ITEMS={person:'Person',floor:'Floor',tree:'Tree',grass:'Grass'};
 const SLAB=.2;
 /* the person as boxes [w, d, h, x, y, z] in metres (legs, body, arms); the head is drawn on top at 1.62 m */
 const PERSON=[[.13,.14,.86,-.09,0,.43],[.13,.14,.86,.09,0,.43],[.4,.22,.6,0,0,1.16],[.09,.11,.6,-.255,0,1.13],[.09,.11,.6,.255,0,1.13],[.2,.2,.22,0,0,1.62]];
 const im=o=>{const m=new THREE.MeshStandardMaterial(Object.assign({roughness:.8,metalness:0},o));m.shared=true;return m};
-const personMat=im({color:0xE4E4E4}),slabMat=im({color:0x9C9A96});
+const personMat=im({color:0xE4E4E4}),slabMat=im({color:0x9C9A96}),trunkMat=im({color:0x6B5236}),leafMat=im({color:0x5E9E48,flatShading:true}),leafMat2=im({color:0x7DBA55,flatShading:true}),grassMat=im({color:0x5F9E46,roughness:1});
+/* a low-poly tree, about 5 m: a trunk and three leaf clumps */
+const TREE=[[.22,2.4,0,0,1.2],[1.5,0,0,0,3.6],[1.1,.7,.4,0,4.3],[1.0,-.6,-.3,.2,4.1]];
 /* a level cut through a cell: where its poles cross height z, wrapped in a convex outline */
 function section(c,z){const C=st.C[c];if(!C)return[];const pts=[],seen=new Set();
   for(const f of C.F)f.v.forEach((a,k)=>{const b=f.v[(k+1)%f.v.length],key=a<b?a+'|'+b:b+'|'+a;if(seen.has(key))return;seen.add(key);
@@ -335,6 +343,10 @@ function drawItems(target=g){itemMeshes=[];
     if(it.type==='person'){g2=placed(it.p,it.rot);   /* 1.75 m */
       for(const b of PERSON)g2.add(box(...b.slice(0,3),personMat,...b.slice(3)));
       const hd=new THREE.Mesh(new THREE.IcosahedronGeometry(.11,0),personMat);hd.position.set(0,0,1.62);g2.add(hd)}
+    else if(it.type==='tree'){g2=placed(it.p,it.rot);const t=new THREE.Mesh(new THREE.CylinderGeometry(.11,.16,2.4,7),trunkMat);t.rotation.x=Math.PI/2;t.position.z=1.2;g2.add(t);
+      TREE.slice(1).forEach(([r,x,y,dz,z],k)=>{const c=new THREE.Mesh(new THREE.IcosahedronGeometry(r,0),k%2?leafMat2:leafMat);c.position.set(x,y,z+dz);g2.add(c)})}
+    else if(it.type==='grass'){const P=section(it.c,it.z+.06);if(P.length<3)return;const sh=new THREE.Shape(P.map(q=>new THREE.Vector2(q[0],q[1])));g2=new THREE.Group();g2.scale.setScalar(K);
+      const m=new THREE.Mesh(new THREE.ExtrudeGeometry(sh,{depth:.08,bevelEnabled:false}),grassMat);m.position.z=it.z+.01;g2.add(m)}
     else if(it.type==='floor'){const{P,edge}=floorShape(it);if(P.length<3)return;const sh=new THREE.Shape(P.map(q=>new THREE.Vector2(q[0],q[1])));
       g2=new THREE.Group();g2.scale.setScalar(K);const m=new THREE.Mesh(new THREE.ExtrudeGeometry(sh,{depth:SLAB,bevelEnabled:false}),idx===selI?slabSel:tight(it)?slabWarn:slabMat);m.position.z=it.z-SLAB;g2.add(m);
       if(edge){const[a,b]=edge,L=Math.hypot(b[0]-a[0],b[1]-a[1]),ang=Math.atan2(b[1]-a[1],b[0]-a[0]),r=new THREE.Group();r.position.set((a[0]+b[0])/2,(a[1]+b[1])/2,it.z);r.rotation.z=ang;
@@ -342,10 +354,13 @@ function drawItems(target=g){itemMeshes=[];
     if(!g2)return;g2.traverse(o=>{if(o.isMesh){o.userData.item=idx;itemMeshes.push(o)}});target.add(g2)})}
 /* heights you can stand on in a cell: the ground and its floors */
 function placeItem(e){const t=st.add;
-  if(t==='person'){const hit=ray.intersectObjects(itemMeshes.filter(m=>st.items[m.userData.item].type==='floor'));let p;
+  if(t==='person'||t==='tree'){const hit=ray.intersectObjects(itemMeshes.filter(m=>st.items[m.userData.item].type==='floor'));let p;
     if(hit.length){const q=view.root.worldToLocal(hit[0].point.clone());p=[r4(q.x/K),r4(q.y/K),st.items[hit[0].object.userData.item].z]}
     else{const w=new THREE.Vector3();if(!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),0),w))return null;const q=view.root.worldToLocal(w);p=[r4(q.x/K),r4(q.y/K),0]}
     keep();st.items.push({type:t,p,rot:st.rot});return true}
+  if(t==='grass'){const h2=find(e,['face']);if(!h2)return null;const hh=ray.intersectObject(pick);if(!hh.length)return null;const q2=view.root.worldToLocal(hh[0].point.clone()),z=q2.z/K;
+    const lv=[0,...st.items.filter(it=>it.type==='floor'&&it.c===h2.c).map(it=>it.z)].filter(l=>l<=z+.01),zz=lv.length?Math.max(...lv):0;if(section(h2.c,zz+.06).length<3)return'That cell has no floor there to plant.';
+    keep();st.items=st.items.filter(it=>!(it.type==='grass'&&it.c===h2.c&&Math.abs(it.z-zz)<.01));st.items.push({type:'grass',c:h2.c,z:zz});return true}
   const h=find(e,['face']);if(!h)return null;const hit=ray.intersectObject(pick);if(!hit.length)return null;
   const q=view.root.worldToLocal(hit[0].point.clone()),P=[q.x/K,q.y/K,q.z/K],v=st.C[h.c].F[h.i].v,n=normalOf(v);
   if(t==='floor'){const z=snapZ(P[2],h.c);if(z<=0)return'Floors go above the ground: click higher up a wall.';if(section(h.c,z).length<3)return'That cell has no level there.';keep();st.items.push({type:'floor',c:h.c,z:r4(z),open:0,seed:1});return true}
@@ -353,6 +368,8 @@ function placeItem(e){const t=st.add;
 const clearTxt=it=>{const c=clear(it),w=v=>v<st.minClear?`<span style="color:#FF5A5A">${v.toFixed(2)} m</span>`:`${v.toFixed(2)} m`;return`Clear below ${w(c.below)} · above ${w(c.above)} (at the highest point)${tight(it)?`<br><span style="color:#FF5A5A">Under ${st.minClear} m clear</span>`:''}`};
 function itemTip(i){const it=st.items[i];if(!it)return'';
   if(it.type==='person')return'<b>Person</b>1.75 m tall';
+  if(it.type==='tree')return'<b>Tree</b>about 5 m tall';
+  if(it.type==='grass')return`<b>Grass</b>planted floor in cell ${it.c+1} at ${it.z.toFixed(1)} m`;
   if(it.type==='floor')return`<b>Floor in cell ${it.c+1}</b>${it.z.toFixed(2)} m up · ${area2(floorShape(it).P).toFixed(1)} m²${it.open>0?` · ${Math.round(it.open*100)}% open (loft)`:''}<br>${clearTxt(it)}`;
   return''}
 
@@ -460,7 +477,7 @@ document.addEventListener('mouseover',e=>{const el=e.target.closest&&e.target.cl
 document.addEventListener('mouseout',e=>{if(e.target.closest&&e.target.closest('[data-tt]'))ptt.hidden=true});
 const HINT={add:'',grow:'Click an outside face to grow a new cell from it. The two cells share that face.',poke:'Click a face to pull a joint out of it. It turns into triangles.',line:'Click two joints on the same face to add a pole between them.',
   move:'Click a joint to select it and move it with the arrow keys, or drag it. Joints on the ground slide along it.',skin:'Click a face to put this skin on it (again to take it off). Shift + click faces to select them, then change their skin and steepness live. Esc clears.',remove:'Click a pole to remove it: its two faces become one. Click a joint to remove it: its poles reconnect to the nearest joint.'};
-const ADDHINT={person:'Click the ground or a floor to stand a 1.75 m person there.',floor:'Click a wall of a cell near the height you want a floor. It fills the cell, level, snapped to a whole storey. Red means too little clear height. Shift + click a floor to set its height or cut a loft opening.'};
+const ADDHINT={tree:'Click the ground or a floor to plant a tree there (about 5 m).',grass:'Click a wall of a cell: its floor at that level (the ground or the floor below) is planted with grass.',person:'Click the ground or a floor to stand a 1.75 m person there.',floor:'Click a wall of a cell near the height you want a floor. It fills the cell, level, snapped to a whole storey. Red means too little clear height. Shift + click a floor to set its height or cut a loft opening.'};
 function hint(warn){if(!warn&&st.tool==='add'&&selI!=null&&st.items[selI]){const el=$('vb-hint');if(el){el.className='vb-hint';el.innerHTML=`<b style="color:#FF9A4D">Floor selected</b>. Height moves it live; it keeps filling the cell. Click away or Esc to let go.`}return}
   if(!warn&&st.tool==='add'){const el=$('vb-hint');if(el){el.className='vb-hint';el.textContent=ADDHINT[st.add]+' Remove takes pieces away.'}return}if(!warn&&st.tool==='skin'&&selF.length){const el=$('vb-hint');if(el){el.className='vb-hint';el.innerHTML=`<b style="color:#FF9A4D">${selF.length} face${selF.length>1?'s':''} selected</b>. Material, shape and steepness change ${selF.length>1?'them':'it'} live. Shift + click to add or drop a face, Esc to clear.`}return}
 if(!warn&&st.tool==='move'&&selJ!=null&&st.V[selJ]){const p=st.V[selJ],el=$('vb-hint');if(el){el.className='vb-hint';el.innerHTML=`<b style="color:#FF9A4D">Joint ${selJ+1}</b> · x ${p[0].toFixed(2)} · y ${p[1].toFixed(2)} · z ${p[2].toFixed(2)} m<br>← → ↑ ↓ move it across, Shift + ↑ ↓ moves it up or down. 10 cm a press, hold Alt for 1 cm. Esc lets go.`}return}
@@ -508,7 +525,7 @@ function text(){
   <div class="vb-unitonly">
   <h3>Shape</h3><div id="vb-stats"></div>
   <h3>Saved shapes</h3>
-  <div class="vb-save"><input id="vb-name" placeholder="Name this shape" maxlength="40"><button id="vb-save">Save</button></div><ul class="vb-list" id="vb-list"></ul></div>`;
+  <div class="vb-save"><select id="vb-ptype" aria-label="Pod type" style="background:#000;color:#fff;border:1px solid #3a3a3f;padding:4px;font:inherit;font-size:12px">${Object.entries(PODS).map(([k,v])=>`<option value="${k}"${k===(st.ptype||"quiet")?" selected":""}>${v.label}</option>`).join("")}</select><input id="vb-name" placeholder="Name this shape" maxlength="40"><button id="vb-save">Save</button></div><ul class="vb-list" id="vb-list"></ul></div>`;
   panel.querySelectorAll('.vb-unitonly').forEach(d=>d.hidden=st.mode!=='unit');renderClu();
   $('vb-mode').querySelectorAll('button').forEach(b=>b.onclick=()=>setMode(b.dataset.v));renderNet();
   panel.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{const n=clamp(st.nf+ +b.dataset.n,4,24);if(n===st.nf)return;st.nf=n;const u=undo.slice();keep();const last=undo.pop();fresh();undo=u.concat([last]);text()});   /* same seed: one cut more or less; Undo brings back what was there */
@@ -558,7 +575,7 @@ function renderOpts(){const box=$('vb-opts');if(!box)return;
     $('vb-fdel').onclick=()=>{keep();st.items.splice(selI,1);selI=null;changed();renderOpts()};return}
   if(st.tool==='add'){box.innerHTML=`<div class="vb-seg" id="vb-items">${Object.entries(ITEMS).map(([k,l])=>`<button data-v="${k}" aria-pressed="${k===st.add}">${l}</button>`).join('')}</div>`+
       (st.add==='floor'?slider('vb-sty','Storey',2.2,4.5,.1,st.storey,' m')+slider('vb-min','Min clear',1.8,3.2,.1,st.minClear,' m')+`<label class="vb-chk"><input type="checkbox" id="vb-snap" ${st.snap?'checked':''}> Snap floors to whole storeys</label>`:'')+
-      (st.add==='person'?slider('vb-rot','Turn',0,345,15,st.rot,'°'):'');
+      (st.add==='person'||st.add==='tree'?slider('vb-rot','Turn',0,345,15,st.rot,'°'):'');
     $('vb-items').querySelectorAll('button').forEach(b=>b.onclick=()=>{st.add=b.dataset.v;renderOpts();hint();save()});
     if($('vb-sty')){$('vb-sty').oninput=()=>{st.storey=+$('vb-sty').value;$('vb-sty-v').textContent=st.storey+' m';save()};
       $('vb-min').oninput=()=>{st.minClear=+$('vb-min').value;$('vb-min-v').textContent=st.minClear+' m';draw();save()};$('vb-snap').onchange=()=>{st.snap=$('vb-snap').checked;save()}}
@@ -586,15 +603,15 @@ function renderStats(){const box=$('vb-stats');if(!box)return;const L=E.map(e=>l
   <span>Poles</span> ${L.length?`${Math.min(...L).toFixed(2)} to ${Math.max(...L).toFixed(2)} m · ${L.reduce((a,b)=>a+b,0).toFixed(1)} m of steel`:'none'}<br>
   <span>Ground</span> ${(()=>{const gf=groundFloor();return gf?`floor ${gf.A.toFixed(1)} m² · `:''})()}${st.V.filter((p,i)=>onGround(i)).length} joints with base plates<br>
   <span>Faces</span> ${Object.keys(sides).sort((a,b)=>a-b).map(n=>`${sides[n]} × ${n} sides`).join(' · ')}<br>
-  <span>Floors</span> ${(()=>{const fl=st.items.filter(i=>i.type==='floor');return fl.length?`${fl.length} · ${fl.reduce((a,i)=>a+area2(floorShape(i).P),0).toFixed(0)} m²${fl.some(tight)?` · <span style="color:#FF5A5A">${fl.filter(tight).length} under ${st.minClear} m clear</span>`:''}`:'none'})()} · <span>pieces</span> ${['person'].map(t=>[t,st.items.filter(i=>i.type===t).length]).filter(x=>x[1]).map(([t,n])=>`${n} ${ITEMS[t].toLowerCase()}${n>1&&t!=='stairs'?'s':''}`).join(' · ')||'none'}<br>
+  <span>Floors</span> ${(()=>{const fl=st.items.filter(i=>i.type==='floor');return fl.length?`${fl.length} · ${fl.reduce((a,i)=>a+area2(floorShape(i).P),0).toFixed(0)} m²${fl.some(tight)?` · <span style="color:#FF5A5A">${fl.filter(tight).length} under ${st.minClear} m clear</span>`:''}`:'none'})()} · <span>pieces</span> ${['person','tree','grass'].map(t=>[t,st.items.filter(i=>i.type===t).length]).filter(x=>x[1]).map(([t,n])=>`${n} ${ITEMS[t].toLowerCase()}${n>1&&t!=='stairs'?'s':''}`).join(' · ')||'none'}<br>
   <span>Skins</span> ${Object.keys(skins).length?Object.entries(skins).map(([k,n])=>`${n} ${SKINS[k].label.toLowerCase()}`).join(' · '):'none'}</p>`}
 function saveShape(){const el=$('vb-name'),name=(el.value||'').trim()||'Shape '+(saved.length+1);
-  saved.unshift({name,time:new Date().toISOString(),V:st.V,C:st.C,items:st.items});saved=saved.slice(0,40);if(!storeSaved()){saved.shift();hint('Not saved: this browser is out of space.');return}el.value='';renderSaved()}
+  const type=($('vb-ptype')||{}).value||'quiet';st.ptype=type;saved.unshift({name,type,time:new Date().toISOString(),V:st.V,C:st.C,items:st.items});saved=saved.slice(0,40);if(!storeSaved()){saved.shift();hint('Not saved: this browser is out of space.');return}el.value='';renderSaved()}
 let armed=-1;
 function renderSaved(){const box=$('vb-list');if(!box)return;const EX=window.VB_EXAMPLES||[];
-  box.innerHTML=EX.map((s,i)=>`<li><button class="ld" data-ex="${i}" data-tt="${esc(s.name)}|${esc(s.about)}">${esc(s.name)}<small>example · ${s.C.length} cell${s.C.length>1?'s':''}</small></button><span></span><span></span></li>`).join('')+(saved.length?saved.map((s,i)=>`<li><button class="ld" data-i="${i}">${esc(s.name)}<small>${s.C.length} cell${s.C.length>1?'s':''} · ${new Date(s.time).toLocaleDateString()}</small></button><span></span><button class="dl${armed===i?' arm':''}" data-del="${i}" aria-label="Delete ${esc(s.name)}">${armed===i?'Delete?':'✕'}</button></li>`).join(''):'<li style="color:var(--mute);display:block">No saved shapes of your own yet.</li>');
-  box.querySelectorAll('[data-ex]').forEach(b=>b.onclick=()=>{const s=EX[+b.dataset.ex];keep();st.V=JSON.parse(JSON.stringify(s.V));st.C=JSON.parse(JSON.stringify(s.C));st.items=JSON.parse(JSON.stringify(s.items||[]));selA=null;selJ=null;selF=[];selI=null;hover=null;changed();if(st.vmode!=='persp')setView(st.vmode)});
-  box.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{const s=saved[+b.dataset.i];keep();st.V=JSON.parse(JSON.stringify(s.V));st.C=JSON.parse(JSON.stringify(s.C));st.items=JSON.parse(JSON.stringify(s.items||[])).filter(it=>it.type==='person'||it.type==='floor');selA=null;hover=null;changed()});
+  box.innerHTML=EX.map((s,i)=>`<li><button class="ld" data-ex="${i}" data-tt="${esc(s.name)} · ${PODS[podOf(s)].label}|${esc(s.about)}">${podDot(podOf(s))}${esc(s.name)}<small>example · ${s.C.length} cell${s.C.length>1?'s':''}</small></button><span></span><span></span></li>`).join('')+(saved.length?saved.map((s,i)=>`<li><button class="ld" data-i="${i}" data-tt="${esc(s.name)}|${PODS[podOf(s)].label}">${podDot(podOf(s))}${esc(s.name)}<small>${s.C.length} cell${s.C.length>1?'s':''} · ${new Date(s.time).toLocaleDateString()}</small></button><span></span><button class="dl${armed===i?' arm':''}" data-del="${i}" aria-label="Delete ${esc(s.name)}">${armed===i?'Delete?':'✕'}</button></li>`).join(''):'<li style="color:var(--mute);display:block">No saved shapes of your own yet.</li>');
+  box.querySelectorAll('[data-ex]').forEach(b=>b.onclick=()=>{const s=EX[+b.dataset.ex];keep();st.ptype=podOf(s);st.V=JSON.parse(JSON.stringify(s.V));st.C=JSON.parse(JSON.stringify(s.C));st.items=JSON.parse(JSON.stringify(s.items||[]));selA=null;selJ=null;selF=[];selI=null;hover=null;changed();if(st.vmode!=='persp')setView(st.vmode)});
+  box.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{const s=saved[+b.dataset.i];keep();st.ptype=podOf(s);st.V=JSON.parse(JSON.stringify(s.V));st.C=JSON.parse(JSON.stringify(s.C));st.items=JSON.parse(JSON.stringify(s.items||[])).filter(it=>KEEP_ITEMS.includes(it.type));selA=null;hover=null;changed()});
   box.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{const i=+b.dataset.del;if(armed!==i){armed=i;renderSaved();return}armed=-1;saved.splice(i,1);storeSaved();renderSaved()})}
 function exportObj(){let s='# Sound Syntax Voronoi builder, metres, z up\n';st.V.forEach(p=>s+=`v ${p[0]} ${p[1]} ${p[2]}\n`);
   E.forEach(e=>s+=`l ${e.a+1} ${e.b+1}\n`);st.C.forEach((c,ci)=>{s+=`g cell_${ci+1}\n`;c.F.forEach(f=>s+=`f ${f.v.map(i=>i+1).join(' ')}\n`)});
@@ -758,7 +775,7 @@ function withUnit(u,fn){const keepV=st.V,keepC=st.C,keepI=st.items,o=P3(u);st.V=
   try{return fn()}finally{st.V=keepV;st.C=keepC;st.items=keepI}}
 /* a unit's shape centred on its plan footprint with its lowest point at 0; returns it with pos = where it was */
 function normUnit(src){const V=clone(src.V),C=clone(src.C),items=clone(src.items||[]);const cx=(Math.min(...V.map(q=>q[0]))+Math.max(...V.map(q=>q[0])))/2,cy=(Math.min(...V.map(q=>q[1]))+Math.max(...V.map(q=>q[1])))/2,z0=Math.min(...V.map(q=>q[2]));
-  return{V:V.map(q=>[r4(q[0]-cx),r4(q[1]-cy),r4(q[2]-z0)]),C,items:items.map(it=>it.p?{...it,p:[r4(it.p[0]-cx),r4(it.p[1]-cy),r4(it.p[2]-z0)]}:it.type==='floor'?{...it,z:r4(it.z-z0)}:it),pos:[r4(cx),r4(cy),r4(z0)]}}
+  return{type:src.type,V:V.map(q=>[r4(q[0]-cx),r4(q[1]-cy),r4(q[2]-z0)]),C,items:items.map(it=>it.p?{...it,p:[r4(it.p[0]-cx),r4(it.p[1]-cy),r4(it.p[2]-z0)]}:it.type==='floor'?{...it,z:r4(it.z-z0)}:it),pos:[r4(cx),r4(cy),r4(z0)]}}
 const footprint=u=>{const o=P3(u);return hull2(u.V.map(q=>[q[0]+o[0],q[1]+o[1]]))};
 const zSpan=u=>{const o=P3(u);return[Math.min(...u.V.map(q=>q[2]))+o[2],Math.max(...u.V.map(q=>q[2]))+o[2]]};
 /* two footprints closer than the gap? (separating-axis test on their outlines) */
@@ -920,16 +937,16 @@ function drawNet(){netPicks=[];
 
   if(!MODEL){const fill=new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(SITE.map(q=>new THREE.Vector2(q[0]*K,q[1]*K)))),new THREE.MeshBasicMaterial({color:st.vstyle==='white'?0xf2f2f2:0x15151a,transparent:true,opacity:.9,depthWrite:false}));fill.position.z=.005;g.add(fill)}
   /* all the steel of the network in three instanced meshes, so hundreds of units stay quick to draw */
-  const poleM=[],nodeM=[],plateM=[],o3=new THREE.Object3D(),up=new THREE.Vector3(0,1,0);
-  st.net.forEach((u,ui)=>withUnit(u,()=>{const E2=edges();
+  const poleM=[],nodeM=[],plateM=[],typed={},o3=new THREE.Object3D(),up=new THREE.Vector3(0,1,0);
+  st.net.forEach((u,ui)=>withUnit(u,()=>{const E2=edges(),jl=u.type&&PODS[u.type]?(typed[u.type]=typed[u.type]||[]):nodeM;
     if(st.show.poles)E2.forEach(e=>{const a=T(st.V[e.a]),b=T(st.V[e.b]),d=b.clone().sub(a);o3.position.copy(a).add(b).multiplyScalar(.5);o3.quaternion.setFromUnitVectors(up,d.clone().normalize());o3.scale.set(1,d.length(),1);o3.updateMatrix();poleM.push(o3.matrix.clone())});
-    if(st.show.joints)st.V.forEach(p=>{o3.position.copy(T(p));o3.quaternion.identity();o3.scale.set(1,1,1);o3.updateMatrix();nodeM.push(o3.matrix.clone());if(p[2]<GROUND){o3.position.set(p[0]*K,p[1]*K,.006);o3.rotation.set(Math.PI/2,0,0);o3.updateMatrix();plateM.push(o3.matrix.clone());o3.rotation.set(0,0,0)}});
+    if(st.show.joints)st.V.forEach(p=>{o3.position.copy(T(p));o3.quaternion.identity();o3.scale.set(1,1,1);o3.updateMatrix();jl.push(o3.matrix.clone());if(p[2]<GROUND){o3.position.set(p[0]*K,p[1]*K,.006);o3.rotation.set(Math.PI/2,0,0);o3.updateMatrix();plateM.push(o3.matrix.clone());o3.rotation.set(0,0,0)}});
     const by={},seen=new Set();st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>{if(!f.skin||!SKINS[f.skin]||f.tw)return;const k=sig(f.v);if(seen.has(k))return;seen.add(k);(by[SKINS[f.skin].kind]=by[SKINS[f.skin].kind]||[]).push([ci,fi])}));
     const REP={plastic:1,glass:1,cloth:glass.userData.rep};if(st.show.skins)for(const[k,list]of Object.entries(by))g.add(new THREE.Mesh(skinGeo(list,REP[k]),skinMat[k]));
     drawItems(g);
     const all=[];st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>all.push([ci,fi])));const pk=new THREE.Mesh(fan(all,true),pickMat);pk.userData.unit=ui;g.add(pk);netPicks.push(pk);
-    const F=hull2(st.V.map(q=>[q[0],q[1]])),zb=Math.min(...st.V.map(q=>q[2]));if(st.net.length<=150)g.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(F.map(q=>T([q[0],q[1],zb+.04]))),new THREE.LineBasicMaterial({color:unitOk(u)?0x6CFFAE:0xFF5A5A,transparent:true,opacity:.7})))}));
-  for(const[geo,mat,list]of[[poleGeo,steel,poleM],[nodeGeo,steel,nodeM],[plateGeo,plateMat,plateM]]){if(!list.length)continue;const im=new THREE.InstancedMesh(geo,mat,list.length);list.forEach((m,k)=>im.setMatrixAt(k,m));im.instanceMatrix.needsUpdate=true;g.add(im)}
+    const F=hull2(st.V.map(q=>[q[0],q[1]])),zb=Math.min(...st.V.map(q=>q[2]));if(st.net.length<=150)g.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(F.map(q=>T([q[0],q[1],zb+.04]))),new THREE.LineBasicMaterial({color:!unitOk(u)?0xFF5A5A:u.type&&PODS[u.type]?PODS[u.type].col:0x6CFFAE,transparent:true,opacity:.8})))}));
+  for(const[geo,mat,list]of[[poleGeo,steel,poleM],[nodeGeo,steel,nodeM],[plateGeo,plateMat,plateM],...Object.entries(typed).map(([t,l])=>[nodeGeo,podJoint(t),l])]){if(!list.length)continue;const im=new THREE.InstancedMesh(geo,mat,list.length);list.forEach((m,k)=>im.setMatrixAt(k,m));im.instanceMatrix.needsUpdate=true;g.add(im)}
   itemMeshes=[]}
 /* the hover highlight lives in its own group, so moving the mouse doesn't rebuild the network */
 const gHover=new THREE.Group();view.root.add(gHover);
@@ -1089,7 +1106,7 @@ const centroidP=F=>{const all=F.flat();return all.reduce((a,p)=>add(a,mul(p,1/al
 /* the pieces a cluster is built from (user): only saved shapes, the examples and your own, each centred on its footprint
    and standing at 0, with its volume. Untick a shape in the Cluster tab to leave it out */
 function cluPieces(){const all=[...(window.VB_EXAMPLES||[]).map(e=>({...e,ex:true})),...saved];
-  return all.filter(e=>st.clu.use[e.name]!==false).map(e=>{const u=normUnit(e);delete u.pos;return{name:e.name,u,vol:withUnit({...u,pos:[0,0,0]},()=>st.C.reduce((a,c)=>a+volume(c),0))}}).sort((a,b)=>b.vol-a.vol)}
+  return all.filter(e=>(st.clu.use||{})[e.name]!==false).map(e=>{const u=normUnit(e);delete u.pos;return{name:e.name,type:podOf(e),u,vol:withUnit({...u,pos:[0,0,0]},()=>st.C.reduce((a,c)=>a+volume(c),0))}}).sort((a,b)=>b.vol-a.vol)}
 /* a piece turned by angle, placed at plan point xy, fits a region (planes n·x <= d) if some height works; returns the
    lowest such height, so pieces rest on the bottom of their region */
 function fitHeight(V,planes,x,y){let lo=-1e9,hi=1e9;for(const{n,d}of planes)for(const v of V){const a=n[0]*(v[0]+x)+n[1]*(v[1]+y)+n[2]*v[2];
@@ -1114,18 +1131,18 @@ function makeCluster(){const C=st.clu,n=C.n,rnd=rngOf(C.seed*7919+n),P=cluPieces
     return out};
   const tot=P.reduce((a,p)=>a+p.vol,0)/P.length;let r0=Math.cbrt(n*tot/.3/7.663)*PHI*PHI/(2*Math.sqrt(3-PHI)),best=null;
   for(let f=.7;f<=1.9;f+=.1){const r=r0*f,o=pack(r);if(!best||o.length>best.o.length)best={r,o};if(o.length>=n){best={r,o};break}}
-  C.r=best.r;for(const{pi,k,pos}of best.o.slice(0,n)){const pc=P[pi],u={...clone(pc.u),V:rots[k][pi].map(q=>q.map(r4)),pos:pos.map(r4),name:pc.name};
+  C.r=best.r;for(const{pi,k,pos}of best.o.slice(0,n)){const pc=P[pi],u={...clone(pc.u),V:rots[k][pi].map(q=>q.map(r4)),pos:pos.map(r4),name:pc.name,type:pc.type};
     const a=k*Math.PI/4,ca=Math.cos(a),sa=Math.sin(a);u.items=(u.items||[]).map(it=>it.p?{...it,p:[r4(it.p[0]*ca-it.p[1]*sa),r4(it.p[0]*sa+it.p[1]*ca),it.p[2]],rot:((it.rot||0)+k*45)%360}:it);
     C.units.push(u);C.counts[pc.name]=(C.counts[pc.name]||0)+1}}
 const cluMats={env:new THREE.LineBasicMaterial({color:0x77767A,transparent:true,opacity:.45})};for(const m of Object.values(cluMats))m.shared=true;
 /* the cluster drawn like the network: steel in instanced meshes, skins, floors and people, each following the layer boxes */
-function drawCluster(){const C=st.clu;if(!C.units.length)return;const poleM=[],nodeM=[],o3=new THREE.Object3D(),up=new THREE.Vector3(0,1,0);
+function drawCluster(){const C=st.clu;if(!C.units.length)return;const poleM=[],nodeM=[],typed={},o3=new THREE.Object3D(),up=new THREE.Vector3(0,1,0);
   for(const u of C.units)withUnit(u,()=>{if(st.show.poles)for(const e of edges()){const a=T(st.V[e.a]),b=T(st.V[e.b]),d=b.clone().sub(a);o3.position.copy(a).add(b).multiplyScalar(.5);o3.quaternion.setFromUnitVectors(up,d.clone().normalize());o3.scale.set(1,d.length(),1);o3.updateMatrix();poleM.push(o3.matrix.clone())}
-    if(st.show.joints)for(const p of st.V){o3.position.copy(T(p));o3.quaternion.identity();o3.scale.set(1,1,1);o3.updateMatrix();nodeM.push(o3.matrix.clone())}
+    const jl=u.type&&PODS[u.type]?(typed[u.type]=typed[u.type]||[]):nodeM;if(st.show.joints)for(const p of st.V){o3.position.copy(T(p));o3.quaternion.identity();o3.scale.set(1,1,1);o3.updateMatrix();jl.push(o3.matrix.clone())}
     const by={},seen=new Set();st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>{if(!f.skin||!SKINS[f.skin]||f.tw)return;const k=sig(f.v);if(seen.has(k))return;seen.add(k);(by[SKINS[f.skin].kind]=by[SKINS[f.skin].kind]||[]).push([ci,fi])}));
     const REP={plastic:1,glass:1,cloth:glass.userData.rep};if(st.show.skins)for(const[k,list]of Object.entries(by))g.add(new THREE.Mesh(skinGeo(list,REP[k]),skinMat[k]));
     drawItems(g)});
-  for(const[geo,list]of[[poleGeo,poleM],[nodeGeo,nodeM]]){if(!list.length)continue;const im=new THREE.InstancedMesh(geo,steel,list.length);list.forEach((m,k)=>im.setMatrixAt(k,m));im.instanceMatrix.needsUpdate=true;g.add(im)}
+  for(const[geo,list,mat]of[[poleGeo,poleM,steel],[nodeGeo,nodeM,steel],...Object.entries(typed).map(([t,l])=>[nodeGeo,l,podJoint(t)])]){if(!list.length)continue;const im=new THREE.InstancedMesh(geo,mat,list.length);list.forEach((m,k)=>im.setMatrixAt(k,m));im.instanceMatrix.needsUpdate=true;g.add(im)}
   itemMeshes=[];
   const L=[];for(const P of dodecaPolys(C.r))P.forEach((a,k)=>L.push(T(a),T(P[(k+1)%P.length])));g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(L),cluMats.env))}
 function renderClu(){const box=$('vb-clu');if(!box)return;if(st.mode!=='cluster'){box.innerHTML='';return}const C=st.clu,U=C.units,r=C.r||0,all=[...(window.VB_EXAMPLES||[]),...saved];
@@ -1136,13 +1153,13 @@ function renderClu(){const box=$('vb-clu');if(!box)return;if(st.mode!=='cluster'
     <div class="vb-seg"><button id="vb-cnew" style="background:#F2F1EC;color:#000;border-color:#F2F1EC;font-weight:700">New cluster</button></div>
     <div class="vb-stats"><div><b>${U.length}/${C.n}</b><span>Pieces</span></div><div><b>${Math.round(vol).toLocaleString()}</b><span>m³</span></div><div><b>${(2*r).toFixed(1)}</b><span>m high</span></div><div><b>${env?Math.round(vol/env*100):0}%</b><span>filled</span></div></div>
     ${U.length<C.n?`<p class="vb-hint warn">Only ${U.length} of ${C.n} pieces fit. Tick more shapes, save smaller ones, or lower the gap.</p>`:''}
-    <h3>Pieces: saved shapes</h3><ul class="vb-list">${all.map(e=>{const used=(C.counts||{})[e.name]||0;return`<li><label class="vb-chk" style="margin:0"><input type="checkbox" data-use="${esc(e.name)}" ${C.use[e.name]!==false?'checked':''}> ${esc(e.name)}</label><span style="color:var(--mute);font-size:12px">${e.about?'example':'saved'}</span><b style="color:${used?'#6CFFAE':'#55545a'};font-size:12px">${used?'× '+used:'–'}</b></li>`}).join('')}</ul>
+    <h3>Pieces: saved shapes</h3><ul class="vb-list">${all.map(e=>{const used=(C.counts||{})[e.name]||0;return`<li><label class="vb-chk" style="margin:0"><input type="checkbox" data-use="${esc(e.name)}" ${(C.use||{})[e.name]!==false?'checked':''}> ${podDot(podOf(e))}${esc(e.name)}</label><span style="color:var(--mute);font-size:12px">${PODS[podOf(e)].label}</span><b style="color:${used?'#6CFFAE':'#55545a'};font-size:12px">${used?'× '+used:'–'}</b></li>`}).join('')}</ul>
     <p class="vb-hint">A cluster only uses saved shapes. Save your own in Unit → Saved shapes and they appear here. Add the cluster to the plot from Network → Add → "The cluster".</p>`;
   const again=()=>{makeCluster();draw();text();save()};
   $('vb-cn').oninput=()=>{C.n=+$('vb-cn').value;$('vb-cn-v').textContent=C.n};$('vb-cn').onchange=again;
   $('vb-cg').oninput=()=>{C.gap=+$('vb-cg').value;$('vb-cg-v').textContent=C.gap+' m'};$('vb-cg').onchange=again;
   $('vb-cs').querySelectorAll('button').forEach(b=>b.onclick=()=>{C.seeds=b.dataset.v;again()});
-  box.querySelectorAll('[data-use]').forEach(el=>el.onchange=()=>{C.use[el.dataset.use]=el.checked;again()});
+  box.querySelectorAll('[data-use]').forEach(el=>el.onchange=()=>{C.use=C.use||{};C.use[el.dataset.use]=el.checked;again()});
   $('vb-cnew').onclick=()=>{C.seed++;again()}}
 /* the cluster on the plot: centred on p, every cell inside the curb, clear of the site and the network */
 function clusterAt(p,z=0){const U=st.clu.units.map(u=>({...clone(u),pos:[u.pos[0]+p[0],u.pos[1]+p[1],u.pos[2]+z]}));
