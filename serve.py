@@ -14,7 +14,7 @@ It also keeps the page's saved data in a SQLite file, sound-syntax.db, next to t
     GET  /api/tests             {"tests": [...], "readings": [...]}
     PUT  /api/tests             body {"tests": [...], "readings": [...]}, replaces them all
 
-Saved shapes and named clusters get one row each (tables shapes, clusters), test results go in tests and readings, and
+Saved shapes, named clusters and named networks get one row each (tables shapes, clusters, networks), test results go in tests and readings, and
 everything else (builder settings, calibrations) in settings.
 
 Only listens on this computer (127.0.0.1). Without it (python -m http.server, or the published copy) the page falls
@@ -25,7 +25,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
 MAC = sys.platform == 'darwin'
 DB = os.environ.get('SOUND_SYNTAX_DB') or os.path.join(ROOT, 'sound-syntax.db')   # another file for testing
-LISTS = {'sound-syntax-voronoi-saved-v1': 'shapes', 'sound-syntax-voronoi-clusters-v1': 'clusters'}   # keys holding a list: one row per item
+LISTS = {'sound-syntax-voronoi-saved-v1': 'shapes', 'sound-syntax-voronoi-clusters-v1': 'clusters', 'sound-syntax-voronoi-networks-v1': 'networks'}   # keys holding a list: one row per item
 
 lock = threading.Lock()
 db = sqlite3.connect(DB, check_same_thread=False)
@@ -33,6 +33,7 @@ db.executescript('''
 create table if not exists settings (key text primary key, value text, updated integer);
 create table if not exists shapes   (pos integer primary key, name text, type text, data text, updated integer);
 create table if not exists clusters (pos integer primary key, name text, data text, updated integer);
+create table if not exists networks (pos integer primary key, name text, data text, updated integer);
 create table if not exists tests    (id integer primary key, time text, pod text, facade text, data text);
 create table if not exists readings (id integer primary key, test_id integer, time text, pod text, facade text,
                                      freq real, round integer, mic integer, level real, noise real);
