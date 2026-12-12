@@ -622,7 +622,7 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
       for(const L2 of LK){const a=proj(L2.A),c2=proj(L2.B),col=L2.l.color||INK,on=o.full&&selLink===L2.i;const moved=L2.l.dx!=null,bx=(a[0]+c2[0])/2+(L2.l.dx||0)*fs,by=(a[1]+c2[1])/2+(L2.l.dy||0)*fs;if(o.out)o.out.links.push({i:L2.i,a,b:c2});
         ctx.save();ctx.globalAlpha=on?1:.85;ctx.strokeStyle=col;ctx.lineWidth=Math.max(1,(on?2.6:1.3)*o.pr);ctx.setLineDash(on?[]:[7*o.pr,5*o.pr]);
         ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(c2[0],c2[1]);ctx.stroke();ctx.setLineDash([]);
-        if(o.full&&L2.l.show!==false){const t2=(L2.l.text?L2.l.text+' · ':'')+'Δ '+(L2.dv>0?'+':'')+L2.dv.toFixed(1)+' dB',m0x=(a[0]+c2[0])/2,m0y=(a[1]+c2[1])/2,
+        if(o.full&&L2.l.show!==false){const t2=(L2.l.text?L2.l.text+' · ':'')+(L2.l.sym===false?'':'Δ ')+(L2.dv>0?'+':'')+L2.dv.toFixed(1)+' dB',m0x=(a[0]+c2[0])/2,m0y=(a[1]+c2[1])/2,
             mx=bx,my=by;ctx.font=`600 ${fs*.7}px "Space Grotesk",sans-serif`;
           /* a label you moved away keeps a thin dotted leader back to the middle of its line */
           if(moved){ctx.save();ctx.globalAlpha=.6;ctx.setLineDash([2*o.pr,3*o.pr]);ctx.lineWidth=Math.max(.8,o.pr);ctx.beginPath();ctx.moveTo((a[0]+c2[0])/2,(a[1]+c2[1])/2);ctx.lineTo(mx,my);ctx.stroke();ctx.restore();ctx.setLineDash([])}
@@ -897,7 +897,7 @@ function pointsBox(recs){const c=st.chart,sel=st.selPt,xs=[...new Set(recs.map(r
     h+=`<div class="fd-sum"><b>Selected line</b>${esc(pname(ax,as))} → ${esc(pname(bx,bs))}
       <div class="fd-form" style="margin-top:6px"><label>Label<input id="ln-text" value="${esc(l.text||'')}" placeholder="Optional; Δ is added" maxlength="40"></label></div>
       <div class="fd-chips"><small>Colour</small><button data-lnc="" aria-pressed="${!l.color}">Auto</button>${PCOLS.map(cl=>`<button data-lnc="${cl}" aria-pressed="${l.color===cl}" aria-label="Line colour ${cl}" class="sw-b" style="--c:${cl}"></button>`).join('')}</div>
-      <div class="fd-chips">${tog('ln-dv','Show Δ',l.show!==false,'Show the difference on the line.')}${l.dx!=null?'<button id="ln-pos">Label back on the line</button>':''}</div>
+      <div class="fd-chips">${tog('ln-dv','Show the difference',l.show!==false,'Show the difference (in dB) on the line.')}${tog('ln-sym','Δ symbol',l.sym!==false,'The triangle (Δ) in front of the difference. Off = just the number, e.g. −18.1 dB.')}<button id="ln-symall" ${tt('All lines','Give every connection on this plot the same Δ setting as this one.')}>Same for all lines</button>${l.dx!=null?'<button id="ln-pos">Label back on the line</button>':''}</div>
       <div class="row"><button id="ln-del" style="border:1px solid #ff3b30;color:#ff6b62">Delete this line</button><button id="ln-unsel">Deselect</button></div><span style="font-size:11.5px;color:#8d8c92">Drag its label anywhere; a dotted leader links it to the line. Or press Delete. Click a line on the chart to select it.</span></div>`}
   if(sel){const R=recs.filter(r=>r[c.x]===sel.x&&(c.by==='none'||r[c.by]===sel.sv)),by=new Map();for(const r of R)(by.get(r.test)||by.set(r.test,[]).get(r.test)).push(r.v);
     const m=R.length?R.reduce((a,r)=>a+r.v,0)/R.length:null;
@@ -997,7 +997,7 @@ function vxPanel(){if(big==null&&!ovMode())return`<h3>Look, lines and notes</h3>
     h+=`<div class="fd-sum"><b>Selected line</b>${esc(pname(l.a))} → ${esc(pname(l.b))}
       <div class="fd-form" style="margin-top:6px"><label>Label<input id="ln-text" value="${esc(l.text||'')}" placeholder="Optional; Δ is added" maxlength="40"></label></div>
       <div class="fd-chips"><small>Colour</small><button data-lnc="" aria-pressed="${!l.color}">Auto</button>${PCOLS.map(cl=>`<button data-lnc="${cl}" aria-pressed="${l.color===cl}" aria-label="Line colour ${cl}" class="sw-b" style="--c:${cl}"></button>`).join('')}</div>
-      <div class="fd-chips">${tog('ln-dv','Show Δ',l.show!==false,'Show the difference on the line.')}${l.dx!=null?'<button id="ln-pos">Label back on the line</button>':''}</div>
+      <div class="fd-chips">${tog('ln-dv','Show the difference',l.show!==false,'Show the difference (in dB) on the line.')}${tog('ln-sym','Δ symbol',l.sym!==false,'The triangle (Δ) in front of the difference. Off = just the number, e.g. −18.1 dB.')}<button id="ln-symall" ${tt('All lines','Give every connection on this plot the same Δ setting as this one.')}>Same for all lines</button>${l.dx!=null?'<button id="ln-pos">Label back on the line</button>':''}</div>
       <div class="row"><button id="ln-del" style="border:1px solid #ff3b30;color:#ff6b62">Delete this line</button><button id="ln-unsel">Deselect</button></div><span style="font-size:11.5px;color:#8d8c92">Drag its label anywhere; a dotted leader links it to the line. Or press Delete. Click a line on the plot to select it.</span></div>`}
   if(st.vsel)h+=`<div class="fd-sum"><b>Selected · ${esc(pname(st.vsel))}</b></div>${lookBox(st.vsel)}`;
   if((ed.links||[]).length)h+=`<div class="fd-chips"><small>Comparison lines · click one on the plot to select it</small></div><ul class="fd-marks">${ed.links.map((l,i)=>`<li><b>⇢</b><div><span>${esc(pname(l.a))} → ${esc(pname(l.b))}</span><input data-lt="${i}" value="${esc(l.text||'')}" placeholder="Label (optional; Δ is added)" maxlength="40"></div><button data-lx="${i}" aria-label="Delete line">✕</button></li>`).join('')}</ul>`;
@@ -1026,7 +1026,8 @@ function vxWire(){if(!$('vx-pts'))return;const ed=E(),redo=()=>{touched();paintB
 function pointsWire(){lookWire();
   if($('ln-del')){const c=E(),l=c.links[selLink],up=()=>{touched();paintBig()};
     $('ln-del').onclick=()=>delLink(selLink);$('ln-unsel').onclick=()=>{selLink=null;paintBig();text()};
-    $('ln-text').oninput=e=>{l.text=e.target.value;up()};if($('ln-pos'))$('ln-pos').onclick=()=>{delete l.t;delete l.dx;delete l.dy;up();text()};$('ln-dv').onclick=()=>{l.show=l.show===false;up();text()};
+    $('ln-text').oninput=e=>{l.text=e.target.value;up()};if($('ln-pos'))$('ln-pos').onclick=()=>{delete l.t;delete l.dx;delete l.dy;up();text()};$('ln-dv').onclick=()=>{l.show=l.show===false;up();text()};$('ln-sym').onclick=()=>{l.sym=l.sym===false;up();text()};
+    $('ln-symall').onclick=()=>{for(const q of c.links)q.sym=l.sym;up();text()};
     panel.querySelectorAll('[data-lnc]').forEach(b=>b.onclick=()=>{if(b.dataset.lnc)l.color=b.dataset.lnc;else delete l.color;up();text()})}
   if(st.ui!=='build')return;   /* the rest is the builder's own (hidden points, left-out tests, values by hand) */
   const c=st.chart,redo=()=>{st.chartDirty=true;save();text();layout()};
