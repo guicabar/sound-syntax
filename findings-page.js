@@ -763,14 +763,14 @@ function layout(){if(!on)return;
         const f=Math.max(0,Math.min(1,((xy[0]-a[0])*vx+(xy[1]-a[1])*vy)/(vx*vx+vy*vy||1))),d=Math.hypot(xy[0]-a[0]-f*vx,xy[1]-a[1]-f*vy);
         if(d<bd){bd=d;best=[A[0]+(B[0]-A[0])*f,A[1]+(B[1]-A[1])*f,A[2]+(B[2]-A[2])*f]}}return best};
     bc.onpointerdown=e=>{bc.setPointerCapture(e.pointerId);const xy=at(e);
-      if(st.ui!=='build'&&!armPin){const ph=(bigOut.pts||[]).find(p=>p.kind==='pin'&&Math.hypot(p.q[0]-xy[0],p.q[1]-xy[1])<14*dpr());if(ph){pinDrag={i:ph.pinIdx,moved:false};return}}
+      if(st.ui!=='build'&&!armPin&&!armLink){const ph=(bigOut.pts||[]).find(p=>p.kind==='pin'&&Math.hypot(p.q[0]-xy[0],p.q[1]-xy[1])<14*dpr());if(ph){pinDrag={i:ph.pinIdx,x0:xy[0],y0:xy[1],moved:false};return}}
       {const lb=(bigOut.labels||[]).find(r=>xy[0]>=r.x-4&&xy[0]<=r.x+r.w+4&&xy[1]>=r.y-4&&xy[1]<=r.y+r.h+4);
-        if(lb&&!armNote){labelDrag={key:lb.key,x0:xy[0],y0:xy[1],lb,moved:false};return}
-        const nh=(bigOut.pts||[]).find(p=>p.kind==='note'&&Math.hypot(p.q[0]-xy[0],p.q[1]-xy[1])<14*dpr());if(nh&&!armNote){noteDrag={i:nh.noteIdx,moved:false};return}}
+        if(lb&&!armNote&&!armLink&&!armPin){labelDrag={key:lb.key,x0:xy[0],y0:xy[1],lb,moved:false};return}
+        const nh=(bigOut.pts||[]).find(p=>p.kind==='note'&&Math.hypot(p.q[0]-xy[0],p.q[1]-xy[1])<14*dpr());if(nh&&!armNote&&!armLink&&!armPin){noteDrag={i:nh.noteIdx,moved:false};return}}
       const hit=(bigOut.pts||[]).find(p=>p.mine&&Math.hypot(p.q[0]-xy[0],p.q[1]-xy[1])<14*dpr());
-      if(hit){markDrag={idx:hit.idx,moved:false};selMark=hit.idx;paintBig();return}
+      if(hit&&!armLink&&!armPin){markDrag={idx:hit.idx,moved:false};selMark=hit.idx;paintBig();return}
       drag={x:e.clientX,y:e.clientY,yaw:st.yaw,pitch:st.pitch,moved:false}};
-    bc.onpointermove=e=>{if(pinDrag){const pt=snapLine(at(e),1e9);if(pt){E().pins[pinDrag.i].at=pt;pinDrag.moved=true;paintBig()}return}
+    bc.onpointermove=e=>{if(pinDrag){const xy0=at(e);if(!pinDrag.moved&&Math.hypot(xy0[0]-pinDrag.x0,xy0[1]-pinDrag.y0)<4*dpr())return;const pt=snapLine(xy0,1e9);if(pt){E().pins[pinDrag.i].at=pt;pinDrag.moved=true;paintBig()}return}
       if(armPin&&!drag){hoverPin=snapLine(at(e),60*dpr());paintBig();return}
       if(labelDrag){const xy=at(e),L=labelDrag,fsz=bigOut.fs;if(Math.hypot(xy[0]-L.x0,xy[1]-L.y0)<3&&!L.moved)return;L.moved=true;
         /* the label's offset from its point, in text sizes, so it stays put in pictures of any size */
@@ -799,15 +799,15 @@ function layout(){if(!on)return;
           if(pt){(ED.pins=ED.pins||[]).push({at:pt,text:''});st.vsel='pin|'+(ED.pins.length-1);touched();setTimeout(()=>{const el=$('pin-t'+(ED.pins.length-1));if(el){el.scrollIntoView({block:'center'});el.focus()}},60)}
           paintBig();text();return}
         if(st.ui!=='build'){   /* visual views: a labelled point is selected; in a test's big view, anywhere else on the trace adds your own point (below) */
-          const hp=(bigOut.pts||[]).find(p=>p.key&&p.kind!=='note'&&Math.hypot(p.q[0]-xy[0],p.q[1]-xy[1])<16*dpr());
+          const lbv=(bigOut.labels||[]).find(r=>xy[0]>=r.x-4&&xy[0]<=r.x+r.w+4&&xy[1]>=r.y-4&&xy[1]<=r.y+r.h+4),hp=(bigOut.pts||[]).find(p=>p.key&&p.kind!=='note'&&Math.hypot(p.q[0]-xy[0],p.q[1]-xy[1])<16*dpr())||(lbv&&(bigOut.pts||[]).find(p=>p.key===lbv.key));
           if(armLink){if(hp&&hp.key!==armLink){(ED.links=ED.links||[]).push({a:armLink,b:hp.key});touched()}armLink=null;paintBig();text();return}
           if(hp){st.vsel=hp.key;paintBig();text();return}
           if(st.vsel){st.vsel=null;paintBig();text();return}
         }
         else{
-        const pt=snap(xy,22*dpr()),hitKey=pt&&pt[4]&&pt[4].x!=null?pt[4].x+'|'+pt[4].sv:null;
+        const lbk=(bigOut.labels||[]).find(r=>xy[0]>=r.x-4&&xy[0]<=r.x+r.w+4&&xy[1]>=r.y-4&&xy[1]<=r.y+r.h+4),pt=snap(xy,22*dpr()),hitKey=lbk?lbk.key:pt&&pt[4]&&pt[4].x!=null?pt[4].x+'|'+pt[4].sv:null;
         if(armLink){if(hitKey&&hitKey!==armLink){(st.chart.links=st.chart.links||[]).push({a:armLink,b:hitKey});st.chartDirty=true;save()}armLink=null;paintBig();text();return}
-        st.selPt=hitKey?{x:pt[4].x,sv:pt[4].sv}:null;paintBig();text();return}}
+        setSel(hitKey);paintBig();text();return}}
       const pt=e.type==='pointerup'&&st.poiMine&&big!=null?snap(at(e),28*dpr()):null;
       if(pt){(marks[big]=marks[big]||[]).push({...bigOut.b.markOf(pt),note:''});selMark=marks[big].length-1;saveMarks();paintBig();text();focusMark()}
       else if(selMark!=null){selMark=null;paintBig();text()}};
