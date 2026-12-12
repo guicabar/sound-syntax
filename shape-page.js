@@ -428,6 +428,7 @@ style.textContent=`.vb-tip{position:absolute;z-index:5;max-width:300px;backgroun
 .vb-layers{display:grid;grid-template-columns:repeat(3,1fr);gap:0 8px;margin:4px 0 8px}
 #vb-dims{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;overflow:visible}#vb-dims line,#vb-dims path{stroke:#cfcec8;stroke-width:.8;fill:none}#vb-dims .ext{stroke-opacity:.5}#vb-dims .gl{stroke-width:1.4}#vb-dims .lv{fill:#cfcec8;stroke:none}#vb-dims text{fill:#cfcec8;font-size:11px;font-family:var(--sans)}
 body.vb-white #vb-dims line,body.vb-white #vb-dims path{stroke:#111}body.vb-white #vb-dims .lv{fill:#111}body.vb-white #vb-dims text{fill:#111}body.vb-white #hudL,body.vb-white #hudL *,body.vb-white #hudB{color:#222!important}body.vb-white #frame{opacity:.25}
+.vb-fold{border:1px solid #1f1f24;margin:6px 0;padding:0 8px}.vb-fold>summary{display:flex;gap:8px;align-items:center;cursor:pointer;list-style:none;padding:8px 0;font-size:12px;color:var(--mute)}.vb-fold>summary::-webkit-details-marker{display:none}.vb-fold>summary b{color:#fff;font-weight:600;flex:1;font-variant-numeric:tabular-nums}.vb-fold>summary i{font-style:normal;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;border:1px solid #3a3a40;padding:3px 8px;color:#cfcec8}.vb-fold>summary .op,.vb-fold[open]>summary .cl{display:none}.vb-fold[open]>summary .op{display:inline}.vb-fold[open]>summary i{background:#F2F1EC;color:#000;border-color:#F2F1EC}.vb-fold h3{margin-top:10px}
 .vb-rules summary{cursor:pointer;font-size:12px;color:var(--mute);margin:2px 0 6px}.vb-kv{font-size:12.5px;color:#cfcec8;line-height:1.6;margin:8px 0 0}.vb-kv span{color:var(--mute)}
 .vb-save{display:flex;gap:6px;margin:4px 0}.vb-save input{flex:1;min-width:0;background:#000;color:#fff;border:1px solid #3a3a3f;padding:6px 8px;font:inherit;font-size:13px}.vb-save button{border:1px solid #55545a;color:#fff;padding:6px 10px}
 .vb-list{list-style:none;margin:0;padding:0;max-height:220px;overflow-y:auto}.vb-list li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center;padding:5px 0;border-bottom:1px solid #1a1a1e;font-size:12.5px}
@@ -450,17 +451,19 @@ function text(){
   <h3>Start</h3>
   <div class="vb-n"><span>Faces</span><button data-n="-1" aria-label="Fewer faces">−</button><b>${st.nf}</b><button data-n="1" aria-label="More faces">+</button>
     <span style="flex:1"></span><button id="vb-new" style="font-size:11px;letter-spacing:.08em;padding:6px 10px">New cell</button></div>
+  <details class="vb-fold" data-fold="size" ${st.ui&&st.ui.size?'open':''}><summary><span>Size</span><b id="vb-sizesum">${st.W} × ${st.D} × ${st.H} m · ${st.vol} m³</b><i><span class="cl">Edit</span><span class="op">Done</span></i></summary>
   ${slider('vb-W','W',2,30,.5,st.W,' m')}${slider('vb-D','D',2,30,.5,st.D,' m')}${slider('vb-H','H',2,30,.5,st.H,' m')}
   <label class="vb-row"><span>Volume</span><input type="number" id="vb-vol" min="1" step="1" value="${st.vol}" style="width:100%;background:#000;color:#fff;border:1px solid #3a3a3f;padding:4px 6px;font:inherit;font-size:12px"><b>m³</b></label>
-  <p class="vb-hint">W × D × H set the proportions; the cell is then scaled to hold the volume. Used by the next New cell (Grow keeps its own Length).</p>
+  <p class="vb-hint">W × D × H set the proportions; the cell is then scaled to hold the volume. Used by the next New cell (Grow keeps its own Length).</p></details>
+  <details class="vb-fold" data-fold="adv" ${st.ui&&st.ui.adv?'open':''}><summary><span>Advanced options</span><b></b><i><span class="cl">Show</span><span class="op">Hide</span></i></summary>
   <h3>Form</h3>
   ${slider('vb-even','Even',0,1,.05,st.even)}${slider('vb-jag','Jagged',0,1,.05,st.jag)}${slider('vb-lean','Lean',0,30,1,st.lean,'°')}${slider('vb-ld','Lean dir',0,355,5,st.leanDir,'°')}
   <div class="vb-seg" id="vb-roof">${[['peaked','Peaked'],['flat','Flat'],['sloped','Sloped']].map(([v,l])=>`<button data-v="${v}" aria-pressed="${v===st.roof}">${l} roof</button>`).join('')}</div>
   <div id="vb-roofopts"></div>
   <p class="vb-hint">Used by the next New cell and Grow (Even only shapes new cells).</p>
-  <details class="vb-rules"><summary>Rules for new cells <span style="color:#FFD45E">*</span></summary>
+  <h3>Rules for new cells <span style="color:#FFD45E">*</span></h3><div>
   ${slider('vb-mf','Floor at least',8,30,1,st.minFloor,' m²')}${slider('vb-mw','Width at least',2,4,.1,st.minWidth,' m')}
-  <p class="vb-hint">A flat floor on the ground, and at least ${Math.round(HEAD_SHARE*100)}% of it with ${st.minClear} m clear above (Min clear, under Add → Floor).</p></details>
+  <p class="vb-hint">A flat floor on the ground, and at least ${Math.round(HEAD_SHARE*100)}% of it with ${st.minClear} m clear above (Min clear, under Add → Floor).</p></div></details>
   <p class="vb-hint" id="vb-rule"></p>
   <h3>Tool</h3>
   <div class="vb-seg" id="vb-tools">${[['grow','Grow'],['poke','Poke'],['line','Line'],['move','Move'],['skin','Skin'],['add','Add'],['remove','Remove']].map(([v,l])=>`<button data-v="${v}" aria-pressed="${v===st.tool}">${l}</button>`).join('')}</div>
@@ -480,10 +483,12 @@ function text(){
   <div class="vb-save"><input id="vb-name" placeholder="Name this shape" maxlength="40"><button id="vb-save">Save</button></div><ul class="vb-list" id="vb-list"></ul>`;
   panel.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{const n=clamp(st.nf+ +b.dataset.n,4,24);if(n===st.nf)return;st.nf=n;const u=undo.slice();keep();const last=undo.pop();fresh();undo=u.concat([last]);text()});   /* same seed: one cut more or less; Undo brings back what was there */
   $('vb-new').onclick=()=>{st.seed++;fresh()};
+  panel.querySelectorAll('[data-fold]').forEach(d=>d.ontoggle=()=>{st.ui=Object.assign({},st.ui,{[d.dataset.fold]:d.open});save()});
+  const sizeSum=()=>{const el=$('vb-sizesum');if(el)el.textContent=`${st.W} × ${st.D} × ${st.H} m · ${st.vol} m³`};
   for(const[id,k,u]of[['vb-even','even',''],['vb-jag','jag',''],['vb-lean','lean','°'],['vb-ld','leanDir','°']]){const el=$(id);el.oninput=()=>{st[k]=+el.value;$(id+'-v').textContent=st[k]+u;save()}}
   $('vb-roof').querySelectorAll('button').forEach(b=>b.onclick=()=>{st.roof=b.dataset.v;$('vb-roof').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));renderRoof();save()});renderRoof();
-  for(const k of['W','D','H'])$('vb-'+k).oninput=()=>{st[k]=+$('vb-'+k).value;$('vb-'+k+'-v').textContent=st[k]+' m';save()};
-  $('vb-vol').onchange=()=>{const v=+$('vb-vol').value;if(v>0){st.vol=v;save()}else $('vb-vol').value=st.vol};
+  for(const k of['W','D','H'])$('vb-'+k).oninput=()=>{st[k]=+$('vb-'+k).value;$('vb-'+k+'-v').textContent=st[k]+' m';sizeSum();save()};
+  $('vb-vol').onchange=()=>{const v=+$('vb-vol').value;if(v>0){st.vol=v;sizeSum();save()}else $('vb-vol').value=st.vol};
   $('vb-views').querySelectorAll('button').forEach(b=>b.onclick=()=>{setView(b.dataset.v);$('vb-views').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));renderSec();save()});
   $('vb-style').querySelectorAll('button').forEach(b=>b.onclick=()=>{st.vstyle=b.dataset.v;$('vb-style').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));applyStyle();save()});
   panel.querySelectorAll('[data-l]').forEach(el=>el.onchange=()=>{st.show[el.dataset.l]=el.checked;applyStyle();draw();save()});
