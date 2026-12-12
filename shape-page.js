@@ -274,7 +274,7 @@ function skinGeo(list,rep){const pos=[],uv=[],grp=[];   /* grp: which dome each 
   for(let i=0;i<pos.length;i++){if(grp[i]<0)continue;const k=key(i),a=acc.get(k)||[0,0,0];a[0]+=N.getX(i);a[1]+=N.getY(i);a[2]+=N.getZ(i);acc.set(k,a)}
   for(let i=0;i<pos.length;i++){if(grp[i]<0)continue;const a=acc.get(key(i)),l=Math.hypot(a[0],a[1],a[2])||1;N.setXYZ(i,a[0]/l,a[1]/l,a[2]/l)}
   N.needsUpdate=true;return geo}
-function draw(){disposeGroup(g);if(st.mode==='network'){drawNet();return}E=edges();const up=new THREE.Vector3(0,1,0),del=st.tool==='remove';
+function draw(){disposeGroup(g);disposeGroup(gHover);if(st.mode==='network'){drawNet();return}E=edges();const up=new THREE.Vector3(0,1,0),del=st.tool==='remove';
   E.forEach((e,i)=>{if(!st.show.poles)return;const a=T(st.V[e.a]),b=T(st.V[e.b]),d=b.clone().sub(a),hot=hover&&hover.type==='edge'&&hover.i===i;
     const m=new THREE.Mesh(poleGeo,hot?(del?steelDel:steelHi):steel);m.position.copy(a).add(b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(up,d.clone().normalize());m.scale.set(1,d.length(),1);g.add(m)});
   st.V.forEach((p,i)=>{if(!st.show.joints)return;const hot=hover&&hover.type==='joint'&&hover.i===i,m=new THREE.Mesh(nodeGeo,selA===i||selJ===i?steelSel:hot?(del?steelDel:steelHi):steel);m.position.copy(T(p));if(hot||selA===i||selJ===i)m.scale.setScalar(1.6);g.add(m);
@@ -368,7 +368,7 @@ function find(e,want){const r=aim(e),m=[e.clientX-r.left,e.clientY-r.top];
   if(want.includes('face')&&pick){const h=ray.intersectObject(pick);if(h.length){const[c,i]=pick.geometry.userData.face[h[0].faceIndex];return{type:'face',c,i}}}
   return null}
 const fmt=v=>(v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(1);
-function tipHtml(h){if(!h)return'';if(h.type==='net'){const u=st.net[h.u];return st.netTool==='remove'?`<b>Unit ${h.u+1}</b>Click to remove it`:`<b>Unit ${h.u+1}</b>${unitOk(u)?'':'<span style="color:#FF5A5A">Outside the plot</span><br>'}Click to add a unit beyond this side, ${st.gap} m away`}if(h.type==='item')return itemTip(h.i);
+function tipHtml(h){if(!h)return'';if(h.type==='net'){const u=st.net[h.u];return st.netTool==='remove'?`<b>Unit ${h.u+1}</b>Click to remove it`:`<b>Unit ${h.u+1}</b>${unitOk(u)?'':'<span style="color:#FF5A5A">Outside the plot</span><br>'}${st.net[h.u]&&withUnit(st.net[h.u],()=>normalOf(st.net[h.u].C[h.c].F[h.i].v))[2]<-.5?'This face points down: nothing can go below it':`Click to add a unit off this face, ${st.gap} m away`}<br><small>Double-click to fly to this unit</small>`}if(h.type==='item')return itemTip(h.i);
   if(h.type==='joint'){const n=E.filter(e=>e.a===h.i||e.b===h.i).length;return`<b>Joint ${h.i+1}</b>${n} poles meet here · ${onGround(h.i)?'on the ground (base plate)':st.V[h.i][2].toFixed(2)+' m above ground'}`}
   if(h.type==='edge'){const e=E[h.i],L=len(sub(st.V[e.a],st.V[e.b])),d=dihedral(e);return`<b>Pole ${e.a+1}–${e.b+1}</b>${L.toFixed(2)} m${d==null?'':`<br>${d.toFixed(0)}° between its two faces${d>180?' (folds in)':''}`}`}
   const f=st.C[h.c].F[h.i],tw=twinOf(h.c,h.i),sk=f.skin&&SKINS[f.skin],fx=sk&&sk.fx&&FX[sk.fx];
@@ -707,51 +707,109 @@ const inPlot=p=>{let c=false;for(let i=0,j=SITE.length-1;i<SITE.length;j=i++){co
 let netPicks=[],netHover=null,netMsg='';
 const clone=o=>JSON.parse(JSON.stringify(o));
 /* run fn with the editor's state swapped for a unit's, so the editor's drawing and geometry code works on it */
-function withUnit(u,fn){const keepV=st.V,keepC=st.C,keepI=st.items;st.V=u.pos?u.V.map(q=>[q[0]+u.pos[0],q[1]+u.pos[1],q[2]]):u.V;st.C=u.C;st.items=(u.items||[]).map(it=>it.p&&u.pos?{...it,p:[it.p[0]+u.pos[0],it.p[1]+u.pos[1],it.p[2]]}:it);
+/* run fn with the editor's state swapped for a unit's (moved to its place), so the editor's drawing and geometry code works on it */
+const P3=u=>u.pos?[u.pos[0],u.pos[1],u.pos[2]||0]:[0,0,0];
+function withUnit(u,fn){const keepV=st.V,keepC=st.C,keepI=st.items,o=P3(u);st.V=u.V.map(q=>[q[0]+o[0],q[1]+o[1],q[2]+o[2]]);st.C=u.C;st.items=(u.items||[]).map(it=>it.p?{...it,p:[it.p[0]+o[0],it.p[1]+o[1],it.p[2]+o[2]]}:it.type==='floor'?{...it,z:it.z+o[2]}:it);
   try{return fn()}finally{st.V=keepV;st.C=keepC;st.items=keepI}}
-/* a unit's shape centred on its plan footprint, standing on the ground */
+/* a unit's shape centred on its plan footprint with its lowest point at 0; returns it with pos = where it was */
 function normUnit(src){const V=clone(src.V),C=clone(src.C),items=clone(src.items||[]);const cx=(Math.min(...V.map(q=>q[0]))+Math.max(...V.map(q=>q[0])))/2,cy=(Math.min(...V.map(q=>q[1]))+Math.max(...V.map(q=>q[1])))/2,z0=Math.min(...V.map(q=>q[2]));
-  return{V:V.map(q=>[r4(q[0]-cx),r4(q[1]-cy),r4(q[2]-z0)]),C,items:items.map(it=>it.p?{...it,p:[r4(it.p[0]-cx),r4(it.p[1]-cy),r4(it.p[2]-z0)]}:it)}}
-const footprint=u=>hull2(u.V.map(q=>[q[0]+(u.pos?u.pos[0]:0),q[1]+(u.pos?u.pos[1]:0)]));
+  return{V:V.map(q=>[r4(q[0]-cx),r4(q[1]-cy),r4(q[2]-z0)]),C,items:items.map(it=>it.p?{...it,p:[r4(it.p[0]-cx),r4(it.p[1]-cy),r4(it.p[2]-z0)]}:it.type==='floor'?{...it,z:r4(it.z-z0)}:it),pos:[r4(cx),r4(cy),r4(z0)]}}
+const footprint=u=>{const o=P3(u);return hull2(u.V.map(q=>[q[0]+o[0],q[1]+o[1]]))};
+const zSpan=u=>{const o=P3(u);return[Math.min(...u.V.map(q=>q[2]))+o[2],Math.max(...u.V.map(q=>q[2]))+o[2]]};
 /* two footprints closer than the gap? (separating-axis test on their outlines) */
 function tooClose(A,B,gap){for(const P of[A,B])for(let k=0;k<P.length;k++){const a=P[k],b=P[(k+1)%P.length],n=unit([b[1]-a[1],a[0]-b[0],0]);
     const pa=A.map(q=>q[0]*n[0]+q[1]*n[1]),pb=B.map(q=>q[0]*n[0]+q[1]*n[1]);if(Math.min(...pb)-Math.max(...pa)>=gap-1e-6||Math.min(...pa)-Math.max(...pb)>=gap-1e-6)return false}return true}
-const clashes=u=>{const F=footprint(u);return st.net.some(o=>o!==u&&tooClose(F,footprint(o),Math.max(.01,st.gap-.01)))};
+/* units clash when they come within the gap in plan and their heights overlap within the gap, so stacking is allowed */
+const clashes=(u,skip)=>{const F=footprint(u),Z=zSpan(u),g=Math.max(.01,st.gap-.05);return st.net.some(o=>{if(o===u||o===skip)return false;const Zo=zSpan(o);if(Z[0]>=Zo[1]+g-1e-6||Zo[0]>=Z[1]+g-1e-6)return false;return tooClose(F,footprint(o),g)})};
 /* the unit a click adds: a new random cell, a copy of the clicked unit, the unit in the editor, an example or a saved shape */
-function sourceUnit(clicked){const s=st.netSrc;
-  if(s==='copy')return clicked?normUnit(clicked):null;
+function sourceUnit(clicked){const s=st.netSrc,np=u=>u&&(delete u.pos,u);return np(sourceUnit0(clicked,s))}
+function sourceUnit0(clicked,s){
+  if(s==='copy')return clicked?normUnit(withUnit(clicked,()=>({V:st.V,C:st.C,items:st.items}))):null;
   if(s==='editor')return normUnit(st);
   if(s.startsWith('ex:')){const e=(window.VB_EXAMPLES||[])[+s.slice(3)];return e?normUnit(e):null}
   if(s.startsWith('saved:')){const e=saved[+s.slice(6)];return e?normUnit(e):null}
   /* random: run New cell on the side, without touching the editor */
   const keepV=st.V,keepC=st.C,keepI=st.items,keepU=undo;st.seed++;let out;try{st.items=[];newCell();out=normUnit({V:st.V,C:st.C,items:[]})}finally{st.V=keepV;st.C=keepC;st.items=keepI;undo=keepU}return out}
-function addBeside(ui,fv){const host=st.net[ui];const n=withUnit(host,()=>normalOf(fv)),c=withUnit(host,()=>centroidOf(fv)),h=Math.hypot(n[0],n[1]);
-  if(h<.35)return'Pick a side wall, not a roof or floor.';
-  const u=sourceUnit(host);if(!u)return'Pick something to add first.';
-  const d=[n[0]/h,n[1]/h],l=[-d[1],d[0]],A=footprint(host),B=footprint(u),maxA=Math.max(...A.map(q=>q[0]*d[0]+q[1]*d[1])),minB=Math.min(...B.map(q=>q[0]*d[0]+q[1]*d[1])),cB=B.reduce((a,q)=>a+q[0]*l[0]+q[1]*l[1],0)/B.length;
-  let t=maxA+st.gap-minB;const lat=c[0]*l[0]+c[1]*l[1]-cB;
-  for(let k=0;k<200;k++){u.pos=[r4(d[0]*t+l[0]*lat),r4(d[1]*t+l[1]*lat)];if(!clashes(u))break;t+=.5}
-  if(clashes(u))return'No room out there.';keep();st.net.push(u);return null}
-function addAt(p){const u=sourceUnit(null);if(!u)return st.netSrc==='copy'?'Copy needs a side of a unit: click one.':'Pick something to add first.';u.pos=[r4(p[0]),r4(p[1])];
-  if(clashes(u))return`Too close to another unit (gap ${st.gap} m).`;keep();st.net.push(u);return null}
+/* 3D convex hull, plainly: every plane through three points with all the others behind it is a face; points on the same
+   plane become one polygon. Returns the points used and the faces as polygons of their indices, pointing outward */
+function hull3(P){const n=P.length,E=1e-5,planes=[];
+  for(let i=0;i<n;i++)for(let j=i+1;j<n;j++)for(let k=j+1;k<n;k++){const nr=cross(sub(P[j],P[i]),sub(P[k],P[i]));if(len(nr)<1e-9)continue;const u=unit(nr),d=dot(u,P[i]);
+    let pos=false,neg=false;for(let m=0;m<n&&!(pos&&neg);m++){const s2=dot(u,P[m])-d;if(s2>E)pos=true;else if(s2<-E)neg=true}if(pos&&neg)continue;
+    const o=pos?mul(u,-1):u,od=pos?-d:d;if(!planes.some(q=>dot(q.n,o)>1-1e-6&&Math.abs(q.d-od)<1e-4))planes.push({n:o,d:od})}   /* nearly the same plane: one face */
+  const used=new Map(),V=[],F=[];const id=i=>{if(!used.has(i)){used.set(i,V.length);V.push(P[i])}return used.get(i)};
+  for(const{n:nr,d}of planes){const on=[];for(let m=0;m<n;m++)if(Math.abs(dot(nr,P[m])-d)<1e-4)on.push(m);if(on.length<3)continue;
+    const c=on.reduce((a,m)=>add(a,mul(P[m],1/on.length)),[0,0,0]),ax=unit(sub(P[on[0]],c)),ay=cross(nr,ax),ang=m=>{const v=sub(P[m],c);return Math.atan2(dot(v,ay),dot(v,ax))};
+    on.sort((a,b)=>ang(a)-ang(b));const ring=[];for(const m of on){if(ring.length>=2){const a=P[ring[ring.length-2]],b=P[ring[ring.length-1]];if(len(cross(sub(b,a),sub(P[m],b)))<1e-9){ring[ring.length-1]=m;continue}}ring.push(m)}
+    F.push(ring.map(id))}
+  return{V,F}}
+/* a new random cell that mirrors the clicked side: its facing face is that side moved straight out by the gap, so the two
+   faces are parallel with an even void between, like neighbours in a Voronoi structure. The rest is a New cell (size,
+   form, rules) set beyond that face and wrapped together with it, scaled so the whole cell holds the target volume */
+/* a new random cell that mirrors the clicked face: its facing face is that face moved straight out by the gap, so the two
+   faces are parallel with an even void between, like neighbours in a Voronoi structure. The rest is a New cell (size,
+   form, rules) set beyond that face, at the face's height (never below the ground), wrapped together with it and scaled
+   so the whole cell holds the target volume. Built in plot space */
+function mirrorCell(host,fv){const n=withUnit(host,()=>normalOf(fv)),P0=withUnit(host,()=>fv.map(i=>add(st.V[i],mul(n,st.gap)))),pc=P0.reduce((a,p)=>add(a,mul(p,1/P0.length)),[0,0,0]);
+  const Pf=P0.map(q=>sub(q,mul(n,dot(n,sub(q,pc)))));   /* flattened onto one plane, so the copy is one face */
+  if(Pf.some(p=>p[2]<-1e-6))return null;
+  const c=Pf.reduce((a,p)=>add(a,mul(p,1/Pf.length)),[0,0,0]),raw=sourceUnitRandom();if(!raw)return null;
+  const build=s=>{let R=raw.V.map(q=>[q[0]*s,q[1]*s,q[2]*s]);const rz=(Math.min(...R.map(q=>q[2]))+Math.max(...R.map(q=>q[2])))/2;
+    R=R.map(q=>[q[0]+c[0],q[1]+c[1],q[2]+c[2]-rz]);
+    for(let it=0;it<4;it++){let t=0;for(const q of R)t=Math.max(t,dot(n,c)+.3-dot(n,q));R=R.map(q=>add(q,mul(n,t)));const z0=Math.min(...R.map(q=>q[2]));if(z0<0)R=R.map(q=>[q[0],q[1],q[2]-z0]);else break}
+    return hull3(Pf.concat(R))};
+  const vol=h=>{const o=h.V.reduce((a,p)=>add(a,mul(p,1/h.V.length)),[0,0,0]);let v=0;for(const f of h.F)for(let k=1;k+1<f.length;k++)v+=Math.abs(dot(sub(h.V[f[0]],o),cross(sub(h.V[f[k]],o),sub(h.V[f[k+1]],o))))/6;return v};
+  let lo=.15,hi=1.2,h=build(1);if(st.vol>0){for(let it=0;it<14;it++){const m=(lo+hi)/2;if(vol(build(m))>st.vol)hi=m;else lo=m}h=build((lo+hi)/2)}
+  const u={V:h.V.map(p=>p.map(r4)),C:[{F:h.F.map(v=>({v,skin:null}))}],items:[]};withUnit(u,()=>orient(st.C[0]));return normUnit(u)}
+/* a New cell made on the side, without touching the editor */
+function sourceUnitRandom(){const keepV=st.V,keepC=st.C,keepI=st.items,keepU=undo;st.seed++;let out;try{st.items=[];newCell();out=normUnit({V:st.V,C:st.C,items:[]})}finally{st.V=keepV;st.C=keepC;st.items=keepI;undo=keepU}return out}
+/* add next to a face, in any direction: beside, on top, or off an upper side. Faces pointing down can't take a unit */
+function addBeside(ui,fv){const host=st.net[ui],n=withUnit(host,()=>normalOf(fv)),c=withUnit(host,()=>centroidOf(fv));
+  if(n[2]<-.5)return'That face points down: there is nothing to stand on below it.';
+  let u;
+  if(st.netSrc==='random'){u=mirrorCell(host,fv);if(!u)return'There is no room for a cell off that face.'}
+  else{u=sourceUnit(host);if(!u)return'Pick something to add first.';
+    /* examples, saved shapes and copies keep their own shape: set beyond the face by the gap, centred on it */
+    const W=withUnit({...u,pos:[0,0,0]},()=>st.V),A=withUnit(host,()=>st.V),maxA=Math.max(...A.map(q=>dot(n,q))),minB=Math.min(...W.map(q=>dot(n,q))),cB=W.reduce((a,q)=>add(a,mul(q,1/W.length)),[0,0,0]);
+    let o=add(mul(n,maxA+st.gap-minB),sub(c,mul(n,dot(n,c))));o=sub(o,sub(cB,mul(n,dot(n,cB))));if(Math.abs(n[2])<.5)o[2]=Math.max(0,c[2]-(Math.max(...W.map(q=>q[2]))/2));
+    o[2]=Math.max(0,o[2]);u.pos=o.map(r4);
+    for(let k=0;k<200&&clashes(u,host);k++)u.pos=add(u.pos,mul(n,.5)).map(r4)}
+  if(clashes(u,host))return`Too close to another unit (gap ${st.gap} m).`;
+  keep();st.net.push(u);flyTo(u);return null}
+function addAt(p){if(st.net.length)return'Add next to a unit: click one of its faces.';const u=sourceUnit(null);if(!u)return st.netSrc==='copy'?'Copy needs a unit to copy.':'Pick something to add first.';u.pos=[r4(p[0]),r4(p[1]),0];
+  keep();st.net.push(u);flyTo(u);return null}
 const unitOk=u=>footprint(u).every(inPlot);
+/* fly the camera: to one unit (unit scale) or out to the whole plot; in the flat views it pans and zooms */
+let fly=null;
+function flyGoal(lo,hi){const c=[(lo[0]+hi[0])/2,(lo[1]+hi[1])/2,(lo[2]+hi[2])/2],R=Math.max(hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2],4)*K,t=new THREE.Vector3(c[0]*K,c[2]*K,-c[1]*K);
+  if(view.camera===ortho){const d=ortho.position.clone().sub(view.controls.target);return{t,p:t.clone().add(d),zoom:Math.max(.05,orthoHalf/(R*.75))}}
+  const dir=persp.position.clone().sub(view.controls.target).normalize();return{t,p:t.clone().addScaledVector(dir,R*2.3)}}
+function flyTo(u){const o=P3(u),lo=[0,1,2].map(a=>Math.min(...u.V.map(q=>q[a]))+o[a]),hi=[0,1,2].map(a=>Math.max(...u.V.map(q=>q[a]))+o[a]);startFly(flyGoal(lo,hi))}
+function flyPlot(){const b=bounds();startFly(flyGoal(b.lo,[b.hi[0],b.hi[1],Math.max(b.hi[2],10)]))}
+function startFly(goal){fly={t0:performance.now(),from:{t:view.controls.target.clone(),p:view.camera.position.clone(),zoom:view.camera.zoom},goal}}
+function stepFly(){if(!fly)return;const k=Math.min(1,(performance.now()-fly.t0)/650),e=k<.5?2*k*k:1-Math.pow(-2*k+2,2)/2;
+  view.controls.target.lerpVectors(fly.from.t,fly.goal.t,e);view.camera.position.lerpVectors(fly.from.p,fly.goal.p,e);
+  if(fly.goal.zoom){view.camera.zoom=fly.from.zoom+(fly.goal.zoom-fly.from.zoom)*e;view.camera.updateProjectionMatrix()}view.controls.update();if(k>=1)fly=null}
+canvas.addEventListener('dblclick',e=>{if(!shown||st.mode!=='network')return;const h=netFind(e);if(h)flyTo(st.net[h.u])});
 function drawNet(){netPicks=[];
   const sh=SITE.map(q=>T([q[0],q[1],.03]));g.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(sh),new THREE.LineBasicMaterial({color:st.vstyle==='white'?0x111111:0xbdbcc0})));
   const fill=new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(SITE.map(q=>new THREE.Vector2(q[0]*K,q[1]*K)))),new THREE.MeshBasicMaterial({color:st.vstyle==='white'?0xf2f2f2:0x15151a,transparent:true,opacity:.9,depthWrite:false}));fill.position.z=.005;g.add(fill);
   st.net.forEach((u,ui)=>withUnit(u,()=>{const E2=edges(),up=new THREE.Vector3(0,1,0);
-    if(st.show.poles)E2.forEach(e=>{const a=T(st.V[e.a]),b=T(st.V[e.b]),d=b.clone().sub(a),m=new THREE.Mesh(poleGeo,netHover&&netHover.u===ui&&st.netTool==='remove'?steelDel:steel);m.position.copy(a).add(b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(up,d.clone().normalize());m.scale.set(1,d.length(),1);g.add(m)});
+    if(st.show.poles)E2.forEach(e=>{const a=T(st.V[e.a]),b=T(st.V[e.b]),d=b.clone().sub(a),m=new THREE.Mesh(poleGeo,steel);m.position.copy(a).add(b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(up,d.clone().normalize());m.scale.set(1,d.length(),1);g.add(m)});
     if(st.show.joints)st.V.forEach((p,i)=>{const m=new THREE.Mesh(nodeGeo,steel);m.position.copy(T(p));g.add(m);if(p[2]<GROUND){const pl=new THREE.Mesh(plateGeo,plateMat);pl.rotation.x=Math.PI/2;pl.position.set(p[0]*K,p[1]*K,.006);g.add(pl)}});
     const by={},seen=new Set();st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>{if(!f.skin||!SKINS[f.skin]||f.tw)return;const k=sig(f.v);if(seen.has(k))return;seen.add(k);(by[SKINS[f.skin].kind]=by[SKINS[f.skin].kind]||[]).push([ci,fi])}));
     const REP={plastic:1,glass:1,cloth:glass.userData.rep};if(st.show.skins)for(const[k,list]of Object.entries(by))g.add(new THREE.Mesh(skinGeo(list,REP[k]),skinMat[k]));
     drawItems(g);
     const all=[];st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>all.push([ci,fi])));const pk=new THREE.Mesh(fan(all,true),pickMat);pk.userData.unit=ui;g.add(pk);netPicks.push(pk);
-    if(netHover&&netHover.u===ui)g.add(new THREE.Mesh(fan(st.netTool==='remove'?all:[[netHover.c,netHover.i]],false),st.netTool==='remove'?selMat:hiMat));
-    const F=hull2(st.V.map(q=>[q[0],q[1]]));g.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(F.map(q=>T([q[0],q[1],.04]))),new THREE.LineBasicMaterial({color:unitOk(u)?0x6CFFAE:0xFF5A5A,transparent:true,opacity:.7})))}));
+    const F=hull2(st.V.map(q=>[q[0],q[1]])),zb=Math.min(...st.V.map(q=>q[2]));g.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(F.map(q=>T([q[0],q[1],zb+.04]))),new THREE.LineBasicMaterial({color:unitOk(u)?0x6CFFAE:0xFF5A5A,transparent:true,opacity:.7})))}));
   itemMeshes=[]}
+/* the hover highlight lives in its own group, so moving the mouse doesn't rebuild the network */
+const gHover=new THREE.Group();view.root.add(gHover);
+function drawHover(){disposeGroup(gHover);const h=netHover;if(!h||st.mode!=='network'||!st.net[h.u])return;
+  withUnit(st.net[h.u],()=>{const all=[];st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>all.push([ci,fi])));gHover.add(new THREE.Mesh(fan(st.netTool==='remove'?all:[[h.c,h.i]],false),st.netTool==='remove'?selMat:hiMat))})}
 function netFind(e){aim(e);const h=ray.intersectObjects(netPicks);if(!h.length)return null;const o=h[0].object,[c,i]=o.geometry.userData.face[h[0].faceIndex];return{u:o.userData.unit,c,i}}
 const groundAt=e=>{aim(e);const w=new THREE.Vector3();if(!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),0),w))return null;const q=view.root.worldToLocal(w);return[q.x/K,q.y/K]};
 const netDrag={down(e){downAt=[e.clientX,e.clientY];return false},
-  move(e){if(!shown)return;const h=netFind(e);if(JSON.stringify(h)!==JSON.stringify(netHover)){netHover=h;draw()}
+  move(e){if(!shown)return;const h=netFind(e);if(JSON.stringify(h)!==JSON.stringify(netHover)){netHover=h;drawHover()}
     showTip(e,h?{type:'net',...h}:null)},
   up(e){if(!e||!downAt||Math.hypot(e.clientX-downAt[0],e.clientY-downAt[1])>5||e.shiftKey){downAt=null;return}downAt=null;const h=netFind(e);let msg=null;
     if(st.netTool==='remove'){if(!h)return;keep();st.net.splice(h.u,1)}
@@ -759,21 +817,23 @@ const netDrag={down(e){downAt=[e.clientX,e.clientY];return false},
     else{const p=groundAt(e);if(!p)return;msg=addAt(p)}
     netMsg=msg||'';netHover=null;draw();renderNet();save()}};
 function netStats(){let vol=0,foot=0,floor=0,out=0;
-  for(const u of st.net){withUnit(u,()=>{vol+=st.C.reduce((a,c)=>a+volume(c),0);floor+=st.C.reduce((a,c,ci)=>{const gf=c.F.find(f=>f.v.every(i=>st.V[i][2]<GROUND));return a+(gf?area2(gf.v.map(i=>st.V[i])):0)},0)+st.items.filter(i=>i.type==='floor').reduce((a,it)=>a+area2(floorShape(it).P),0)});
-    foot+=area2(footprint(u));if(!unitOk(u))out++}
+  for(const u of st.net){withUnit(u,()=>{vol+=st.C.reduce((a,c)=>a+volume(c),0);const zb=Math.min(...st.V.map(q=>q[2]));floor+=st.C.reduce((a,c,ci)=>{const gf=c.F.find(f=>f.v.every(i=>st.V[i][2]<zb+GROUND));return a+(gf?area2(gf.v.map(i=>st.V[i])):0)},0)+st.items.filter(i=>i.type==='floor').reduce((a,it)=>a+area2(floorShape(it).P),0)});
+    if(P3(u)[2]<GROUND)foot+=area2(footprint(u));if(!unitOk(u))out++}
   return{n:st.net.length,vol,foot,floor,out}}
 function renderNet(){const box=$('vb-net');if(!box)return;if(st.mode!=='network'){box.innerHTML='';return}const s=netStats(),EX=window.VB_EXAMPLES||[];
   const opts=[['random','New random cell'],['copy','Copy of the side you click'],['editor','The unit in the editor'],...EX.map((e,i)=>['ex:'+i,'Example: '+e.name]),...saved.map((e,i)=>['saved:'+i,'Saved: '+e.name])];
   box.innerHTML=`<h3>Add</h3><select id="vb-src" style="width:100%;background:#000;color:#fff;border:1px solid #3a3a3f;padding:6px;font:inherit;font-size:12.5px;margin-bottom:8px">${opts.map(([v,l])=>`<option value="${v}"${v===st.netSrc?' selected':''}>${esc(l)}</option>`).join('')}</select>
     ${slider('vb-gap','Gap',.5,10,.5,st.gap,' m')}
     <div class="vb-seg" id="vb-ntool"><button data-v="add" aria-pressed="${st.netTool==='add'}" data-tt="Add|Click a side of a unit: the new one goes beyond it with the gap between. Click empty ground to put one there.">Add</button><button data-v="remove" aria-pressed="${st.netTool==='remove'}" data-tt="Remove|Click a unit to take it out of the network.">Remove</button></div>
-    <p class="vb-hint${netMsg?' warn':''}">${esc(netMsg||(st.netTool==='remove'?'Click a unit to remove it.':st.net.length?'Click a side of a unit to add the next one beyond it, or click empty ground.':'Click inside the plot to place the first unit.'))}</p>
+    <p class="vb-hint${netMsg?' warn':''}">${esc(netMsg||(st.netTool==='remove'?'Click a unit to remove it.':st.net.length?(st.netSrc==='random'?'Click a face of a unit (side or roof): a new cell grows off it, its facing face mirroring that one across the gap.':'Click a face of a unit (side or roof): this one goes beyond it, the gap between.'):'Click inside the plot to place the first unit.'))}</p>
+    <div class="vb-seg"><button id="vb-flyplot" data-tt="Whole plot|Fly out to see the whole plot.">Whole plot</button><button id="vb-flyunit" data-tt="Last unit|Fly to the unit added last. Double-click any unit to fly to it.">Last unit</button></div>
     <div class="vb-seg"><button id="vb-nundo">Undo</button><button id="vb-nclear">${clearArm?'Clear all?':'Clear network'}</button></div>
     <h3>Network</h3><div class="vb-stats"><div><b>${s.n}</b><span>Units</span></div><div><b>${Math.round(s.vol).toLocaleString()}</b><span>m³</span></div><div><b>${Math.round(s.floor).toLocaleString()}</b><span>Floor m²</span></div><div><b>${(s.foot/SITE_AREA*100).toFixed(1)}%</b><span>of plot</span></div></div>
     <p class="vb-kv"><span>Plot</span> ${Math.round(SITE_AREA).toLocaleString()} m² · units cover ${Math.round(s.foot).toLocaleString()} m² of ground${s.out?` · <span style="color:#FF5A5A">${s.out} unit${s.out>1?'s':''} outside the plot</span>`:''}<br><span>Outlines</span> green inside the plot, red outside</p>`;
   $('vb-src').onchange=()=>{st.netSrc=$('vb-src').value;netMsg='';save();renderNet()};
   $('vb-gap').oninput=()=>{st.gap=+$('vb-gap').value;$('vb-gap-v').textContent=st.gap+' m';save()};
   $('vb-ntool').querySelectorAll('button').forEach(b=>b.onclick=()=>{st.netTool=b.dataset.v;netMsg='';netHover=null;draw();renderNet();save()});
+  $('vb-flyplot').onclick=flyPlot;$('vb-flyunit').onclick=()=>{if(st.net.length)flyTo(st.net[st.net.length-1])};
   $('vb-nundo').onclick=()=>{const u=undo.pop();if(!u)return;Object.assign(st,JSON.parse(u));netMsg='';draw();renderNet();save()};
   $('vb-nclear').onclick=()=>{if(!clearArm){clearArm=true;renderNet();return}clearArm=false;keep();st.net=[];draw();renderNet();save()}}
 let clearArm=false;
@@ -781,7 +841,7 @@ let clearArm=false;
 const cams={};
 function setMode(m){if(m===st.mode)return;cams[st.mode]={p:view.camera.position.clone(),t:view.controls.target.clone(),v:st.vmode};st.mode=m;selA=selJ=selI=null;selF=[];hover=netHover=null;
   text();draw();const c=cams[m];if(c&&c.v===st.vmode){view.camera.position.copy(c.p);view.controls.target.copy(c.t);view.controls.update()}
-  else if(st.vmode==='persp'&&m==='network'){const b=bounds(),R=Math.max(b.hi[0]-b.lo[0],b.hi[1]-b.lo[1])*K;view.controls.target.set(b.c[0]*K,0,-b.c[1]*K);persp.position.set(b.c[0]*K+R*.55,R*.75,-b.c[1]*K+R*.85);view.controls.update()}
+  else if(st.vmode==='persp'&&m==='network'){const b=bounds(),R=Math.max(b.hi[0]-b.lo[0],b.hi[1]-b.lo[1])*K;view.controls.target.set(b.c[0]*K,0,-b.c[1]*K);persp.position.set(b.c[0]*K+R*.55,R*.75,-b.c[1]*K+R*.85);view.controls.update();if(st.net.length)flyTo(st.net[st.net.length-1])}
   else setView(st.vmode);applyStyle();save()}
 
 /* ---------------------------------------------------------------- page */
@@ -790,6 +850,6 @@ PAGES.shape={view,drag,
   show(){shown=true;draw();text();setView(st.vmode);applyStyle()},
   hide(){shown=false;selJ=null;ptt.hidden=true;tip.hidden=true;hudB.textContent='';renderer.clippingPlanes=[];view.scene.background=null;document.body.classList.remove('vb-white');dimSvg.innerHTML='';if(dragging){dragging=null;view.controls.enabled=true}},
   trackers(){return[]},
-  tick(){fitOrtho();if(st.mode==='unit')drawDims();else dimSvg.innerHTML=''}};
+  tick(){stepFly();fitOrtho();if(st.mode==='unit')drawDims();else dimSvg.innerHTML=''}};
 resize();
 })();
