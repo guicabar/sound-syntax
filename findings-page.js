@@ -50,7 +50,7 @@ async function load(){try{const d=await db();tests=await new Promise((res,rej)=>
 let tests=[],loaded=false;
 
 const DEF={map:'phase',measure:'above',off:[],geo:[],mat:[],src:[],koff:[],mics:['mid','far'],bgPhase:false,
-  smooth:.85,depth:1.1,glow:.85,width:1.6,haze:0,mist:1,dust:.6,grain:1,drift:false,grid:true,plan:false,theme:'brand',xlab:'text',ringAvg:false,layout:'sheet',ocol:'facade',oz:'facade',ui:'build',chartName:'',chartDirty:false,vmap:'sweep',
+  smooth:.85,depth:1.1,glow:.85,width:1.6,haze:0,mist:1,dust:.6,grain:1,drift:false,grid:true,plan:false,colors:{},theme:'brand',xlab:'text',ringAvg:false,layout:'sheet',ocol:'facade',oz:'facade',ui:'build',chartName:'',chartDirty:false,vmap:'sweep',
   chart:{y:'red',rec:'far',x:'facade',by:'none',f:{tone:[],facade:[],material:[],gap:[],angle:[],src:[]},vals:true,view:'flat'},gname:'',gdesc:'',gdirty:false,poiAuto:true,poiMine:true,poiLinks:true,colour:'white',same:false,axes:true,spin:false,cols:3,bg:'black',scale:2,yaw:.45,pitch:-.25,zoom:1};
 let st={...DEF};
 try{const o=JSON.parse(localStorage.getItem(KEY)||'null');if(o){if(o.width===.8&&o.glow===.45){delete o.width;delete o.glow}if(o.depth===.6)delete o.depth;st=Object.assign(st,o)}}catch(e){}   /* the old thin defaults give way to the new ones */
@@ -63,7 +63,7 @@ const saveMarks=()=>{try{localStorage.setItem(MKEY,JSON.stringify(marks))}catch(
 const GKEY='sound-syntax-findings-graphs-v1';let graphs=[];
 try{graphs=JSON.parse(localStorage.getItem(GKEY)||'[]')||[]}catch(e){graphs=[]}
 const saveGraphs=()=>{try{localStorage.setItem(GKEY,JSON.stringify(graphs))}catch(e){}};
-const GFIELDS=['map','measure','koff','mics','bgPhase','smooth','geo','mat','src','off','layout','ocol','oz','colour','depth','glow','width','haze','mist','dust','grain','grid','same','axes','poiAuto','poiMine','poiLinks','yaw','pitch','zoom','cols','bg','spin','drift','plan','vx','theme','xlab','ringAvg'];
+const GFIELDS=['map','measure','koff','mics','bgPhase','smooth','geo','mat','src','off','layout','ocol','oz','colour','depth','glow','width','haze','mist','dust','grain','grid','same','axes','poiAuto','poiMine','poiLinks','yaw','pitch','zoom','cols','bg','spin','drift','plan','vx','theme','xlab','ringAvg','colors'];
 const ALL={geo:[],mat:[],src:[],off:[],koff:[]};
 /* starters, drafted: standard ones read like plain charts (flat, front-on, grid, little mist); experimental ones are for pictures */
 const STD={depth:0,yaw:0,pitch:0,zoom:1,glow:1,width:1.6,haze:0,mist:.5,dust:.2,grain:1,grid:true,axes:true,same:true,poiLinks:true,spin:false,drift:false};
@@ -279,7 +279,7 @@ const YHELP={above:'What the receiver heard minus the room with the speaker sile
   red:'Level of the matching bare test (same spacers, latest) minus this level, same tone and receiver. Positive = quieter than bare pods. Bare tests themselves are left out.',
   drop:'Middle receiver level minus far receiver level, same tone and round: how much the sound faded along the corridor (dB).'};
 /* a chart can carry its look (saved with it, applied when it is opened) */
-const CH_STYLE=['mist','dust','haze','glow','width','grain','grid','axes','bg','xlab'];
+const CH_STYLE=['mist','dust','haze','glow','width','grain','grid','axes','bg','xlab','colors','theme'];
 const PRES={mist:0,dust:0,haze:0,glow:1.25,width:2.4,grain:1,grid:true,axes:true,bg:'white'};
 const pres=(name,spec,desc)=>({group:'pres',name,spec:{vals:true,nolabels:true,lookAll:{marker:'dot',size:.8},view:'flat',desc,...spec,style:PRES}});
 const CH_PRES=[
@@ -664,6 +664,8 @@ style.textContent=`html.pg-find #frame{display:none}
 .fd-form select,.fd-form input{background:#000;color:#fff;border:1px solid #3a3a3f;padding:5px 7px;font:inherit;font-size:13px;text-transform:none;letter-spacing:0}
 .fd-form select:disabled{opacity:.5}.fd-form p{margin:-4px 0 2px 118px;font-size:11.5px;color:#8d8c92;line-height:1.4}
 .fd-hand label{grid-template-columns:90px minmax(0,1fr)}
+.fd-cls{display:flex;flex-wrap:wrap;gap:4px 10px;margin:4px 0 8px}.fd-cls small{width:100%;color:#77767A;font-size:11px;letter-spacing:.1em;text-transform:uppercase}
+.fd-cl{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#c9c8c2;cursor:pointer}.fd-cl input{width:22px;height:22px;padding:0;border:1px solid #3a3a3f;background:none;cursor:pointer}
 .fd-pal{display:inline-flex;gap:2px;margin-left:6px;align-self:center}.fd-pal i{width:12px;height:12px;display:block}
 .fd-vw{display:inline-flex}.fd-vw button[data-vwx]{color:#77767A;padding:5px 4px}
 .sw-b{width:20px;height:20px;padding:0;border:1px solid #3a3a3f!important;background:var(--c)!important}.sw-b[aria-pressed="true"]{outline:2px solid #fff;outline-offset:1px}
@@ -846,7 +848,7 @@ function camBox(){const cur=camNow();
   ${views.length?`<div class="fd-chips"><small>Your angles</small>${views.map((v,i)=>`<span class="fd-vw"><button data-vw="${i}">${esc(v.name)}</button><button data-vwx="${i}" aria-label="Delete ${esc(v.name)}">✕</button></span>`).join('')}</div>`:''}
   <div class="fd-gsave" style="grid-template-columns:minmax(0,1fr) auto"><input id="vw-name" maxlength="30" placeholder="Name this angle"><button id="vw-save" ${tt('Save angle','Keeps the current turn, tilt, zoom and depth under this name.')}>Save angle</button></div>
   <div class="fd-save"><button id="vw-all" ${tt('A picture from every angle','Saves one PNG per angle (the presets and yours), named after the angle, with the background and size set under Picture. The browser may ask to allow several downloads.')}>A picture from every angle</button><span id="vw-msg" style="font-size:12px;color:#8d8c92"></span></div>`}
-function themeWire(){panel.querySelectorAll('[data-xl]').forEach(b=>b.onclick=()=>{st.xlab=b.dataset.xl;if(st.ui==='build')st.chartDirty=true;else st.gdirty=true;save();text();repaint()});
+function themeWire(){colourWire();panel.querySelectorAll('[data-xl]').forEach(b=>b.onclick=()=>{st.xlab=b.dataset.xl;if(st.ui==='build')st.chartDirty=true;else st.gdirty=true;save();text();repaint()});
   panel.querySelectorAll('[data-th]').forEach(b=>b.onclick=()=>{st.theme=b.dataset.th;applyTheme();save();text();layout()})}
 function camWire(){const go=()=>{cache.clear();text();layout()};
   panel.querySelectorAll('[data-cam]').forEach(b=>b.onclick=()=>{const c=CAMS.find(x=>x[0]===b.dataset.cam);goCam(c[2],c[3],1);go()});
@@ -963,6 +965,7 @@ function builderPanel(){const c=st.chart,{recs,skip}=buildChart(),sel=(id,val,op
   ${camBox()}
   <h3>Picture</h3>
   <div class="fd-chips"><small>Colours</small>${chip('th','brand','Export palette',st.theme!=='site','Blue #19398E, light blue #7A90C4 and orange #D97B42, with accents made from them: tones run blue → orange, middle receiver light blue, far receiver orange.')}${chip('th','site','Site colours',st.theme==='site','The colours used on the rest of the site.')}<span class="fd-pal">${['#0E2463','#19398E','#4A64A9','#7A90C4','#B9C6E3','#F0B48C','#D97B42','#A85524'].map(c=>`<i style="background:${c}"></i>`).join('')}</span></div>
+  ${colourEditor()}
   <div class="fd-chips"><small>Background</small>${chip('bg','black','Black',st.bg==='black','')}${chip('bg','white','White',st.bg==='white','')}${chip('bg','clear','Transparent',st.bg==='clear','For laying over other images.')}</div>
   <div class="fd-chips"><small>Size</small>${[1,2,4].map(k=>chip('sc',k,k+'×',st.scale===k,'')).join('')}</div>
   <div class="fd-save"><button class="pri" id="fd-one">Save picture (PNG)</button></div>
@@ -983,7 +986,7 @@ function builderPanel(){const c=st.chart,{recs,skip}=buildChart(),sel=(id,val,op
   $('cb-vals').onclick=()=>{C.vals=!C.vals;redo()};$('cb-lbl').onclick=()=>{C.nolabels=!C.nolabels;redo()};
   panel.querySelectorAll('[data-cf]').forEach(b=>b.onclick=()=>{const[v,x]=b.dataset.cf.split('|');C.f=C.f||CHF();const a=C.f[v]||[];C.f[v]=a.includes(x)?a.filter(y=>y!==x):[...a,x];redo()});
   panel.querySelectorAll('[data-ch]').forEach(b=>b.onclick=()=>{const id=b.dataset.ch,g=id[0]==='e'?CH_EX[+id.slice(1)]:id[0]==='p'?CH_PRES[+id.slice(1)]:charts[+id.slice(1)];
-    st.chart={...CH_DEF0,...JSON.parse(JSON.stringify(g.spec)),f:{...CHF(),...((g.spec.f)||{})}};st.selPt=null;selLink=null;st.chartName=g.name;st.chartDirty=id[0]!=='u';if(g.spec.style)Object.assign(st,g.spec.style);chartView();save();text();layout()});
+    st.chart={...CH_DEF0,...JSON.parse(JSON.stringify(g.spec)),f:{...CHF(),...((g.spec.f)||{})}};st.selPt=null;selLink=null;st.chartName=g.name;st.chartDirty=id[0]!=='u';if(g.spec.style){Object.assign(st,{colors:{}},g.spec.style)}applyTheme();chartView();save();text();layout()});
   let armed=null;panel.querySelectorAll('[data-chx]').forEach(b=>b.onclick=()=>{const i=+b.dataset.chx;if(armed!==i){armed=i;b.textContent='Delete?';return}charts.splice(i,1);saveCharts();text()});
   const keep=asNew=>{const nm=($('cb-name').value||'').trim();if(!nm){$('cb-msg').textContent='Give it a name first.';$('cb-name').focus();return}
     const i=charts.findIndex(g=>g.name===nm);if(asNew&&i>=0){$('cb-msg').textContent='That name is taken: change it.';return}
@@ -1052,6 +1055,7 @@ function text0(){if(st.ui==='build'){builderPanel();return}const T=shownTests(),
   ${camBox()}
   <h3>Picture</h3>
   <div class="fd-chips"><small>Colours</small>${chip('th','brand','Export palette',st.theme!=='site','Blue #19398E, light blue #7A90C4 and orange #D97B42, with accents made from them: tones run blue → orange, middle receiver light blue, far receiver orange.')}${chip('th','site','Site colours',st.theme==='site','The colours used on the rest of the site.')}<span class="fd-pal">${['#0E2463','#19398E','#4A64A9','#7A90C4','#B9C6E3','#F0B48C','#D97B42','#A85524'].map(c=>`<i style="background:${c}"></i>`).join('')}</span></div>
+  ${colourEditor()}
   <div class="fd-chips"><small>Background</small>${chip('bg','black','Black',st.bg==='black','Saved on black, like the screen.')}${chip('bg','white','White',st.bg==='white','Dark ink lines and mist on white, for print and light layouts. The screen shows it too.')}${chip('bg','clear','Transparent',st.bg==='clear','Saved with no background: only the lines and smoke, to lay over other images (screen or add blend mode works best).')}</div>
   <div class="fd-chips"><small>Size</small>${[1,2,4].map(k=>chip('sc',k,k+'×',st.scale===k,k===1?'Same size as on screen.':k+'× the size on screen, for print. A big sheet is kept under 15,000 px a side.')).join('')}</div>
   <div class="fd-save">${big!=null||st.layout==='overlay'||isAgg()?`<button class="pri" id="fd-one" ${tt('Save this view','A PNG of the open test (or the overlay), at the angle you turned it to.')}>Save this view</button>`:''}<button id="fd-sheet" ${T.length?'':'disabled'} ${tt('Save sheet','A PNG of every shown test side by side, in the columns above.')}>Save sheet · ${T.length}</button></div>
@@ -1098,7 +1102,23 @@ const BRAND={tone:['#19398E','#4A64A9','#7A90C4','#E3A178','#D97B42'],
   pc:['#F2F1EC','#0E2463','#19398E','#4A64A9','#7A90C4','#B9C6E3','#D97B42','#F0B48C','#A85524','#111114']};
 const SITE={tone:[...TONECOL],geoms:Object.fromEntries(GEOMS.map(g=>[g[0],g[2]])),col:{...COL},mat:{...MATCOL},spk:[...SPKCOLS],pc:[...PCOLS]};
 function applyTheme(){const T=st.theme==='site'?SITE:BRAND;TONECOL.splice(0,TONECOL.length,...T.tone);GEOMS.forEach(g=>g[2]=T.geoms[g[0]]);Object.assign(COL,T.col);
-  Object.assign(MATCOL,T.mat);SPKCOLS.splice(0,SPKCOLS.length,...T.spk);PCOLS.splice(0,PCOLS.length,...T.pc);cache.clear()}
+  Object.assign(MATCOL,T.mat);SPKCOLS.splice(0,SPKCOLS.length,...T.spk);PCOLS.splice(0,PCOLS.length,...T.pc);
+  const O=st.colors||{};FREQS.forEach((f,i)=>{if(O.tone&&O.tone[f])TONECOL[i]=O.tone[f]});GEOMS.forEach(g=>{if(O.facade&&O.facade[g[0]])g[2]=O.facade[g[0]]});
+  for(const k in O.receiver||{})COL[k]=O.receiver[k];for(const k in O.material||{})MATCOL[k]=O.material[k];cache.clear()}
+/* every colour the graphs use, each with a picker */
+function colourEditor(){const row=(g,k,label,c)=>`<label class="fd-cl"><input type="color" data-cc="${g}|${k}" value="${c}"><span>${esc(label)}</span></label>`;
+  const set=(t,items)=>`<div class="fd-cls"><small>${t}</small>${items.join('')}</div>`;
+  return`<details class="fd-look fd-ced"${st.colOpen?' open':''}><summary>See and pick colours</summary>
+  ${set('Tones',FREQS.map((f,i)=>row('tone',f,f+' Hz',TONECOL[i])))}
+  ${set('Façades',GEOMS.map(g=>row('facade',g[0],g[1],g[2])))}
+  ${set('Receivers',[row('receiver','mid','Middle',COL.mid),row('receiver','far','Far',COL.far)])}
+  ${set('Materials',MATS.map(([k,l])=>row('material',k,l,MATCOL[k])))}
+  <p style="font-size:11.5px;color:#8d8c92">Click a colour to change it; the graph follows. Sounds take the tones' scale (low = 500 Hz colour, high = 4000 Hz colour). <button id="cc-reset" style="padding:2px 4px">Reset colours</button></p></details>`}
+function colourWire(){const d=panel.querySelector('.fd-ced');if(!d)return;d.ontoggle=()=>{st.colOpen=d.open;save()};
+  panel.querySelectorAll('[data-cc]').forEach(el=>el.oninput=()=>{const[g,k]=el.dataset.cc.split('|');st.colors=st.colors||{};(st.colors[g]=st.colors[g]||{})[k]=el.value;
+    applyTheme();if(st.ui==='build')st.chartDirty=true;else st.gdirty=true;save();repaint()});
+  panel.querySelectorAll('[data-cc]').forEach(el=>el.onchange=()=>{text();layout()});
+  $('cc-reset').onclick=()=>{st.colors={};applyTheme();save();text();layout()}}
 applyTheme();
 PAGES.findings={view,drag:null,
   /* where the labelled points sit on screen (css px, relative to the plot), for scripted checks */
