@@ -570,5 +570,5 @@ PAGES.findings={view,drag:null,
   hide(){on=false;host.hidden=true;ftip.hidden=true;document.documentElement.classList.remove('pg-find')},
   trackers(){return[]},
   tick(t){if(!on)return;const dt=lastSpin?Math.min(.1,(t-lastSpin)/1000):0;lastSpin=t;
-    if((big!=null||ovMode())&&!drag&&!reduceMotion&&(st.spin||st.drift)){if(st.spin)st.yaw+=dt*.3;if(st.drift)driftT+=dt;paintBig(true)}}};
+    if((big!=null||ovMode())&&!drag&&!reduceMotion&&(st.spin||st.drift)){if(st.spin)st.yaw+=dt*.06;if(st.drift)driftT+=dt;paintBig(true)}}};
 })();
