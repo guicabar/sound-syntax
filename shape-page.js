@@ -45,7 +45,7 @@ const zigDepth=a=>ZIG.period/2/Math.tan((a==null?ZIG.fold:a)*Math.PI/360);
 
 /* ---------------------------------------------------------------- state: joints V, cells C = [{F:[{v:[joint ids], skin}]}] */
 const KEY='sound-syntax-voronoi-v2',SKEY='sound-syntax-voronoi-saved-v1';
-const st={W:7,D:7,H:5,vol:250,vmode:'persp',vstyle:'dark',dims:true,secAxis:'front',secPos:.5,show:{poles:true,joints:true,skins:true,floors:true,people:true,grid:true},minFloor:15,minWidth:2.5,storey:2.5,minClear:2.2,snap:true,items:[],add:'person',rot:0,nf:10,seed:1,tool:'grow',h:.5,mat:'foam',shape:'flat',steep:.5,fold:90,turn:0,grow:5,vary:.5,tri:true,lock:true,jit:.4,V:[],C:[]};
+const st={even:.5,jag:.4,lean:0,leanDir:0,roof:'peaked',roofAng:30,roofDir:0,W:7,D:7,H:5,vol:250,vmode:'persp',vstyle:'dark',dims:true,secAxis:'front',secPos:.5,show:{poles:true,joints:true,skins:true,floors:true,people:true,grid:true},minFloor:15,minWidth:2.5,storey:2.5,minClear:2.2,snap:true,items:[],add:'person',rot:0,nf:10,seed:1,tool:'grow',h:.5,mat:'foam',shape:'flat',steep:.5,fold:90,turn:0,grow:5,vary:.5,tri:true,lock:true,jit:.4,V:[],C:[]};
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.V)&&Array.isArray(s.C))Object.assign(st,s);
   else{const o=JSON.parse(localStorage.getItem('sound-syntax-voronoi-v1')||'null');if(o&&Array.isArray(o.V)&&Array.isArray(o.F)){st.V=o.V;st.C=[{F:o.F.map(f=>({v:f.v,skin:f.skin?'fabric':null}))}]}}}catch(e){}
 const toFoam=C=>(C||[]).forEach(c=>c.F.forEach(f=>{if(f.skin==='fabric')f.skin='foam'}));toFoam(st.C);if(st.mat==='fabric')st.mat='foam';if(!['plastic','foam'].includes(st.mat)){st.shape=st.mat.split('-')[0];st.mat=st.mat.split('-')[1]||'foam'}   /* fabric was merged into foam */
@@ -105,8 +105,8 @@ const levelArea=(F,z)=>{const pts=[];for(const P of F)P.forEach((A,k)=>{const B=
 function rawCell(seed){const rnd=rngOf(seed),B=1.8,c=[[-B,-B,-B],[B,-B,-B],[B,B,-B],[-B,B,-B],[-B,-B,B],[B,-B,B],[B,B,B],[-B,B,B]];
   let F=[[0,3,2,1],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]].map(f=>f.map(i=>c[i]));
   const used=[];for(let tries=0;used.length<st.nf&&tries<400;tries++){
-    let best=null,bs=-1;for(let k=0;k<8;k++){const z=rnd()*2-1,a=rnd()*6.283,r=Math.sqrt(1-z*z),dd=[r*Math.cos(a),r*Math.sin(a),z],sp=used.length?Math.min(...used.map(u=>1-dot(u,dd))):1;if(sp>bs){bs=sp;best=dd}}
-    const d=mul(best,2*(.85+rnd()*.45)),n0=F.length,G=cutFaces(F,d,dot(d,d)/2),cap=G.length&&G[G.length-1].every(p=>Math.abs(dot(d,p)-dot(d,d)/2)<1e-6);
+    let best=null,bs=-1;for(let k=0;k<1+Math.round(st.even*15);k++){   /* Even: more candidates, better spread, faces of similar size */const z=rnd()*2-1,a=rnd()*6.283,r=Math.sqrt(1-z*z),dd=[r*Math.cos(a),r*Math.sin(a),z],sp=used.length?Math.min(...used.map(u=>1-dot(u,dd))):1;if(sp>bs){bs=sp;best=dd}}
+    const d=mul(best,2*(1+(rnd()-.5)*1.2*st.jag)),n0=F.length,   /* Jagged: cuts at more varied depths */G=cutFaces(F,d,dot(d,d)/2),cap=G.length&&G[G.length-1].every(p=>Math.abs(dot(d,p)-dot(d,d)/2)<1e-6);
     if(cap&&G.length>=n0-2){F=G;used.push(best)}}
   return F}
 /* stretch to 7 x 7 x 5 m standing on z = 0 */
@@ -118,13 +118,22 @@ const fitBox=F=>{const all=F.flat(),lo=[0,1,2].map(a=>Math.min(...all.map(p=>p[a
 const polyVol=F=>{const all=F.flat(),c=all.reduce((a,p)=>add(a,mul(p,1/all.length)),[0,0,0]);let v=0;for(const P of F)for(let k=1;k+1<P.length;k++)v+=Math.abs(dot(sub(P[0],c),cross(sub(P[k],c),sub(P[k+1],c))))/6;return v};
 const toVolume=F=>{const v=polyVol(F);if(!(st.vol>0)||!v)return F;const s=Math.cbrt(st.vol/v);return F.map(P=>P.map(p=>[p[0]*s,p[1]*s,p[2]*s]))};
 /* cut the bottom off level, as low as the rules allow; null if no level works */
+/* Form character (user): roof type and lean. Roofs are cut in metres, after the cell is stretched to W x D x H, so
+   their angles stay true (the later scaling to the volume is the same in every direction) */
+function roofCut(F){const zs=F.flat().map(p=>p[2]),z0=Math.min(...zs),z1=Math.max(...zs),h=z1-z0,dir=st.roofDir*Math.PI/180,a=st.roofAng*Math.PI/180;
+  if(st.roof==='flat')return cutFaces(F,[0,0,1],z0+.85*h);
+  if(st.roof==='sloped'){const n=[Math.sin(a)*Math.cos(dir),Math.sin(a)*Math.sin(dir),Math.cos(a)];return cutFaces(F,n,dot(n,[0,0,z0+.8*h]))}   /* falls toward Roof direction */
+  let G=F;const apex=[0,0,z1];for(let k=0;k<4;k++){const f=dir+k*Math.PI/2,n=[Math.sin(a)*Math.cos(f),Math.sin(a)*Math.sin(f),Math.cos(a)];const H=cutFaces(G,n,dot(n,apex));if(H.length>=4)G=H}
+  return G}   /* peaked: four planes at Roof angle from level, meeting at the top */
+/* lean: shear the cell so the top moves toward Lean direction; the ground floor stays, and the volume doesn't change */
+const leanPts=(p,base)=>{const t=Math.tan(st.lean*Math.PI/180),d=st.leanDir*Math.PI/180,z=p[2]-(base||0);return[p[0]+t*z*Math.cos(d),p[1]+t*z*Math.sin(d),p[2]]};
 function withFloor(F){const zs=F.flat().map(p=>p[2]),z0=Math.min(...zs),z1=Math.max(...zs);
-  for(let f=.06;f<=.5;f+=.02){const zc=z0+f*(z1-z0),G=toVolume(fitBox(cutFaces(F,[0,0,-1],-zc))),base=G.find(P=>P.every(p=>Math.abs(p[2])<1e-6));if(!base)continue;
+  for(let f=.06;f<=.5;f+=.02){const zc=z0+f*(z1-z0),G=toVolume(roofCut(fitBox(cutFaces(F,[0,0,-1],-zc)))).map(P=>P.map(q=>leanPts(q))),base=G.find(P=>P.every(p=>Math.abs(p[2])<1e-6));if(!base)continue;
     const A=area2(base),W=widthOf(hull2(base));if(A<st.minFloor||W<st.minWidth)continue;
     if(levelArea(G,st.minClear)<HEAD_SHARE*A)continue;return{F:G,A,W}}
   return null}
 function newCell(){let got=null;for(let v=0;v<40&&!got;v++)got=withFloor(rawCell(st.seed*7919+v*104729));
-  if(!got)got={F:toVolume(fitBox(rawCell(st.seed*7919))),A:0,W:0};   /* nothing passed: keep the plain cell */
+  if(!got)got={F:toVolume(roofCut(fitBox(rawCell(st.seed*7919)))).map(P=>P.map(q=>leanPts(q))),A:0,W:0};   /* nothing passed: keep the plain cell */
   const V=[],id=p=>{let i=V.findIndex(q=>len(sub(p,q))<1e-6);if(i<0){V.push(p);i=V.length-1}return i};
   const faces=got.F.map(P=>{const v=[];for(const p of P){const i=id(p);if(v[v.length-1]!==i)v.push(i)}if(v.length>1&&v[0]===v[v.length-1])v.pop();return v}).filter(v=>v.length>=3);
   st.V=V.map(p=>[r4(p[0]),r4(p[1]),r4(Math.max(0,p[2]))]);
@@ -136,15 +145,26 @@ function grow(ci,fi){if(twinOf(ci,fi))return'That face is already shared by two 
   /* the new cell: the face pushed out by Length, scaled, shifted and tilted at random by Variation* */
   const t1=unit(cross(n,Math.abs(n[2])<.9?[0,0,1]:[1,0,0])),t2=cross(n,t1),sc=1+(rnd()-.5)*.9*vr,sh=add(mul(t1,(rnd()-.5)*3*vr),mul(t2,(rnd()-.5)*3*vr)),d=st.grow*(1+(rnd()-.5)*.5*vr);
   const top=P.map(i=>{const p=st.V[i],q=add(add(add(c,mul(sub(p,c),sc)),mul(n,d+(rnd()-.5)*1.6*vr)),add(sh,add(mul(t1,(rnd()-.5)*1.4*vr),mul(t2,(rnd()-.5)*1.4*vr))));
+    const jg=(rnd()-.5)*1.6*st.jag;q[0]+=jg*n[0];q[1]+=jg*n[1];q[2]+=jg*n[2];   /* Jagged: joints at uneven depths */
     q[2]=Math.max(0,q[2]);if(onGround(i)&&st.lock&&n[2]<.5)q[2]=0;st.V.push(q.map(r4));return st.V.length-1});
+  formGrown(P,top);
   const F=[{v:P.slice().reverse(),skin:null}];
   P.forEach((a,k)=>{const b=P[(k+1)%P.length],A=top[k],B=top[(k+1)%P.length];
     if(st.tri){if(rnd()<.5)F.push({v:[a,b,B],skin:null},{v:[a,B,A],skin:null});else F.push({v:[a,b,A],skin:null},{v:[b,B,A],skin:null})}   /* one diagonal per side, either way */
     else F.push({v:[a,b,B,A],skin:null})});
   const cell={F:F.concat([{v:top.slice(),skin:null}])};orient(cell);
-  if(st.tri&&top.length>3){const fi2=cell.F.length-1,tv=cell.F[fi2].v,ct=centroidOf(tv),pk=add(ct,mul(normalOf(tv),(rnd()-.3)*1.2*vr*Math.sqrt(areaOf(tv))*.5));pk[2]=Math.max(0,pk[2]);
-    st.V.push(pk.map(r4));const id=st.V.length-1;cell.F.splice(fi2,1,...tv.map((a,k)=>({v:[a,tv[(k+1)%tv.length],id],skin:null})))}
-  st.C.push(cell);return null}
+  st.C.push(cell);if(st.roof==='peaked')peakGrown(cell,top);return null}
+/* Form character on a grown cell: lean shears its new joints; flat and sloped roofs level or tilt its upper joints */
+function formGrown(P,top){const t=Math.tan(st.lean*Math.PI/180),d=st.leanDir*Math.PI/180,zb=Math.min(...P.map(i=>st.V[i][2]));
+  for(const i of top){const p=st.V[i];p[0]+=t*(p[2]-zb)*Math.cos(d);p[1]+=t*(p[2]-zb)*Math.sin(d)}
+  if(st.roof==='peaked')return;const zs=top.map(i=>st.V[i][2]).sort((a,b)=>a-b),med=zs[Math.floor(zs.length/2)],up=top.filter(i=>st.V[i][2]>=med&&st.V[i][2]>GROUND);if(!up.length)return;
+  const lvl=up.reduce((s,i)=>s+st.V[i][2],0)/up.length,cx=up.reduce((s,i)=>s+st.V[i][0],0)/up.length,cy=up.reduce((s,i)=>s+st.V[i][1],0)/up.length,a=Math.tan(st.roofAng*Math.PI/180),rd=st.roofDir*Math.PI/180;
+  for(const i of up){const p=st.V[i];p[2]=Math.max(0,st.roof==='flat'?lvl:lvl-a*((p[0]-cx)*Math.cos(rd)+(p[1]-cy)*Math.sin(rd)))}}
+/* peaked: the highest face of the new cell gets a point, raised at Roof angle */
+function peakGrown(cell,top){const tops=new Set(top);let best=-1,bz=-1e9;cell.F.forEach((f,k)=>{if(!f.v.every(i=>tops.has(i)))return;const z=centroidOf(f.v)[2];if(z>bz){bz=z;best=k}});
+  if(best<0){cell.F.forEach((f,k)=>{const z=centroidOf(f.v)[2];if(z>bz&&normalOf(f.v)[2]>.2){bz=z;best=k}})}if(best<0)return;
+  const f=cell.F[best],c=centroidOf(f.v),r=Math.sqrt(areaOf(f.v)/Math.PI),pk=add(c,mul(normalOf(f.v),r*Math.tan(st.roofAng*Math.PI/180)));
+  st.V.push(pk.map(r4));const id=st.V.length-1;cell.F.splice(best,1,...f.v.map((a,k)=>({v:[a,f.v[(k+1)%f.v.length],id],skin:null})))}
 function poke(ci,fi){const f=st.C[ci].F[fi],c=centroidOf(f.v),p=add(c,mul(normalOf(f.v),st.h*Math.sqrt(areaOf(f.v))*.6));p[2]=Math.max(0,p[2]);keep();
   st.V.push(p.map(r4));const n=st.V.length-1;replaceFace(ci,fi,f.v.map((a,k)=>[a,f.v[(k+1)%f.v.length],n]))}
 function split(a,b){for(let ci=0;ci<st.C.length;ci++){const fi=st.C[ci].F.findIndex(f=>{const i=f.v.indexOf(a),j=f.v.indexOf(b),m=f.v.length;return i>=0&&j>=0&&(i-j+m)%m!==1&&(j-i+m)%m!==1});
@@ -433,6 +453,11 @@ function text(){
   ${slider('vb-W','W',2,30,.5,st.W,' m')}${slider('vb-D','D',2,30,.5,st.D,' m')}${slider('vb-H','H',2,30,.5,st.H,' m')}
   <label class="vb-row"><span>Volume</span><input type="number" id="vb-vol" min="1" step="1" value="${st.vol}" style="width:100%;background:#000;color:#fff;border:1px solid #3a3a3f;padding:4px 6px;font:inherit;font-size:12px"><b>m³</b></label>
   <p class="vb-hint">W × D × H set the proportions; the cell is then scaled to hold the volume. Used by the next New cell (Grow keeps its own Length).</p>
+  <h3>Form</h3>
+  ${slider('vb-even','Even',0,1,.05,st.even)}${slider('vb-jag','Jagged',0,1,.05,st.jag)}${slider('vb-lean','Lean',0,30,1,st.lean,'°')}${slider('vb-ld','Lean dir',0,355,5,st.leanDir,'°')}
+  <div class="vb-seg" id="vb-roof">${[['peaked','Peaked'],['flat','Flat'],['sloped','Sloped']].map(([v,l])=>`<button data-v="${v}" aria-pressed="${v===st.roof}">${l} roof</button>`).join('')}</div>
+  <div id="vb-roofopts"></div>
+  <p class="vb-hint">Used by the next New cell and Grow (Even only shapes new cells).</p>
   <details class="vb-rules"><summary>Rules for new cells <span style="color:#FFD45E">*</span></summary>
   ${slider('vb-mf','Floor at least',8,30,1,st.minFloor,' m²')}${slider('vb-mw','Width at least',2,4,.1,st.minWidth,' m')}
   <p class="vb-hint">A flat floor on the ground, and at least ${Math.round(HEAD_SHARE*100)}% of it with ${st.minClear} m clear above (Min clear, under Add → Floor).</p></details>
@@ -455,6 +480,8 @@ function text(){
   <div class="vb-save"><input id="vb-name" placeholder="Name this shape" maxlength="40"><button id="vb-save">Save</button></div><ul class="vb-list" id="vb-list"></ul>`;
   panel.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{const n=clamp(st.nf+ +b.dataset.n,4,24);if(n===st.nf)return;st.nf=n;const u=undo.slice();keep();const last=undo.pop();fresh();undo=u.concat([last]);text()});   /* same seed: one cut more or less; Undo brings back what was there */
   $('vb-new').onclick=()=>{st.seed++;fresh()};
+  for(const[id,k,u]of[['vb-even','even',''],['vb-jag','jag',''],['vb-lean','lean','°'],['vb-ld','leanDir','°']]){const el=$(id);el.oninput=()=>{st[k]=+el.value;$(id+'-v').textContent=st[k]+u;save()}}
+  $('vb-roof').querySelectorAll('button').forEach(b=>b.onclick=()=>{st.roof=b.dataset.v;$('vb-roof').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));renderRoof();save()});renderRoof();
   for(const k of['W','D','H'])$('vb-'+k).oninput=()=>{st[k]=+$('vb-'+k).value;$('vb-'+k+'-v').textContent=st[k]+' m';save()};
   $('vb-vol').onchange=()=>{const v=+$('vb-vol').value;if(v>0){st.vol=v;save()}else $('vb-vol').value=st.vol};
   $('vb-views').querySelectorAll('button').forEach(b=>b.onclick=()=>{setView(b.dataset.v);$('vb-views').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));renderSec();save()});
@@ -474,6 +501,9 @@ function text(){
   $('vb-obj').onclick=exportObj;
   $('vb-save').onclick=saveShape;$('vb-name').onkeydown=e=>{if(e.key==='Enter')saveShape()};
   renderOpts();hint();renderStats();renderSaved()}
+function renderRoof(){const box=$('vb-roofopts');if(!box)return;if(st.roof==='flat'){box.innerHTML='';return}
+  box.innerHTML=slider('vb-ra','Roof angle',5,60,1,st.roofAng,'°')+slider('vb-rd','Roof dir',0,355,5,st.roofDir,'°');
+  $('vb-ra').oninput=()=>{st.roofAng=+$('vb-ra').value;$('vb-ra-v').textContent=st.roofAng+'°';save()};$('vb-rd').oninput=()=>{st.roofDir=+$('vb-rd').value;$('vb-rd-v').textContent=st.roofDir+'°';save()}}
 function renderSec(){const box=$('vb-sec');if(!box)return;if(st.vmode!=='section'){box.innerHTML='';return}
   box.innerHTML=`<div class="vb-seg" id="vb-secax"><button data-v="front" aria-pressed="${st.secAxis==='front'}">Cut front to back</button><button data-v="right" aria-pressed="${st.secAxis==='right'}">Cut side to side</button></div>`+slider('vb-sp','Cut at',0,1,.01,st.secPos);
   $('vb-secax').querySelectorAll('button').forEach(b=>b.onclick=()=>{st.secAxis=b.dataset.v;setView('section');renderSec();save()});
