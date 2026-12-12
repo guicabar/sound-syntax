@@ -45,7 +45,7 @@ const zigDepth=a=>ZIG.period/2/Math.tan((a==null?ZIG.fold:a)*Math.PI/360);
 
 /* ---------------------------------------------------------------- state: joints V, cells C = [{F:[{v:[joint ids], skin}]}] */
 const KEY='sound-syntax-voronoi-v2',SKEY='sound-syntax-voronoi-saved-v1';
-const st={minFloor:15,minWidth:2.5,storey:2.5,minClear:2.2,snap:true,items:[],add:'person',rot:0,nf:10,seed:1,tool:'grow',h:.5,mat:'foam',shape:'flat',steep:.5,fold:90,turn:0,grow:5,vary:.5,tri:true,lock:true,jit:.4,V:[],C:[]};
+const st={vmode:'persp',vstyle:'dark',dims:true,secAxis:'front',secPos:.5,show:{poles:true,joints:true,skins:true,floors:true,people:true,grid:true},minFloor:15,minWidth:2.5,storey:2.5,minClear:2.2,snap:true,items:[],add:'person',rot:0,nf:10,seed:1,tool:'grow',h:.5,mat:'foam',shape:'flat',steep:.5,fold:90,turn:0,grow:5,vary:.5,tri:true,lock:true,jit:.4,V:[],C:[]};
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.V)&&Array.isArray(s.C))Object.assign(st,s);
   else{const o=JSON.parse(localStorage.getItem('sound-syntax-voronoi-v1')||'null');if(o&&Array.isArray(o.V)&&Array.isArray(o.F)){st.V=o.V;st.C=[{F:o.F.map(f=>({v:f.v,skin:f.skin?'fabric':null}))}]}}}catch(e){}
 const toFoam=C=>(C||[]).forEach(c=>c.F.forEach(f=>{if(f.skin==='fabric')f.skin='foam'}));toFoam(st.C);if(st.mat==='fabric')st.mat='foam';if(!['plastic','foam'].includes(st.mat)){st.shape=st.mat.split('-')[0];st.mat=st.mat.split('-')[1]||'foam'}   /* fabric was merged into foam */
@@ -247,15 +247,15 @@ function skinGeo(list,rep){const pos=[],uv=[],grp=[];   /* grp: which dome each 
   for(let i=0;i<pos.length;i++){if(grp[i]<0)continue;const a=acc.get(key(i)),l=Math.hypot(a[0],a[1],a[2])||1;N.setXYZ(i,a[0]/l,a[1]/l,a[2]/l)}
   N.needsUpdate=true;return geo}
 function draw(){disposeGroup(g);E=edges();const up=new THREE.Vector3(0,1,0),del=st.tool==='remove';
-  E.forEach((e,i)=>{const a=T(st.V[e.a]),b=T(st.V[e.b]),d=b.clone().sub(a),hot=hover&&hover.type==='edge'&&hover.i===i;
+  E.forEach((e,i)=>{if(!st.show.poles)return;const a=T(st.V[e.a]),b=T(st.V[e.b]),d=b.clone().sub(a),hot=hover&&hover.type==='edge'&&hover.i===i;
     const m=new THREE.Mesh(poleGeo,hot?(del?steelDel:steelHi):steel);m.position.copy(a).add(b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(up,d.clone().normalize());m.scale.set(1,d.length(),1);g.add(m)});
-  st.V.forEach((p,i)=>{const hot=hover&&hover.type==='joint'&&hover.i===i,m=new THREE.Mesh(nodeGeo,selA===i||selJ===i?steelSel:hot?(del?steelDel:steelHi):steel);m.position.copy(T(p));if(hot||selA===i||selJ===i)m.scale.setScalar(1.6);g.add(m);
+  st.V.forEach((p,i)=>{if(!st.show.joints)return;const hot=hover&&hover.type==='joint'&&hover.i===i,m=new THREE.Mesh(nodeGeo,selA===i||selJ===i?steelSel:hot?(del?steelDel:steelHi):steel);m.position.copy(T(p));if(hot||selA===i||selJ===i)m.scale.setScalar(1.6);g.add(m);
     if(onGround(i)){const pl=new THREE.Mesh(plateGeo,plateMat);pl.rotation.x=Math.PI/2;pl.position.set(p[0]*K,p[1]*K,.006);g.add(pl)}});
   /* skins: each shared face once */
   const by={},seen=new Set();
   st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>{if(!f.skin||!SKINS[f.skin]||f.tw)return;const s=sig(f.v);if(seen.has(s))return;seen.add(s);(by[SKINS[f.skin].kind]=by[SKINS[f.skin].kind]||[]).push([ci,fi])}));
   const REP={plastic:1,glass:1,cloth:glass.userData.rep};
-  for(const[k,list]of Object.entries(by))g.add(new THREE.Mesh(skinGeo(list,REP[k]),skinMat[k]));
+  if(st.show.skins)for(const[k,list]of Object.entries(by))g.add(new THREE.Mesh(skinGeo(list,REP[k]),skinMat[k]));
   const all=[];st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>all.push([ci,fi])));pick=new THREE.Mesh(fan(all,true),pickMat);g.add(pick);
   const sf=selF.filter(([c,i])=>st.C[c]&&st.C[c].F[i]);if(sf.length){g.add(new THREE.Mesh(fan(sf,false),selMat));
     const L=[];for(const[c,i]of sf){const v=st.C[c].F[i].v;v.forEach((a,k)=>L.push(T(st.V[a]),T(st.V[v[(k+1)%v.length]])))}g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(L),selLine))}
@@ -266,6 +266,8 @@ function draw(){disposeGroup(g);E=edges();const up=new THREE.Vector3(0,1,0),del=
    (a cell cut level at a height, with an optional loft opening) */
 const ITEMS={person:'Person',floor:'Floor'};
 const SLAB=.2;
+/* the person as boxes [w, d, h, x, y, z] in metres (legs, body, arms); the head is drawn on top at 1.62 m */
+const PERSON=[[.13,.14,.86,-.09,0,.43],[.13,.14,.86,.09,0,.43],[.4,.22,.6,0,0,1.16],[.09,.11,.6,-.255,0,1.13],[.09,.11,.6,.255,0,1.13],[.2,.2,.22,0,0,1.62]];
 const im=o=>{const m=new THREE.MeshStandardMaterial(Object.assign({roughness:.8,metalness:0},o));m.shared=true;return m};
 const personMat=im({color:0xE4E4E4}),slabMat=im({color:0x9C9A96});
 /* a level cut through a cell: where its poles cross height z, wrapped in a convex outline */
@@ -301,9 +303,9 @@ const cellZ=c=>{const zs=[...new Set(st.C[c].F.flatMap(f=>f.v))].map(i=>st.V[i][
 const snapZ=(v,c)=>{const[lo,hi]=cellZ(c);if(!st.snap)return clamp(v,lo,hi);let z=Math.round(v/st.storey)*st.storey;if(z>hi)z-=st.storey;if(z<lo)z+=st.storey;return z<lo||z>hi?clamp(v,lo,hi):z};
 const tight=it=>{const c=clear(it);return c.below<st.minClear||c.above<st.minClear};
 function drawItems(){itemMeshes=[];
-  st.items.forEach((it,idx)=>{let g2;
+  st.items.forEach((it,idx)=>{let g2;if(it.type==='floor'&&!st.show.floors||it.type==='person'&&!st.show.people)return;
     if(it.type==='person'){g2=placed(it.p,it.rot);   /* 1.75 m */
-      g2.add(box(.13,.14,.86,personMat,-.09,0,.43),box(.13,.14,.86,personMat,.09,0,.43),box(.4,.22,.6,personMat,0,0,1.16),box(.09,.11,.6,personMat,-.255,0,1.13),box(.09,.11,.6,personMat,.255,0,1.13));
+      for(const b of PERSON)g2.add(box(...b.slice(0,3),personMat,...b.slice(3)));
       const hd=new THREE.Mesh(new THREE.IcosahedronGeometry(.11,0),personMat);hd.position.set(0,0,1.62);g2.add(hd)}
     else if(it.type==='floor'){const{P,edge}=floorShape(it);if(P.length<3)return;const sh=new THREE.Shape(P.map(q=>new THREE.Vector2(q[0],q[1])));
       g2=new THREE.Group();g2.scale.setScalar(K);const m=new THREE.Mesh(new THREE.ExtrudeGeometry(sh,{depth:SLAB,bevelEnabled:false}),idx===selI?slabSel:tight(it)?slabWarn:slabMat);m.position.z=it.z-SLAB;g2.add(m);
@@ -398,6 +400,9 @@ style.textContent=`.vb-tip{position:absolute;z-index:5;max-width:300px;backgroun
 .vb-hint{font-size:12.5px;color:var(--mute);margin:0 0 6px;min-height:1.4em}.vb-hint.warn{color:#FFD45E}
 .vb-sw{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px;vertical-align:-1px}
 .vb-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}.vb-stats div{border:1px solid #1f1f24;padding:8px 6px;display:grid;gap:2px}.vb-stats b{font:700 15px var(--wide);color:#fff;font-variant-numeric:tabular-nums}.vb-stats span{font-size:10px;color:#77767A;letter-spacing:.06em;text-transform:uppercase}
+.vb-layers{display:grid;grid-template-columns:repeat(3,1fr);gap:0 8px;margin:4px 0 8px}
+#vb-dims{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;overflow:visible}#vb-dims line,#vb-dims path{stroke:#cfcec8;stroke-width:.8;fill:none}#vb-dims .ext{stroke-opacity:.5}#vb-dims .gl{stroke-width:1.4}#vb-dims .lv{fill:#cfcec8;stroke:none}#vb-dims text{fill:#cfcec8;font-size:11px;font-family:var(--sans)}
+body.vb-white #vb-dims line,body.vb-white #vb-dims path{stroke:#111}body.vb-white #vb-dims .lv{fill:#111}body.vb-white #vb-dims text{fill:#111}body.vb-white #hudL,body.vb-white #hudL *,body.vb-white #hudB{color:#222!important}body.vb-white #frame{opacity:.25}
 .vb-rules summary{cursor:pointer;font-size:12px;color:var(--mute);margin:2px 0 6px}.vb-kv{font-size:12.5px;color:#cfcec8;line-height:1.6;margin:8px 0 0}.vb-kv span{color:var(--mute)}
 .vb-save{display:flex;gap:6px;margin:4px 0}.vb-save input{flex:1;min-width:0;background:#000;color:#fff;border:1px solid #3a3a3f;padding:6px 8px;font:inherit;font-size:13px}.vb-save button{border:1px solid #55545a;color:#fff;padding:6px 10px}
 .vb-list{list-style:none;margin:0;padding:0;max-height:220px;overflow-y:auto}.vb-list li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center;padding:5px 0;border-bottom:1px solid #1a1a1e;font-size:12.5px}
@@ -431,11 +436,22 @@ function text(){
   <div class="vb-seg"><button id="vb-undo">Undo</button><button id="vb-mirror" title="Copy the whole frame across a vertical plane and join it">Mirror</button><button id="vb-jit" title="Move every joint a little at random">Jitter</button><button id="vb-obj" title="Joints, poles and faces as an .obj file for Rhino">Export OBJ</button></div>
   ${slider('vb-j','Jitter',.1,1.5,.1,st.jit,' m')}
   <label class="vb-chk"><input type="checkbox" id="vb-lock" ${st.lock?'checked':''}> Keep ground joints on the ground</label>
+  <h3>Drawing</h3>
+  <div class="vb-seg" id="vb-views">${Object.entries(VIEWS).map(([k,l])=>`<button data-v="${k}" aria-pressed="${k===st.vmode}">${l}</button>`).join('')}</div>
+  <div id="vb-sec"></div>
+  <div class="vb-seg" id="vb-style"><button data-v="dark" aria-pressed="${st.vstyle==='dark'}">Dark</button><button data-v="white" aria-pressed="${st.vstyle==='white'}">Drawing</button></div>
+  <div class="vb-layers">${[['poles','Poles'],['joints','Joints'],['skins','Skins'],['floors','Floors'],['people','People'],['grid','Grid']].map(([k,l])=>`<label class="vb-chk"><input type="checkbox" data-l="${k}" ${st.show[k]?'checked':''}> ${l}</label>`).join('')}<label class="vb-chk"><input type="checkbox" id="vb-dimchk" ${st.dims?'checked':''}> Dimensions</label></div>
+  <div class="vb-seg"><button id="vb-png" title="The drawing area as a high-resolution picture, with dimensions">Export PNG</button><button id="vb-svg" title="Linework for Illustrator; save as PDF from there">Export SVG</button></div>
   <h3>Shape</h3><div id="vb-stats"></div>
   <h3>Saved shapes</h3>
   <div class="vb-save"><input id="vb-name" placeholder="Name this shape" maxlength="40"><button id="vb-save">Save</button></div><ul class="vb-list" id="vb-list"></ul>`;
   panel.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{const n=clamp(st.nf+ +b.dataset.n,4,24);if(n===st.nf)return;st.nf=n;const u=undo.slice();keep();const last=undo.pop();fresh();undo=u.concat([last]);text()});   /* same seed: one cut more or less; Undo brings back what was there */
   $('vb-new').onclick=()=>{st.seed++;fresh()};
+  $('vb-views').querySelectorAll('button').forEach(b=>b.onclick=()=>{setView(b.dataset.v);$('vb-views').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));renderSec();save()});
+  $('vb-style').querySelectorAll('button').forEach(b=>b.onclick=()=>{st.vstyle=b.dataset.v;$('vb-style').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));applyStyle();save()});
+  panel.querySelectorAll('[data-l]').forEach(el=>el.onchange=()=>{st.show[el.dataset.l]=el.checked;applyStyle();draw();save()});
+  $('vb-dimchk').onchange=()=>{st.dims=$('vb-dimchk').checked;save()};
+  $('vb-png').onclick=exportPng;$('vb-svg').onclick=exportSvg;renderSec();
   $('vb-mf').oninput=()=>{st.minFloor=+$('vb-mf').value;$('vb-mf-v').textContent=st.minFloor+' m²';save()};
   $('vb-mw').oninput=()=>{st.minWidth=+$('vb-mw').value;$('vb-mw-v').textContent=st.minWidth+' m';save()};
   ruleTxt();
@@ -448,6 +464,10 @@ function text(){
   $('vb-obj').onclick=exportObj;
   $('vb-save').onclick=saveShape;$('vb-name').onkeydown=e=>{if(e.key==='Enter')saveShape()};
   renderOpts();hint();renderStats();renderSaved()}
+function renderSec(){const box=$('vb-sec');if(!box)return;if(st.vmode!=='section'){box.innerHTML='';return}
+  box.innerHTML=`<div class="vb-seg" id="vb-secax"><button data-v="front" aria-pressed="${st.secAxis==='front'}">Cut front to back</button><button data-v="right" aria-pressed="${st.secAxis==='right'}">Cut side to side</button></div>`+slider('vb-sp','Cut at',0,1,.01,st.secPos);
+  $('vb-secax').querySelectorAll('button').forEach(b=>b.onclick=()=>{st.secAxis=b.dataset.v;setView('section');renderSec();save()});
+  $('vb-sp').oninput=()=>{st.secPos=+$('vb-sp').value;const{pos}=secPlane();$('vb-sp-v').textContent=pos.toFixed(1)+' m';clipSection();save()}}
 function renderOpts(){const box=$('vb-opts');if(!box)return;
   if(st.tool==='grow'){box.innerHTML=slider('vb-g','Length',2,10,.5,st.grow,' m')+slider('vb-v','Variation',0,1,.05,st.vary)+`<label class="vb-chk"><input type="checkbox" id="vb-tri" ${st.tri?'checked':''}> Triangulate the new cell</label>`;
     $('vb-g').oninput=()=>{st.grow=+$('vb-g').value;$('vb-g-v').textContent=st.grow+' m';save()};
@@ -528,12 +548,86 @@ addEventListener('keydown',e=>{if(!shown||st.tool!=='move'||selJ==null||!st.V[se
   const now=performance.now();if(now-lastKey>800)keep();lastKey=now;
   st.V[selJ]=p.map(r4);changed()});
 
+/* ---------------------------------------------------------------- drawings: flat true-scale views (axo, plan, four elevations, a
+   section), a white drawing style, dimensions, layers, and PNG / SVG export of what is on screen */
+const persp=view.camera,ortho=new THREE.OrthographicCamera(-1,1,1,-1,.01,500);
+const VIEWS={persp:'3D',axo:'Axo',plan:'Plan',front:'Front',right:'Right',back:'Back',left:'Left',section:'Section'};
+/* where each flat view looks from, in the frame's own axes (z up), and which way is up on screen */
+const LOOK={axo:{d:[1,-1,1],up:[0,0,1]},plan:{d:[0,0,1],up:[0,1,0]},front:{d:[0,-1,0],up:[0,0,1]},right:{d:[1,0,0],up:[0,0,1]},back:{d:[0,1,0],up:[0,0,1]},left:{d:[-1,0,0],up:[0,0,1]}};
+const toWorld=v=>new THREE.Vector3(v[0],v[2],-v[1]);   /* the frame's z-up axes in the scene's y-up axes */
+let perspSaved=null,orthoHalf=1;
+function bounds(){const P=st.V.concat(st.items.filter(i=>i.p).map(i=>i.p));const lo=[0,1,2].map(a=>Math.min(...P.map(p=>p[a]))),hi=[0,1,2].map(a=>Math.max(...P.map(p=>p[a])));return{lo,hi,c:lo.map((v,a)=>(v+hi[a])/2)}}
+function secPlane(){const b=bounds(),a=st.secAxis==='front'?1:0,pos=b.lo[a]+(b.hi[a]-b.lo[a])*st.secPos;return{a,pos}}
+function setView(m){const was=st.vmode;st.vmode=m;renderer.clippingPlanes=[];
+  if(was==='persp'&&m!=='persp')perspSaved={p:persp.position.clone(),t:view.controls.target.clone()};
+  if(m==='persp'){persp.up.set(0,1,0);view.camera=persp;view.controls.object=persp;view.controls.enableRotate=true;if(perspSaved){persp.position.copy(perspSaved.p);view.controls.target.copy(perspSaved.t)}view.controls.update();resize();applyStyle();return}
+  const b=bounds(),L=LOOK[m==='section'?st.secAxis:m],c=view.root.localToWorld(T(b.c)),dw=toWorld(L.d).normalize(),R=Math.max(...[0,1,2].map(a=>b.hi[a]-b.lo[a]))*K;
+  ortho.up.copy(toWorld(L.up));ortho.position.copy(c).addScaledVector(dw,60);ortho.zoom=1;orthoHalf=R*.85;view.camera=ortho;view.controls.object=ortho;view.controls.target.copy(c);view.controls.enableRotate=m==='axo';ortho.lookAt(c);view.controls.update();
+  if(m==='section')clipSection();resize();applyStyle()}
+function clipSection(){const{a,pos}=secPlane(),n=a===1?[0,1,0]:[-1,0,0],wn=toWorld(n),pl=new THREE.Plane(wn,0);pl.constant=-wn.dot(toWorld(a===1?[0,pos*K,0]:[pos*K,0,0]));renderer.clippingPlanes=[pl]}
+/* keep the flat camera's frustum matched to the canvas */
+function fitOrtho(){if(view.camera!==ortho)return;const w=canvas.clientWidth||1,h=canvas.clientHeight||1,a=w/h;if(ortho.top!==orthoHalf||Math.abs(ortho.right-orthoHalf*a)>1e-9){ortho.top=orthoHalf;ortho.bottom=-orthoHalf;ortho.left=-orthoHalf*a;ortho.right=orthoHalf*a;ortho.updateProjectionMatrix()}}
+/* drawing style: white background, near-black poles, white model */
+const STYLE_MATS=()=>[[steel,{color:0x1b1c1f,metalness:0,roughness:1}],[plateMat,{color:0x1b1c1f,metalness:0}],[skinMat.plastic,{color:0xffffff,roughness:1}],[skinMat.cloth,{map:null,bumpMap:null,color:0xf1efe9,opacity:.95}],[skinMat.glass,{color:0xcfe6f7,opacity:.45}],[slabMat,{color:0xdedcd8}],[personMat,{color:0xffffff}]];
+let styleSaved=null;
+function applyStyle(){const white=st.vstyle==='white';
+  if(!styleSaved)styleSaved=STYLE_MATS().map(([m,o])=>[m,Object.fromEntries(Object.keys(o).map(k=>[k,m[k]&&m[k].isColor?m[k].getHex():m[k]]))]);
+  STYLE_MATS().forEach(([m,o],i)=>{const src=white?o:styleSaved[i][1];for(const[k,v]of Object.entries(src)){if(k==='color')m.color.setHex(v);else m[k]=v}m.needsUpdate=true});
+  view.scene.background=white?new THREE.Color(0xffffff):null;grid.material.transparent=true;grid.material.opacity=white?.12:.6;grid.visible=st.show.grid;
+  document.body.classList.toggle('vb-white',white&&shown)}
+/* dimensions on the flat views: overall sizes and floor levels */
+const dimSvg=document.createElementNS('http://www.w3.org/2000/svg','svg');dimSvg.id='vb-dims';stage.appendChild(dimSvg);
+const scr=p=>{const r=canvas.getBoundingClientRect(),w=view.root.localToWorld(T(p)).project(view.camera);return[(w.x+1)/2*r.width,(1-w.y)/2*r.height,w.z]};
+/* a dimension from screen point a to b, set off by off px to the right of the direction a -> b, with slash ticks,
+   extension lines back to the object and the label outside */
+function dimLine(a,b,label,off){const dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy)||1,ux=dx/L,uy=dy/L,nx=-uy,ny=ux,A=[a[0]+nx*off,a[1]+ny*off],B=[b[0]+nx*off,b[1]+ny*off],e=Math.sign(off)*5,t=4;
+  const ang=Math.atan2(dy,dx)*180/Math.PI,rot=ang>90?ang-180:ang<-90?ang+180:ang,mx=(A[0]+B[0])/2+nx*Math.sign(off)*11,my=(A[1]+B[1])/2+ny*Math.sign(off)*11;
+  const sl=P=>`<line x1="${P[0]-(ux-nx)*t}" y1="${P[1]-(uy-ny)*t}" x2="${P[0]+(ux-nx)*t}" y2="${P[1]+(uy-ny)*t}"/>`;
+  return`<line x1="${A[0]-ux*6}" y1="${A[1]-uy*6}" x2="${B[0]+ux*6}" y2="${B[1]+uy*6}"/>`+
+    `<line class="ext" x1="${a[0]+nx*e}" y1="${a[1]+ny*e}" x2="${A[0]+nx*e}" y2="${A[1]+ny*e}"/><line class="ext" x1="${b[0]+nx*e}" y1="${b[1]+ny*e}" x2="${B[0]+nx*e}" y2="${B[1]+ny*e}"/>`+sl(A)+sl(B)+
+    `<text x="${mx}" y="${my}" transform="rotate(${rot} ${mx} ${my})" text-anchor="middle" dominant-baseline="middle">${label}</text>`}
+function drawDims(){const m=st.vmode,flat=m!=='persp'&&m!=='axo';if(!shown||!st.dims||!flat||!st.V.length){dimSvg.innerHTML='';return}
+  const b=bounds(),{lo,hi}=b,f=n=>n.toFixed(2)+' m';let o='';
+  if(m==='plan'){o+=dimLine(scr([lo[0],lo[1],0]),scr([hi[0],lo[1],0]),f(hi[0]-lo[0]),28);o+=dimLine(scr([hi[0],lo[1],0]),scr([hi[0],hi[1],0]),f(hi[1]-lo[1]),28)}
+  else{const ax=m==='front'||m==='back'||(m==='section'&&st.secAxis==='front')?0:1,o2=ax?0:1,side=(m==='back'||m==='left')?-1:1,mid=(lo[o2]+hi[o2])/2,P=(t,z)=>{const q=[0,0,z];q[ax]=t;q[o2]=mid;return q};
+    const A=scr(P(lo[ax],0)),B=scr(P(hi[ax],0)),[l,r]=A[0]<B[0]?[lo[ax],hi[ax]]:[hi[ax],lo[ax]];
+    o+=dimLine(scr(P(l,0)),scr(P(r,0)),f(hi[ax]-lo[ax]),30);o+=dimLine(scr(P(r,0)),scr(P(r,hi[2])),f(hi[2]),30);
+    const lv=[0,...st.items.filter(i=>i.type==='floor').map(i=>i.z)],G=scr(P(l,0)),G2=scr(P(r,0));o+=`<line x1="${G[0]-30}" y1="${G[1]}" x2="${G2[0]+30}" y2="${G2[1]}" class="gl"/>`;
+    for(const z of[...new Set(lv)]){const q=scr(P(l,z));o+=`<path d="M${q[0]-20} ${q[1]}l-6 -8h12z" class="lv"/><line x1="${q[0]-40}" y1="${q[1]}" x2="${q[0]-8}" y2="${q[1]}"/><text x="${q[0]-44}" y="${q[1]-4}" text-anchor="end">${z?'+'+z.toFixed(2):'±0.00'}</text>`}}
+  dimSvg.innerHTML=o}
+/* export: a picture of the drawing area (the canvas left of the panel), with the dimensions */
+const download=(href,name)=>{const a=document.createElement('a');a.href=href;a.download=name;document.body.appendChild(a);a.click();a.remove()};
+function exportPng(){const pr=renderer.getPixelRatio();renderer.setPixelRatio(pr*2);resize();fitOrtho();view.controls.update();renderer.render(view.scene,view.camera);
+  const W=canvas.width,H=canvas.height,cw=canvas.clientWidth,dw=Math.round(W*(cw-panelWidth())/cw),c2=document.createElement('canvas');c2.width=dw;c2.height=H;const x=c2.getContext('2d');
+  x.fillStyle=st.vstyle==='white'?'#fff':'#000';x.fillRect(0,0,dw,H);x.drawImage(canvas,0,0,dw,H,0,0,dw,H);renderer.setPixelRatio(pr);resize();
+  const col=st.vstyle==='white'?'#111':'#cfcec8',img=new Image(),svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${cw}" height="${canvas.clientHeight}"><style>line,path{stroke:${col};stroke-width:.8;fill:none}.ext{stroke-opacity:.5}.gl{stroke-width:1.4}.lv{fill:${col};stroke:none}text{fill:${col};font:11px Helvetica,Arial,sans-serif}</style>${dimSvg.innerHTML}</svg>`;
+  img.onload=()=>{x.drawImage(img,0,0,cw*W/cw,canvas.clientHeight*H/canvas.clientHeight);download(c2.toDataURL('image/png'),`voronoi-${st.vmode}.png`)};
+  img.onerror=()=>download(c2.toDataURL('image/png'),`voronoi-${st.vmode}.png`);img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg)}
+/* SVG linework: skins, floors, people and poles projected from the current view, drawn back to front; a section drops
+   (or cuts) what lies in front of the cut */
+function exportSvg(){const cw=canvas.clientWidth-panelWidth(),ch=canvas.clientHeight,els=[];
+  const sec=st.vmode==='section'?secPlane():null,keepSide=p=>!sec||(sec.a===1?p[1]>=sec.pos-1e-9:p[0]<=sec.pos+1e-9);
+  const sd=p=>sec?(sec.a===1?p[1]-sec.pos:sec.pos-p[0]):1,clipPoly=P=>{if(!sec)return P;const o=[];P.forEach((A,k)=>{const B=P[(k+1)%P.length],a=sd(A),b=sd(B);if(a>=0)o.push(A);if((a>=0)!==(b>=0)){const t=a/(a-b);o.push([A[0]+(B[0]-A[0])*t,A[1]+(B[1]-A[1])*t,A[2]+(B[2]-A[2])*t])}});return o};
+  const poly=(P,fill,stroke,op)=>{P=clipPoly(P);if(P.length<3)return;const S=P.map(scr),z=S.reduce((a,q)=>a+q[2],0)/S.length;els.push({z,s:`<polygon points="${S.map(q=>q[0].toFixed(1)+','+q[1].toFixed(1)).join(' ')}" fill="${fill}"${op?` fill-opacity="${op}"`:''} stroke="${stroke}" stroke-width=".6"/>`})};
+  const FILL={plastic:'#ffffff',cloth:'#efece4',glass:'#d6ebfa'};
+  if(st.show.skins){const seen=new Set();st.C.forEach(c=>c.F.forEach(f=>{if(!f.skin||!SKINS[f.skin]||f.tw)return;const k=sig(f.v);if(seen.has(k))return;seen.add(k);const kd=SKINS[f.skin].kind;poly(f.v.map(i=>st.V[i]),FILL[kd],'#555',kd==='glass'?.6:0)}))}
+  if(st.show.floors)st.items.filter(i=>i.type==='floor').forEach(it=>{const P=floorShape(it).P;if(P.length>2)poly(P.map(q=>[q[0],q[1],it.z]),'#d9d7d2','#222')});
+  if(st.show.people)st.items.filter(i=>i.type==='person').forEach(it=>{const r=(it.rot||0)*Math.PI/180,cs=Math.cos(r),sn=Math.sin(r);
+    for(const[w,d,h,x,y,z]of PERSON){const C=[];for(const sx of[-1,1])for(const sy of[-1,1])for(const sz of[-1,1]){const lx=x+sx*w/2,ly=y+sy*d/2;C.push([it.p[0]+lx*cs-ly*sn,it.p[1]+lx*sn+ly*cs,it.p[2]+z+sz*h/2])}
+      if(!C.every(keepSide))continue;const S=C.map(scr),H2=hull2(S.map(q=>[q[0],q[1]]));els.push({z:S.reduce((a,q)=>a+q[2],0)/8,s:`<polygon points="${H2.map(q=>q[0].toFixed(1)+','+q[1].toFixed(1)).join(' ')}" fill="#fff" stroke="#111" stroke-width=".8"/>`})}});
+  if(st.show.poles)E.forEach(e=>{let A=st.V[e.a],B=st.V[e.b];if(sec){const a=sd(A),b=sd(B);if(a<0&&b<0)return;if(a<0||b<0){const t=a/(a-b),X=[A[0]+(B[0]-A[0])*t,A[1]+(B[1]-A[1])*t,A[2]+(B[2]-A[2])*t];if(a<0)A=X;else B=X}}
+    const a=scr(A),b=scr(B);els.push({z:(a[2]+b[2])/2-1e-4,s:`<line x1="${a[0].toFixed(1)}" y1="${a[1].toFixed(1)}" x2="${b[0].toFixed(1)}" y2="${b[1].toFixed(1)}" stroke="#111" stroke-width="1.4" stroke-linecap="round"/>`})});
+  els.sort((p,q)=>q.z-p.z);
+  const dims=st.dims&&dimSvg.innerHTML?`<g class="dims" fill="none" stroke="#111" stroke-width=".8" font-family="Helvetica, Arial, sans-serif" font-size="11">${dimSvg.innerHTML.replace(/<text /g,'<text fill="#111" stroke="none" ').replace(/class="lv"/g,'fill="#111" stroke="none"')}</g>`:'';
+  const out=`<svg xmlns="http://www.w3.org/2000/svg" width="${cw}" height="${ch}" viewBox="0 0 ${cw} ${ch}"><rect width="100%" height="100%" fill="#fff"/>${els.map(e=>e.s).join('')}${dims}</svg>`;
+  download(URL.createObjectURL(new Blob([out],{type:'image/svg+xml'})),`voronoi-${st.vmode}.svg`)}
+
 /* ---------------------------------------------------------------- page */
 if(!st.V.length||!st.C.length)newCell();
 PAGES.shape={view,drag,
-  show(){shown=true;draw();text()},
-  hide(){shown=false;selJ=null;tip.hidden=true;hudB.textContent='';if(dragging){dragging=null;view.controls.enabled=true}},
+  show(){shown=true;draw();text();setView(st.vmode);applyStyle()},
+  hide(){shown=false;selJ=null;tip.hidden=true;hudB.textContent='';renderer.clippingPlanes=[];view.scene.background=null;document.body.classList.remove('vb-white');dimSvg.innerHTML='';if(dragging){dragging=null;view.controls.enabled=true}},
   trackers(){return[]},
-  tick(){}};
+  tick(){fitOrtho();drawDims()}};
 resize();
 })();
