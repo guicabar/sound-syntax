@@ -111,7 +111,7 @@ function rawCell(seed){const rnd=rngOf(seed),B=1.8,c=[[-B,-B,-B],[B,-B,-B],[B,B,
   return F}
 /* stretch to 7 x 7 x 5 m standing on z = 0 */
 /* size targets (user): W x D x H set the proportions, then the cell is scaled to hold the target volume, so the volume
-   wins and the outer box can end up bigger or smaller than W x D x H */
+   wins and the outer box can end up bigger or smaller than W x D x H. Grow doesn't use them (user) */
 const fitBox=F=>{const all=F.flat(),lo=[0,1,2].map(a=>Math.min(...all.map(p=>p[a]))),hi=[0,1,2].map(a=>Math.max(...all.map(p=>p[a]))),S=[st.W,st.D,st.H];
   return F.map(P=>P.map(p=>[(p[0]-lo[0])/(hi[0]-lo[0])*S[0]-S[0]/2,(p[1]-lo[1])/(hi[1]-lo[1])*S[1]-S[1]/2,(p[2]-lo[2])/(hi[2]-lo[2])*S[2]]))};
 /* volume of a convex cell given as polygons, from its centre */
@@ -134,7 +134,7 @@ function newCell(){let got=null;for(let v=0;v<40&&!got;v++)got=withFloor(rawCell
 function grow(ci,fi){if(twinOf(ci,fi))return'That face is already shared by two cells. Pick an outside face.';
   const f=st.C[ci].F[fi],P=f.v,c=centroidOf(P),n=normalOf(P),rnd=Math.random,vr=st.vary;keep();
   /* the new cell: the face pushed out by Length, scaled, shifted and tilted at random by Variation* */
-  const t1=unit(cross(n,Math.abs(n[2])<.9?[0,0,1]:[1,0,0])),t2=cross(n,t1),sc=1+(rnd()-.5)*.9*vr,sh=add(mul(t1,(rnd()-.5)*3*vr),mul(t2,(rnd()-.5)*3*vr)),d=Math.cbrt(st.W*st.D*st.H)*(1+(rnd()-.5)*.5*vr);
+  const t1=unit(cross(n,Math.abs(n[2])<.9?[0,0,1]:[1,0,0])),t2=cross(n,t1),sc=1+(rnd()-.5)*.9*vr,sh=add(mul(t1,(rnd()-.5)*3*vr),mul(t2,(rnd()-.5)*3*vr)),d=st.grow*(1+(rnd()-.5)*.5*vr);
   const top=P.map(i=>{const p=st.V[i],q=add(add(add(c,mul(sub(p,c),sc)),mul(n,d+(rnd()-.5)*1.6*vr)),add(sh,add(mul(t1,(rnd()-.5)*1.4*vr),mul(t2,(rnd()-.5)*1.4*vr))));
     q[2]=Math.max(0,q[2]);if(onGround(i)&&st.lock&&n[2]<.5)q[2]=0;st.V.push(q.map(r4));return st.V.length-1});
   const F=[{v:P.slice().reverse(),skin:null}];
@@ -144,18 +144,7 @@ function grow(ci,fi){if(twinOf(ci,fi))return'That face is already shared by two 
   const cell={F:F.concat([{v:top.slice(),skin:null}])};orient(cell);
   if(st.tri&&top.length>3){const fi2=cell.F.length-1,tv=cell.F[fi2].v,ct=centroidOf(tv),pk=add(ct,mul(normalOf(tv),(rnd()-.3)*1.2*vr*Math.sqrt(areaOf(tv))*.5));pk[2]=Math.max(0,pk[2]);
     st.V.push(pk.map(r4));const id=st.V.length-1;cell.F.splice(fi2,1,...tv.map((a,k)=>({v:[a,tv[(k+1)%tv.length],id],skin:null})))}
-  st.C.push(cell);sizeGrown(cell,P,n);return null}
-/* a grown cell keeps the shared face, so only its new joints move: first stretched axis by axis toward the W : D : H
-   proportions, then pushed out or in along the face's normal until the cell holds the target volume */
-function sizeGrown(cell,shared,n){const fixed=new Set(shared),ids=[...new Set(cell.F.flatMap(f=>f.v))].filter(i=>!fixed.has(i)),all=[...new Set(cell.F.flatMap(f=>f.v))];
-  const box=()=>{const lo=[0,1,2].map(a=>Math.min(...all.map(i=>st.V[i][a]))),hi=[0,1,2].map(a=>Math.max(...all.map(i=>st.V[i][a])));return{lo,hi}};
-  const ratio=[st.W,st.D,st.H];
-  for(let it=0;it<6;it++){const{lo,hi}=box(),ext=[0,1,2].map(a=>hi[a]-lo[a]),k=Math.cbrt(ext[0]*ext[1]*ext[2]/(ratio[0]*ratio[1]*ratio[2]));
-    for(let a=0;a<3;a++){const want=ratio[a]*k,s=ext[a]>1e-6?want/ext[a]:1,m=(lo[a]+hi[a])/2;for(const i of ids){st.V[i][a]=m+(st.V[i][a]-m)*s;if(a===2)st.V[i][2]=Math.max(0,st.V[i][2])}}}
-  if(st.vol>0){const base=ids.map(i=>st.V[i].slice());let lo=-.9*Math.cbrt(st.vol),hi=4*Math.cbrt(st.vol);
-    const at=t=>{ids.forEach((i,k)=>{const q=add(base[k],mul(n,t));q[2]=Math.max(0,q[2]);st.V[i]=q});return volume(cell)};
-    for(let it=0;it<40;it++){const m=(lo+hi)/2;if(at(m)<st.vol)lo=m;else hi=m}at((lo+hi)/2)}
-  ids.forEach(i=>st.V[i]=st.V[i].map(r4));orient(cell)}
+  st.C.push(cell);return null}
 function poke(ci,fi){const f=st.C[ci].F[fi],c=centroidOf(f.v),p=add(c,mul(normalOf(f.v),st.h*Math.sqrt(areaOf(f.v))*.6));p[2]=Math.max(0,p[2]);keep();
   st.V.push(p.map(r4));const n=st.V.length-1;replaceFace(ci,fi,f.v.map((a,k)=>[a,f.v[(k+1)%f.v.length],n]))}
 function split(a,b){for(let ci=0;ci<st.C.length;ci++){const fi=st.C[ci].F.findIndex(f=>{const i=f.v.indexOf(a),j=f.v.indexOf(b),m=f.v.length;return i>=0&&j>=0&&(i-j+m)%m!==1&&(j-i+m)%m!==1});
@@ -443,7 +432,7 @@ function text(){
     <span style="flex:1"></span><button id="vb-new" style="font-size:11px;letter-spacing:.08em;padding:6px 10px">New cell</button></div>
   ${slider('vb-W','W',2,30,.5,st.W,' m')}${slider('vb-D','D',2,30,.5,st.D,' m')}${slider('vb-H','H',2,30,.5,st.H,' m')}
   <label class="vb-row"><span>Volume</span><input type="number" id="vb-vol" min="1" step="1" value="${st.vol}" style="width:100%;background:#000;color:#fff;border:1px solid #3a3a3f;padding:4px 6px;font:inherit;font-size:12px"><b>m³</b></label>
-  <p class="vb-hint">W × D × H set the proportions; the cell is then scaled to hold the volume. Used by the next New cell and Grow.</p>
+  <p class="vb-hint">W × D × H set the proportions; the cell is then scaled to hold the volume. Used by the next New cell (Grow keeps its own Length).</p>
   <details class="vb-rules"><summary>Rules for new cells <span style="color:#FFD45E">*</span></summary>
   ${slider('vb-mf','Floor at least',8,30,1,st.minFloor,' m²')}${slider('vb-mw','Width at least',2,4,.1,st.minWidth,' m')}
   <p class="vb-hint">A flat floor on the ground, and at least ${Math.round(HEAD_SHARE*100)}% of it with ${st.minClear} m clear above (Min clear, under Add → Floor).</p></details>
@@ -490,7 +479,8 @@ function renderSec(){const box=$('vb-sec');if(!box)return;if(st.vmode!=='section
   $('vb-secax').querySelectorAll('button').forEach(b=>b.onclick=()=>{st.secAxis=b.dataset.v;setView('section');renderSec();save()});
   $('vb-sp').oninput=()=>{st.secPos=+$('vb-sp').value;const{pos}=secPlane();$('vb-sp-v').textContent=pos.toFixed(1)+' m';clipSection();save()}}
 function renderOpts(){const box=$('vb-opts');if(!box)return;
-  if(st.tool==='grow'){box.innerHTML=`<p class="vb-hint">New cells take the size targets under Start.</p>`+slider('vb-v','Variation',0,1,.05,st.vary)+`<label class="vb-chk"><input type="checkbox" id="vb-tri" ${st.tri?'checked':''}> Triangulate the new cell</label>`;
+  if(st.tool==='grow'){box.innerHTML=slider('vb-g','Length',2,10,.5,st.grow,' m')+slider('vb-v','Variation',0,1,.05,st.vary)+`<label class="vb-chk"><input type="checkbox" id="vb-tri" ${st.tri?'checked':''}> Triangulate the new cell</label>`;
+    $('vb-g').oninput=()=>{st.grow=+$('vb-g').value;$('vb-g-v').textContent=st.grow+' m';save()};
     $('vb-v').oninput=()=>{st.vary=+$('vb-v').value;$('vb-v-v').textContent=st.vary;save()};
     $('vb-tri').onchange=()=>{st.tri=$('vb-tri').checked;save()};return}
   if(st.tool==='add'&&selI!=null&&st.items[selI]){const it=st.items[selI],zs=[...new Set(st.C[it.c].F.flatMap(f=>f.v))].map(i=>st.V[i][2]),lo=Math.ceil((Math.min(...zs)+.3)*10)/10,hi=Math.floor((Math.max(...zs)-.3)*10)/10;
