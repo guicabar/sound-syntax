@@ -400,6 +400,21 @@ function drawPlan(ctx,x0,y0,w,h,su,o,col,small){const lt=o.bg==='white',INK=lt?'
 /* ---------------------------------------------------------------- X-axis icons: a small drawing per category, centred at (x, y),
    about s wide. Façades: their wall profile (as on the surface page). Materials: a swatch (solid, dotted, woven). Gaps: two walls
    that far apart. Tones: a wave that gets busier as the tone rises. Receivers: the speaker and a dot at that distance */
+/* line pictograms for the city sounds, drawn in a 24 × 24 box (stroked, round ends) */
+const SND_ICON={
+  machinery:['M12 8.5a3.5 3.5 0 1 0 .01 0','M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1','M12 5.5a6.5 6.5 0 1 0 .01 0'],
+  train:['M7 3h10a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3z','M4 11h16M8 14.5h.01M16 14.5h.01','M8 22l2-4M16 22l-2-4'],
+  datacenter:['M4 3h16v5H4zM4 10h16v5H4zM4 17h16v4H4z','M7 5.5h.01M7 12.5h.01M7 19h.01','M11 5.5h6M11 12.5h6M11 19h6'],
+  traffic:['M5 16V12l2-5h10l2 5v4z','M5 12h14','M8.5 16a1.6 1.6 0 1 0 .01 0M15.5 16a1.6 1.6 0 1 0 .01 0','M3 16h2M19 16h2'],
+  water:['M2 8c2 0 2-2 4-2s2 2 4 2 2-2 4-2 2 2 4 2 2-2 4-2','M2 13c2 0 2-2 4-2s2 2 4 2 2-2 4-2 2 2 4 2 2-2 4-2','M2 18c2 0 2-2 4-2s2 2 4 2 2-2 4-2 2 2 4 2 2-2 4-2'],
+  talking:['M3 4h11v7H8l-3 3v-3H3z','M10 13v2h6l3 3v-3h2V8h-5'],
+  lake:['M8 10a4 4 0 0 1 8 0','M12 3v2M5 6l1.4 1.4M19 6l-1.4 1.4','M3 14c3-1 6-1 9 0s6 1 9 0','M3 18c3-1 6-1 9 0s6 1 9 0'],
+  kids:['M8 4.5a2 2 0 1 0 .01 0','M8 8v6M5 10h6M6 20l2-6 2 6','M17 7a1.6 1.6 0 1 0 .01 0','M17 10v4.5M15 11.5h4M15.5 20l1.5-5.5 1.5 5.5'],
+  leaves:['M5 19C5 10 11 5 20 4c0 9-5 15-15 15z','M5 19l9-9'],
+  birds:['M3 13c3 0 5-2 6-5 1 3 3 4 5 4l4-3 3 1-3 2c-1 4-5 6-9 6-3 0-5-2-6-5z','M17.5 10.5h.01'],
+  birdsgen:null};
+SND_ICON.birdsgen=SND_ICON.birds;
+const SND_SHORT={machinery:'Machinery',train:'Train',datacenter:'Data center',traffic:'Traffic',water:'Shore',talking:'Talking',lake:'Lake',kids:'Kids',leaves:'Leaves',birds:'Birds',birdsgen:'Birds'};
 function drawIcon(ctx,v,k,x,y,s,o,ink){if(v==='setup'){v='facade';k=String(k).split('|')[0]}const h=s*.42;ctx.save();ctx.lineWidth=Math.max(1.2,1.4*o.pr);ctx.lineJoin=ctx.lineCap='round';
   if(v==='facade'){const c=gcol(k);ctx.strokeStyle=c;ctx.beginPath();for(let i=0;i<=60;i++){const xx=i/60*FAR_MM,r=k==='bare'||k==='straight'?0:recessMM(k,xx);const px=x-s/2+i/60*s,py=y-h/2+r/12*h;i?ctx.lineTo(px,py):ctx.moveTo(px,py)}ctx.stroke();
     ctx.globalAlpha=.35;ctx.beginPath();ctx.moveTo(x-s/2,y+h/2);ctx.lineTo(x+s/2,y+h/2);ctx.stroke()}
@@ -409,6 +424,10 @@ function drawIcon(ctx,v,k,x,y,s,o,ink){if(v==='setup'){v='facade';k=String(k).sp
     else if(k==='fabric'){ctx.beginPath();for(let i=1;i<6;i++){ctx.moveTo(x0+i*w/6,y0);ctx.lineTo(x0+i*w/6,y0+h)}for(let j=1;j<3;j++){ctx.moveTo(x0,y0+j*h/3);ctx.lineTo(x0+w,y0+j*h/3)}ctx.stroke()}
     else{ctx.setLineDash([2*o.pr,2*o.pr]);ctx.strokeRect(x0,y0,w,h)}}
   else if(v==='gap'){const g=Math.min(1,(+k)/150),half=s*.08+g*s*.32;ctx.fillStyle=ink;ctx.fillRect(x-half-s*.1,y-h/2,s*.1,h);ctx.fillRect(x+half,y-h/2,s*.1,h)}
+  else if(v==='tone'&&SND_ICON[String(k).split('+')[0]]&&window.Path2D){   /* a city sound: its pictogram, in its colour */
+    const ids=String(k).split('+'),c=keyCol(k),box=s*.62,sc=box/24;ctx.save();ctx.translate(x-box/2,y-box/2);ctx.scale(sc,sc);ctx.strokeStyle=c;ctx.lineWidth=Math.max(1.3,1.5*o.pr)/sc;
+    for(const d of SND_ICON[ids[0]])ctx.stroke(new Path2D(d));ctx.restore();
+    if(ids.length>1){ctx.fillStyle=c;ctx.font=`700 ${s*.3}px "Space Grotesk",sans-serif`;ctx.textAlign='left';ctx.fillText('+',x+box/2+s*.02,y-box*.2)}}
   else if(v==='tone'){const i=FREQS.indexOf(+k),hz=sndHz(k),cyc=i>=0?i+1:hz?1+Math.round(Math.max(0,Math.min(1,Math.log(hz/100)/Math.log(40)))*4):1,c=keyCol(k);ctx.strokeStyle=c;ctx.beginPath();for(let j=0;j<=60;j++){const px=x-s/2+j/60*s,py=y-Math.sin(j/60*cyc*2*Math.PI)*h/2;j?ctx.lineTo(px,py):ctx.moveTo(px,py)}ctx.stroke()}
   else if(v==='receiver'){const d=k==='mid'?.5:1;ctx.fillStyle=ink;ctx.beginPath();ctx.moveTo(x-s/2,y);ctx.lineTo(x-s/2+h*.6,y-h*.4);ctx.lineTo(x-s/2+h*.6,y+h*.4);ctx.closePath();ctx.fill();
     ctx.globalAlpha=.4;ctx.strokeStyle=ink;ctx.beginPath();ctx.moveTo(x-s/2+h*.7,y);ctx.lineTo(x+s/2,y);ctx.stroke();ctx.globalAlpha=1;ctx.fillStyle=COL[k]||ink;ctx.beginPath();ctx.arc(x-s/2+h*.7+(s-h*.7)*d,y,Math.max(2,h*.22),0,7);ctx.fill()}
@@ -511,10 +530,11 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
           const q=P([nx(v),yb,zo]),i=b.xt?b.xt.findIndex(x=>x[0]===v):v,key=b.xk?b.xk[i]:null;
           if(xm==='slant'){ctx.save();ctx.globalAlpha=.75;ctx.translate(q[0],q[1]+fz*1.1);ctx.rotate(-Math.PI/5);ctx.textAlign='right';ctx.textBaseline='middle';ctx.fillText(tx,0,0);ctx.restore();return}
           const drew=key!=null&&drawIcon(ctx,b.xvar,key,q[0],q[1]+fz*2.3,fz*4.4,o,INK);   /* icon, with the name small under it */
-          ctx.save();ctx.globalAlpha=.6;ctx.font=`${fz*(drew?.82:1)}px "Space Grotesk",sans-serif`;ctx.fillText(tx,q[0],q[1]+fz*(drew?4.3:1.3));ctx.restore()});TY.forEach(v=>lab([xb,ny(v),D>0?zf:0],fmt(v),.6,1.6));if(D>0)TZ.forEach(v=>lab([-xb*1.12,yb,nz(v)],LZ(v),.6,.5));
+          const ids=b.xvar==='tone'&&key!=null?String(key).split('+'):[],sh=drew&&ids.length&&SND_SHORT[ids[0]]?[SND_SHORT[ids[0]]+(ids.length>1?' +':''),hzTag(key).replace(' · ','')]:[tx];
+          ctx.save();ctx.globalAlpha=.65;ctx.font=`${fz*(drew?.78:1)}px "Space Grotesk",sans-serif`;sh.forEach((l,j)=>ctx.fillText(l,q[0],q[1]+fz*(drew?4.3+j*.95:1.3)));ctx.restore()});TY.forEach(v=>lab([xb,ny(v),D>0?zf:0],fmt(v),.6,1.6));if(D>0)TZ.forEach(v=>lab([-xb*1.12,yb,nz(v)],LZ(v),.6,.5));
         if(BL.length){ctx.textAlign='left';ctx.globalAlpha=.85;for(const v of BL){const q=P([-1,ny(v),zb]);ctx.fillText(v?`${v/20} layer${v>20?'s':''} quieter (${v} dB)`:'bare (0 dB)',q[0]+fz*.6,q[1]-fz*.7)}ctx.textAlign='center'}
         ctx.font=`600 ${fz}px "Space Grotesk",sans-serif`;
-        lab([0,yb,D>0?zo+(zo-zf)*1.8:0],'X · '+b.ax.x,.9,D>0?.6:xm==='icon'?6.2:xm==='slant'?6.2:3.2);if(D>0)lab([xb,0,zf],'Y · '+b.ax.y,.9,4.2);else{const q=P([-1,0,0]);ctx.save();ctx.globalAlpha=.9;ctx.translate(q[0]-fz*4.6,q[1]);ctx.rotate(-Math.PI/2);ctx.fillText('Y · '+b.ax.y,0,0);ctx.restore()}if(D>0&&b.ax.z)lab([-xb*1.42,yb,0],'Z · '+b.ax.z,.9,.6);ctx.restore()}}
+        lab([0,yb,D>0?zo+(zo-zf)*1.8:0],'X · '+b.ax.x,.9,D>0?.6:xm==='icon'?7.2:xm==='slant'?6.2:3.2);if(D>0)lab([xb,0,zf],'Y · '+b.ax.y,.9,4.2);else{const q=P([-1,0,0]);ctx.save();ctx.globalAlpha=.9;ctx.translate(q[0]-fz*4.6,q[1]);ctx.rotate(-Math.PI/2);ctx.fillText('Y · '+b.ax.y,0,0);ctx.restore()}if(D>0&&b.ax.z)lab([-xb*1.42,yb,0],'Z · '+b.ax.z,.9,.6);ctx.restore()}}
     /* haze: the trace blurred and drifted down-right */
     if(st.haze>0){const oc=off(W,H),g2=oc.getContext('2d');g2.setTransform(1,0,0,1,0,0);g2.globalCompositeOperation='source-over';g2.globalAlpha=1;g2.clearRect(0,0,W,H);
       g2.globalCompositeOperation=lt?'source-over':'lighter';g2.lineCap=g2.lineJoin='round';stroke(g2,5,.09);ctx.globalCompositeOperation=ADD;
