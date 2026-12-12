@@ -66,6 +66,14 @@ let savedNet=[];try{savedNet=JSON.parse(localStorage.getItem(NKEY)||'[]')||[]}ca
 const storeNet=()=>{try{localStorage.setItem(NKEY,JSON.stringify(savedNet));return true}catch(e){return false}};
 const storeClu=()=>{try{localStorage.setItem(CKEY,JSON.stringify(savedClu));return true}catch(e){return false}};
 const whereSaved=()=>window.STORE&&STORE.server?(STORE.error?`<span style="color:#FF5A5A">Database not reachable (${esc(STORE.error)}): saved in this browser for now</span>`:'Saved to the database (sound-syntax.db)'):'Saved in this browser only. Start serve.py to keep it in the database.';
+/* editing the program's examples (user): an edit replaces the example in place (same name and card) and can be restored;
+   an example can be hidden from the library, clusters and fill pods. Kept like the saved shapes (and in the database) */
+const XKEY='sound-syntax-voronoi-exedits-v1',EX_ORIG=(window.VB_EXAMPLES||[]).slice();
+let exOv={edits:{},hidden:[]};try{exOv=Object.assign(exOv,JSON.parse(localStorage.getItem(XKEY)||'{}'))}catch(e){}
+const applyEx=()=>{window.VB_EXAMPLES=EX_ORIG.filter(e=>!exOv.hidden.includes(e.name)).map(e=>exOv.edits[e.name]?{...e,...exOv.edits[e.name],edited:true}:e)};applyEx();
+const storeEx=()=>{applyEx();try{localStorage.setItem(XKEY,JSON.stringify(exOv));return true}catch(e){return false}};
+function saveOverExample(){const n=st.exFrom;if(!n||!EX_ORIG.some(e=>e.name===n))return;const type=($('vb-ptype')||{}).value||podOf(EX_ORIG.find(e=>e.name===n));
+  exOv.edits[n]={type,time:new Date().toISOString(),V:clone(st.V),C:clone(st.C),items:clone(st.items)};if(!storeEx()){hint('Not saved: this browser is out of space.');return}hint(`Saved over the example "${n}".`);text()}
 const storeSaved=()=>{try{localStorage.setItem(SKEY,JSON.stringify(saved));return true}catch(e){return false}};
 let undo=[];const keep=()=>{undo.push(JSON.stringify({V:st.V,C:st.C,items:st.items,net:st.net}));if(undo.length>60)undo.shift()};
 
@@ -557,7 +565,7 @@ function text0(){
   <div class="vb-unitonly">
   <h3>Shape</h3><div id="vb-stats"></div>
   <h3>Saved shapes</h3>
-  <div class="vb-save"><select id="vb-ptype" aria-label="Pod type" style="background:#000;color:#fff;border:1px solid #3a3a3f;padding:4px;font:inherit;font-size:12px">${Object.entries(PODS).map(([k,v])=>`<option value="${k}"${k===(st.ptype||"quiet")?" selected":""}>${v.label}</option>`).join("")}</select><input id="vb-name" placeholder="Name this shape" maxlength="40"><button id="vb-save">Save</button></div><div class="vb-lib-f" id="vb-libf"></div><div class="vb-grid" id="vb-list"></div></div>`;
+  <div class="vb-save"><select id="vb-ptype" aria-label="Pod type" style="background:#000;color:#fff;border:1px solid #3a3a3f;padding:4px;font:inherit;font-size:12px">${Object.entries(PODS).map(([k,v])=>`<option value="${k}"${k===(st.ptype||"quiet")?" selected":""}>${v.label}</option>`).join("")}</select><input id="vb-name" placeholder="Name this shape" maxlength="40"><button id="vb-save">Save</button></div>${st.exFrom&&EX_ORIG.some(e=>e.name===st.exFrom)?`<div class="vb-seg"><button id="vb-saveex" data-tt="Save over the example|Replaces the example &quot;${esc(st.exFrom)}&quot; with what's in the editor (same name and card). Its ↺ button brings the original back." style="background:#F2F1EC;color:#000;border-color:#F2F1EC;font-weight:700">Save over example: ${esc(st.exFrom)}</button></div>`:''}<div class="vb-lib-f" id="vb-libf"></div><div class="vb-grid" id="vb-list"></div></div>`;
   panel.querySelectorAll('.vb-unitonly').forEach(d=>d.hidden=st.mode!=='unit');renderClu();
   $('vb-mode').querySelectorAll('button').forEach(b=>b.onclick=()=>setMode(b.dataset.v));renderNet();
   panel.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{const n=clamp(st.nf+ +b.dataset.n,4,24);if(n===st.nf)return;st.nf=n;const u=undo.slice();keep();const last=undo.pop();fresh();undo=u.concat([last]);text()});   /* same seed: one cut more or less; Undo brings back what was there */
@@ -584,7 +592,7 @@ function text0(){
   $('vb-j').oninput=()=>{st.jit=+$('vb-j').value;$('vb-j-v').textContent=st.jit+' m';save()};
   $('vb-lock').onchange=()=>{st.lock=$('vb-lock').checked;save()};
   $('vb-obj').onclick=exportObj;
-  $('vb-save').onclick=saveShape;$('vb-name').onkeydown=e=>{if(e.key==='Enter')saveShape()};
+  $('vb-save').onclick=saveShape;if($('vb-saveex'))$('vb-saveex').onclick=saveOverExample;$('vb-name').onkeydown=e=>{if(e.key==='Enter')saveShape()};
   renderOpts();hint();renderStats();renderSaved()}
 function renderRoof(){const box=$('vb-roofopts');if(!box)return;if(st.roof==='flat'){box.innerHTML='';return}
   box.innerHTML=slider('vb-ra','Roof angle',5,60,1,st.roofAng,'°')+slider('vb-rd','Roof dir',0,355,5,st.roofDir,'°');
@@ -640,7 +648,7 @@ function renderStats(){const box=$('vb-stats');if(!box)return;const L=E.map(e=>l
   <span>Skins</span> ${Object.keys(skins).length?Object.entries(skins).map(([k,n])=>`${n} ${SKINS[k].label.toLowerCase()}`).join(' · '):'none'}</p>`}
 function saveShape(){const el=$('vb-name'),name=(el.value||'').trim()||'Shape '+(saved.length+1);
   const type=($('vb-ptype')||{}).value||'quiet';st.ptype=type;st.utype=type;saved.unshift({name,type,time:new Date().toISOString(),V:st.V,C:st.C,items:st.items});saved=saved.slice(0,40);draw();if(!storeSaved()){saved.shift();hint('Not saved: this browser is out of space.');return}el.value='';renderSaved()}
-let armed=-1;
+let armed=-1,xArmed=null;
 /* the saved shapes as an asset library (user): a grid of cards, each with a small 3D picture of the shape rendered once in
    the background, its name and pod type; filter by type. Click a card to load the shape; your own cards can be deleted */
 let thumbR=null;const thumbs=new Map();let thumbQ=[];
@@ -662,11 +670,15 @@ function renderSaved(){const box=$('vb-list');if(!box)return;const EX=window.VB_
     fb.querySelectorAll('[data-lf]').forEach(b=>b.onclick=()=>{st.libF=b.dataset.lf;save();renderSaved()})}
   const card=(s,i,ex)=>{const t=podOf(s),k=libKey(s,ex),u=thumbs.get(k);if(!u&&!thumbQ.some(j=>j.key===k))thumbQ.push({key:k,shape:s});
     return`<div class="vb-card" ${ex?`data-ex="${i}"`:`data-i="${i}"`} data-tt="${esc(s.name)} · ${PODS[t].label}|${esc(s.about||('Saved '+new Date(s.time).toLocaleDateString()))}" style="--c:${PODS[t].col}">
-      <img data-k="${esc(k)}" alt="${esc(s.name)}" ${u?`src="${u}"`:''}><div class="cap">${podDot(t)}<span>${esc(s.name)}</span></div>${ex?'':`<button class="dl${armed===i?' arm':''}" data-del="${i}" aria-label="Delete ${esc(s.name)}">${armed===i?'Delete?':'✕'}</button>`}</div>`};
+      <img data-k="${esc(k)}" alt="${esc(s.name)}" ${u?`src="${u}"`:''}><div class="cap">${podDot(t)}<span>${esc(s.name)}${s.edited?' <small style="color:#6CFFAE">edited</small>':''}</span></div>${ex?`${s.edited?`<button class="dl" style="right:auto;left:3px" data-xr="${esc(s.name)}" aria-label="Restore the original ${esc(s.name)}" title="Restore the original">↺</button>`:''}<button class="dl${xArmed===s.name?' arm':''}" data-xh="${esc(s.name)}" aria-label="Hide ${esc(s.name)}">${xArmed===s.name?'Hide?':'✕'}</button>`:''}${ex?'':`<button class="dl${armed===i?' arm':''}" data-del="${i}" aria-label="Delete ${esc(s.name)}">${armed===i?'Delete?':'✕'}</button>`}</div>`};
   const mine=saved.map((s,i)=>[s,i]).filter(([s])=>f==='all'||podOf(s)===f),exs=EX.map((s,i)=>[s,i]).filter(([s])=>f==='all'||podOf(s)===f);
-  box.innerHTML=`<p class="vb-hint" style="margin:0 0 4px">${whereSaved()}</p>`+(mine.length?`<p class="vb-lib-h">Your shapes</p><div class="vb-gr">${mine.map(([s,i])=>card(s,i,false)).join('')}</div>`:'')+(exs.length?`<p class="vb-lib-h">Examples</p><div class="vb-gr">${exs.map(([s,i])=>card(s,i,true)).join('')}</div>`:'')+(!mine.length&&!exs.length?'<p class="vb-hint">Nothing of this type yet.</p>':'');
-  box.querySelectorAll('[data-ex]').forEach(b=>b.onclick=()=>{const s=EX[+b.dataset.ex];keep();st.ptype=podOf(s);st.utype=podOf(s);st.V=JSON.parse(JSON.stringify(s.V));st.C=JSON.parse(JSON.stringify(s.C));st.items=JSON.parse(JSON.stringify(s.items||[]));selA=null;selJ=null;selF=[];selI=null;hover=null;changed();if(st.vmode!=='persp')setView(st.vmode);autoCentre()});
-  box.querySelectorAll('[data-i]').forEach(b=>b.onclick=e=>{if(e.target.closest('[data-del]'))return;setTimeout(autoCentre,0);const s=saved[+b.dataset.i];keep();st.ptype=podOf(s);st.utype=podOf(s);st.V=JSON.parse(JSON.stringify(s.V));st.C=JSON.parse(JSON.stringify(s.C));st.items=JSON.parse(JSON.stringify(s.items||[])).filter(it=>KEEP_ITEMS.includes(it.type));selA=null;hover=null;changed()});
+  box.innerHTML=`<p class="vb-hint" style="margin:0 0 4px">${whereSaved()}</p>`+(mine.length?`<p class="vb-lib-h">Your shapes</p><div class="vb-gr">${mine.map(([s,i])=>card(s,i,false)).join('')}</div>`:'')+(exs.length?`<p class="vb-lib-h">Examples</p><div class="vb-gr">${exs.map(([s,i])=>card(s,i,true)).join('')}</div>`:'')+(exOv.hidden.length?`<p class="vb-hint"><a href="#" id="vb-xshow" style="color:inherit">${st.xShow?'Hide':'Show'} hidden examples (${exOv.hidden.length})</a></p>${st.xShow?`<ul class="vb-list">${exOv.hidden.map(n=>`<li><span style="flex:1">${esc(n)}</span><button data-xu="${esc(n)}">Bring back</button></li>`).join('')}</ul>`:''}`:'')+(!mine.length&&!exs.length?'<p class="vb-hint">Nothing of this type yet.</p>':'');
+  box.querySelectorAll('[data-ex]').forEach(b=>b.onclick=e=>{if(e.target.closest('[data-xh],[data-xr]'))return;const s=EX[+b.dataset.ex];keep();st.exFrom=s.name;text();st.ptype=podOf(s);st.utype=podOf(s);st.V=JSON.parse(JSON.stringify(s.V));st.C=JSON.parse(JSON.stringify(s.C));st.items=JSON.parse(JSON.stringify(s.items||[]));selA=null;selJ=null;selF=[];selI=null;hover=null;changed();if(st.vmode!=='persp')setView(st.vmode);autoCentre()});
+  box.querySelectorAll('[data-i]').forEach(b=>b.onclick=e=>{if(e.target.closest('[data-del]'))return;st.exFrom=null;setTimeout(autoCentre,0);const s=saved[+b.dataset.i];keep();st.ptype=podOf(s);st.utype=podOf(s);st.V=JSON.parse(JSON.stringify(s.V));st.C=JSON.parse(JSON.stringify(s.C));st.items=JSON.parse(JSON.stringify(s.items||[])).filter(it=>KEEP_ITEMS.includes(it.type));selA=null;hover=null;changed()});
+  box.querySelectorAll('[data-xh]').forEach(b=>b.onclick=e=>{e.stopPropagation();const n=b.dataset.xh;if(xArmed!==n){xArmed=n;renderSaved();return}xArmed=null;if(!exOv.hidden.includes(n))exOv.hidden.push(n);if(st.exFrom===n)st.exFrom=null;storeEx();text()});
+  box.querySelectorAll('[data-xr]').forEach(b=>b.onclick=e=>{e.stopPropagation();delete exOv.edits[b.dataset.xr];storeEx();text()});
+  box.querySelectorAll('[data-xu]').forEach(b=>b.onclick=()=>{exOv.hidden=exOv.hidden.filter(n=>n!==b.dataset.xu);storeEx();text()});
+  if($('vb-xshow'))$('vb-xshow').onclick=e=>{e.preventDefault();st.xShow=!st.xShow;renderSaved()};
   box.querySelectorAll('[data-del]').forEach(b=>b.onclick=e=>{e.stopPropagation();const i=+b.dataset.del;if(armed!==i){armed=i;renderSaved();return}armed=-1;saved.splice(i,1);storeSaved();renderSaved()});
   setTimeout(pumpThumbs,30)}
 function exportObj(){let s='# Sound Syntax Voronoi builder, metres, z up\n';st.V.forEach(p=>s+=`v ${p[0]} ${p[1]} ${p[2]}\n`);
@@ -678,7 +690,7 @@ let lastOk=true;
 function groundFloor(){const c=st.C[0];if(!c)return null;const f=c.F.find(f=>f.v.every(i=>st.V[i][2]<GROUND));if(!f)return null;const P=f.v.map(i=>st.V[i]);return{A:area2(P),W:widthOf(hull2(P))}}
 function ruleTxt(){const el=$('vb-rule');if(!el)return;const g=groundFloor();
   el.className='vb-hint'+(lastOk?'':' warn');el.textContent=lastOk?(g?`Ground floor ${g.A.toFixed(1)} m², ${g.W.toFixed(1)} m across at the narrowest.`:'This cell has no flat ground floor.'):'No variation of this seed met the rules, so this is the plain cell. Try New cell, more faces, or looser rules.'}
-function fresh(){st.utype=null;lastOk=newCell();ruleTxt();selA=null;selJ=null;selF=[];hover=null;changed();autoCentre()}
+function fresh(){st.utype=null;st.exFrom=null;lastOk=newCell();ruleTxt();selA=null;selJ=null;selF=[];hover=null;changed();autoCentre()}
 
 /* ---------------------------------------------------------------- keys: move the picked joint. The arrows follow the view, snapped
    to the nearest plan axis, so ↑ always moves it away from you; Shift + ↑ ↓ moves it up or down */
