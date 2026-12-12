@@ -43,9 +43,9 @@ async function load(){try{const d=await db();tests=await new Promise((res,rej)=>
 let tests=[],loaded=false;
 
 const DEF={map:'phase',measure:'above',off:[],geo:[],mat:[],src:[],koff:[],mics:['mid','far'],bgPhase:false,
-  smooth:.85,depth:.6,glow:.45,width:.8,haze:0,mist:1,dust:.6,grain:1,drift:false,grid:true,layout:'sheet',ocol:'facade',gname:'',gdesc:'',gdirty:false,poiAuto:true,poiMine:true,poiLinks:true,colour:'white',same:false,axes:true,spin:false,cols:3,bg:'black',scale:2,yaw:.45,pitch:-.25,zoom:1};
+  smooth:.85,depth:1.1,glow:.85,width:1.6,haze:0,mist:1,dust:.6,grain:1,drift:false,grid:true,layout:'sheet',ocol:'facade',oz:'facade',gname:'',gdesc:'',gdirty:false,poiAuto:true,poiMine:true,poiLinks:true,colour:'white',same:false,axes:true,spin:false,cols:3,bg:'black',scale:2,yaw:.45,pitch:-.25,zoom:1};
 let st={...DEF};
-try{const o=JSON.parse(localStorage.getItem(KEY)||'null');if(o)st=Object.assign(st,o)}catch(e){}
+try{const o=JSON.parse(localStorage.getItem(KEY)||'null');if(o){if(o.width===.8&&o.glow===.45){delete o.width;delete o.glow}if(o.depth===.6)delete o.depth;st=Object.assign(st,o)}}catch(e){}   /* the old thin defaults give way to the new ones */
 /* your own points, per test: {map:'phase', ms, note} (a reading) or {map:'sweep', key:'tone|mic|round', note} */
 const MKEY='sound-syntax-findings-points-v1';let marks={},selMark=null;
 try{marks=JSON.parse(localStorage.getItem(MKEY)||'{}')||{}}catch(e){marks={}}
@@ -55,19 +55,19 @@ const saveMarks=()=>{try{localStorage.setItem(MKEY,JSON.stringify(marks))}catch(
 const GKEY='sound-syntax-findings-graphs-v1';let graphs=[];
 try{graphs=JSON.parse(localStorage.getItem(GKEY)||'[]')||[]}catch(e){graphs=[]}
 const saveGraphs=()=>{try{localStorage.setItem(GKEY,JSON.stringify(graphs))}catch(e){}};
-const GFIELDS=['map','measure','koff','mics','bgPhase','smooth','geo','mat','src','off','layout','ocol','colour','depth','glow','width','haze','mist','dust','grain','grid','same','axes','poiAuto','poiMine','poiLinks','yaw','pitch','zoom','cols','bg'];
+const GFIELDS=['map','measure','koff','mics','bgPhase','smooth','geo','mat','src','off','layout','ocol','oz','colour','depth','glow','width','haze','mist','dust','grain','grid','same','axes','poiAuto','poiMine','poiLinks','yaw','pitch','zoom','cols','bg'];
 const ALL={geo:[],mat:[],src:[],off:[],koff:[]};
 const STARTERS=[
  {name:'Façades vs bare',desc:'How much quieter each façade made the corridor than bare pods, tone by tone. Higher line = more sound taken out. Darker line = far receiver.',
-  set:{...ALL,map:'sweep',measure:'red',mics:['mid','far'],layout:'overlay',ocol:'facade',same:true,poiAuto:false}},
+  set:{...ALL,map:'sweep',measure:'red',mics:['mid','far'],layout:'overlay',ocol:'facade',oz:'facade',depth:1,yaw:.62,pitch:-.36,zoom:1,same:true,poiAuto:false}},
  {name:'What reaches the far end',desc:'The level at the far receiver (41.5 cm from the speaker) above the room\'s background, one line per façade. Lower = quieter at the end of the corridor.',
-  set:{...ALL,map:'sweep',measure:'above',mics:['far'],layout:'overlay',ocol:'facade',same:true,poiAuto:false}},
+  set:{...ALL,map:'sweep',measure:'above',mics:['far'],layout:'overlay',ocol:'facade',oz:'facade',depth:1,yaw:.62,pitch:-.36,zoom:1,same:true,poiAuto:false}},
  {name:'Drop along the corridor',desc:'Each test on its own, one line per tone from the middle receiver (20.5 cm) to the far one (41.5 cm). A steeper line = that tone fades more along the corridor; the label gives its drop.',
   set:{...ALL,map:'decay',measure:'above',mics:['mid','far'],layout:'sheet',colour:'tone',same:true,poiAuto:true}},
  {name:'Materials compared',desc:'Reduction vs bare at the far receiver, coloured by material. Shows which material takes out more sound, and at which tones.',
-  set:{...ALL,map:'sweep',measure:'red',mics:['far'],layout:'overlay',ocol:'material',same:true,poiAuto:false}},
+  set:{...ALL,map:'sweep',measure:'red',mics:['far'],layout:'overlay',ocol:'material',oz:'facade',depth:1,yaw:.62,pitch:-.36,zoom:1,same:true,poiAuto:false}},
  {name:'Spectrum fingerprint',desc:'Each façade as a ring: angle = tone, radius = level above background. A smaller ring is a quieter corridor; a dent shows the tone a façade works on.',
-  set:{...ALL,map:'rings',measure:'above',mics:['mid','far'],layout:'overlay',ocol:'facade',same:true,poiAuto:false}}];
+  set:{...ALL,map:'rings',measure:'above',mics:['mid','far'],layout:'overlay',ocol:'facade',oz:'facade',depth:.9,yaw:.35,pitch:-.3,zoom:1,same:true,poiAuto:false}}];
 function useGraph(g){Object.assign(st,JSON.parse(JSON.stringify(g.set)));st.gname=g.name;st.gdesc=g.desc||'';st.gdirty=false;big=null;selMark=null;cache.clear();save()}
 function keepGraph(nm,desc){const set={};for(const k of GFIELDS)set[k]=JSON.parse(JSON.stringify(st[k]));const i=graphs.findIndex(g=>g.name===nm);
   const g={name:nm,desc,set,time:new Date().toISOString()};if(i>=0)graphs[i]=g;else graphs.push(g);saveGraphs();st.gname=nm;st.gdesc=desc;st.gdirty=false;save();return i>=0}
@@ -172,7 +172,8 @@ function poiList(t,b){const out=[];if(b.none)return out;if(st.poiAuto)b.autos.fo
   out.forEach((p,i)=>p.num=String(i+1).padStart(2,'0'));return out}
 function ranges(pts){const r={};['x','y','z'].forEach((a,i)=>{let lo=Infinity,hi=-Infinity;for(const p of pts){if(p[i]<lo)lo=p[i];if(p[i]>hi)hi=p[i]}if(hi-lo<1e-6){lo-=1;hi+=1}r[a]=[lo,hi]});return r}
 /* with "same scale", every shown test uses the widest range of all of them */
-function rangesFor(b){if(!st.same)return b.rng;const all=shownTests().map(built).filter(x=>!x.none),r={};
+function rangesFor(b){if(!st.same||b.merged)return b.rng;   /* the overlay already spans all its tests */
+  const all=shownTests().map(built).filter(x=>!x.none),r={};
   for(const a of['x','y','z'])r[a]=[Math.min(...all.map(x=>x.rng[a][0])),Math.max(...all.map(x=>x.rng[a][1]))];return r}
 
 /* ---------------------------------------------------------------- overlay: the shown tests in one plot, a colour per
@@ -181,15 +182,27 @@ const MATCOL={plastic:'#35D8D0',foam:'#FFD45E',fabric:'#FF4F8B','':'#C9C4B8'};
 const shade=(h,k)=>'#'+[1,3,5].map(i=>Math.round(parseInt(h.slice(i,i+2),16)*k).toString(16).padStart(2,'0')).join('');
 function overlayT(){const T=shownTests(),parts=T.map(t=>({t,b:built(t)})).filter(x=>!x.b.none),legend=new Map();
   const ocol=(t,i)=>st.ocol==='material'?[MATCOL[matOf(t)]||'#C9C4B8',matOf(t)?name(MATS,matOf(t)):'Bare']:st.ocol==='test'?[SPKCOLS[i%SPKCOLS.length],tag(t)+' · '+setupTxt(t.setup)]:[gcol(t.setup.geometry),name(GEOMS,t.setup.geometry)];
-  const strands=[];
-  parts.forEach(({t,b},i)=>{const[c,l]=ocol(t,i);legend.set(l,c);for(const S of b.strands){const N=S.map(p=>[p[0],p[1],p[2],p[4]&&p[4].mic==='far'?shade(c,.55):c,p[4]]);N.closed=S.closed;strands.push(N)}});
+  const strands=[],byF=st.oz==='facade'&&st.map!=='phase',layers=byF?GEOMS.filter(([k])=>parts.some(x=>x.t.setup.geometry===k)):null;
+  /* with Z = façade, every test sits at its façade's depth; the layer's mean curve per series (receiver, or tone in Down the corridor) joins the next layer's */
+  const lay=new Map();
+  parts.forEach(({t,b},i)=>{const[c,l]=ocol(t,i);legend.set(l,c);const zi=byF?layers.findIndex(g=>g[0]===t.setup.geometry):0;
+    for(const S of b.strands){const N=S.map(p=>[p[0],p[1],byF?zi:p[2],p[4]&&p[4].mic==='far'?shade(c,.55):c,p[4]]);N.closed=S.closed;strands.push(N);
+      if(byF)for(const p of N){const sk=st.map==='decay'?p[4].k:p[4].mic,ok=st.map==='sweep'?p[0]:st.map==='decay'?p[4].mic:p[4].k;
+        const L=lay.get(zi)||new Map();lay.set(zi,L);const S2=L.get(sk)||{col:p[3],closed:S.closed,pts:new Map()};L.set(sk,S2);
+        const q=S2.pts.get(ok)||{x:0,y:0,n:0};q.x+=p[0];q.y+=p[1];q.n++;S2.pts.set(ok,q)}}});
   let b;if(!strands.length)b={none:'Nothing to draw for these tests'};
   else{const f=parts[0].b,pts=strands.flat(),rng=ranges(pts);if(f.polar){const Rm=Math.max(...parts.map(x=>x.b.rng.x[1]));rng.x=[-Rm,Rm];rng.y=[-Rm,Rm];rng.z=[Math.min(...parts.map(x=>x.b.rng.z[0])),Math.max(...parts.map(x=>x.b.rng.z[1]))]}
     if(st.map==='sweep')rng.x=[0,Math.max(...parts.map(x=>x.b.rng.x[1]))];
-    const both=st.map!=='phase'&&st.mics.length>1;
-    b={strands,rng,ax:f.ax,autos:[],find:()=>null,markTxt:()=>'',polar:f.polar?{...f.polar,n:Math.max(...parts.map(x=>x.b.polar.n)),labels:parts.reduce((a,x)=>x.b.polar.n>a.length?x.b.polar.labels:a,[]),ang:i=>Math.PI/2-i/Math.max(...parts.map(x=>x.b.polar.n))*2*Math.PI}:null,
+    const both=st.map!=='phase'&&st.mics.length>1&&st.map!=='decay';
+    let surf=null,zlab=null;
+    if(byF){rng.z=layers.length>1?[0,layers.length-1]:[-1,1];zlab=layers.map(g=>g[1]);surf=[];
+      for(let zi=0;zi<layers.length-1;zi++){const A=lay.get(zi),B=lay.get(zi+1);if(!A||!B)continue;
+        for(const[sk,a]of A){const c=B.get(sk);if(!c)continue;const keys=[...a.pts.keys()].filter(k=>c.pts.has(k));if(keys.length<2)continue;
+          const line=(S,z)=>keys.map(k=>{const q=S.pts.get(k);return[q.x/q.n,q.y/q.n,z,S.col]});surf.push({A:line(a,zi),B:line(c,zi+1),closed:a.closed})}}}
+    b={merged:true,strands,rng,ax:f.ax,autos:[],find:()=>null,markTxt:()=>'',polar:f.polar?{...f.polar,n:Math.max(...parts.map(x=>x.b.polar.n)),labels:parts.reduce((a,x)=>x.b.polar.n>a.length?x.b.polar.labels:a,[]),ang:i=>Math.PI/2-i/Math.max(...parts.map(x=>x.b.polar.n))*2*Math.PI}:null,
       xl:parts.reduce((a,x)=>x.b.xl&&x.b.xl.length>(a||[]).length?x.b.xl:a,null),zl:parts.reduce((a,x)=>x.b.zl&&x.b.zl.length>(a||[]).length?x.b.zl:a,null),
-      legend:[...legend].map(([l,c])=>[c,l]).concat(both?[['#77767A','darker = far receiver']]:[])}}
+      legend:[...legend].map(([l,c])=>[c,l]).concat(both?[['#77767A','darker = far receiver']]:[]),surf,zlab}
+    if(byF)b.ax={...b.ax,z:'FAÇADE'}}
   return{id:0,_merged:b,_title:st.gname||'Overlay',_desc:st.gname?st.gdesc:'',_sub:T.length+' tests · '+{facade:'colour by façade',material:'colour by material',test:'colour by test'}[st.ocol],setup:{geometry:'bare',gap:0},rows:[],readings:[]}}
 const ovMode=()=>big==null&&st.layout==='overlay';
 const curT=()=>big!=null?tests.find(x=>x.id===big):ovMode()?overlayT():null;
@@ -222,8 +235,12 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
   const fr=o.axes?{x:fs*2.9,y:fs*.7,w:W-fs*2.9-fs*.7,h:H-fs*.7-fs*2.4}:{x:0,y:0,w:W,h:H};
   if(b.none){ctx.fillStyle='#77767A';ctx.font=`${fs}px "Space Grotesk",sans-serif`;ctx.textAlign='center';ctx.fillText(b.none,fr.x+fr.w/2,fr.y+fr.h/2)}
   else{const rg=rangesFor(b),nx=v=>(v-rg.x[0])/(rg.x[1]-rg.x[0])*2-1,ny=v=>(v-rg.y[0])/(rg.y[1]-rg.y[0])*2-1,nz=v=>((v-rg.z[0])/(rg.z[1]-rg.z[0])*2-1)*st.depth;
-    const cyw=Math.cos(cam.yaw),syw=Math.sin(cam.yaw),cp=Math.cos(cam.pitch),sp=Math.sin(cam.pitch),R=Math.min(fr.w,fr.h)*(st.grid?.33:.42)*(cam.zoom||1),cx=fr.x+fr.w/2,cy=fr.y+fr.h/2;
-    const P=([x,y,z,c])=>{const x1=x*cyw+z*syw,z1=-x*syw+z*cyw,y1=y*cp-z1*sp,z2=y*sp+z1*cp,k=3.4/(3.4+z2);return[cx+x1*k*R,cy-y1*k*R,Math.max(0,Math.min(1,(1.7-z2)/3.4)),c]};
+    /* the box is stretched wide on a wide frame (not for rings, which stay round), and sized so all its corners fit at any angle */
+    const cyw=Math.cos(cam.yaw),syw=Math.sin(cam.yaw),cp=Math.cos(cam.pitch),sp=Math.sin(cam.pitch),XS=!b.polar&&fr.w>fr.h*1.15?1.35:1,cx=fr.x+fr.w/2,cy=fr.y+fr.h/2;
+    const raw=(x,y,z)=>{x*=XS;const x1=x*cyw+z*syw,z1=-x*syw+z*cyw,y1=y*cp-z1*sp,z2=y*sp+z1*cp,k=3.4/(3.4+z2);return[x1*k,y1*k]};
+    let ex=.1,ey=.1;for(const a of[-1,1])for(const c of[-1,1])for(const d of[-1,1]){const q=raw(a,c,d*st.depth);ex=Math.max(ex,Math.abs(q[0]));ey=Math.max(ey,Math.abs(q[1]))}
+    const R=Math.min(fr.w*(o.full?.45:.46)/ex,fr.h*(o.full?.43:.46)/ey)*(cam.zoom||1);
+    const P=([x,y,z,c])=>{x*=XS;const x1=x*cyw+z*syw,z1=-x*syw+z*cyw,y1=y*cp-z1*sp,z2=y*sp+z1*cp,k=3.4/(3.4+z2);return[cx+x1*k*R,cy-y1*k*R,Math.max(0,Math.min(1,(1.7-z2)/3.4)),c]};
     const n=st.map==='phase'?3:14,L3=b.strands.map(s=>(s.closed?splineC:spline)(s.map(p=>[nx(p[0]),ny(p[1]),nz(p[2]),p[3]]),n)),lines=L3.map(L=>L.map(P));
     ctx.save();ctx.beginPath();ctx.rect(fr.x,fr.y,fr.w,fr.h);ctx.clip();ctx.lineCap=ctx.lineJoin='round';
     /* segments grouped by colour and depth band: nearer = brighter and a little wider */
@@ -243,13 +260,13 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
       const poly=(a,al,lw)=>{ctx.globalAlpha=al;ctx.lineWidth=Math.max(.5,lw*o.pr);ctx.beginPath();a.forEach((q,i)=>i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]));ctx.stroke()};
       TV.forEach(r=>poly(cyc(r/Rn,zb),.14,.7));poly(cyc(1,zb),.3,.9);
       for(let i=0;i<G.n;i++)poly([P([0,0,zb]),P([Math.cos(G.ang(i)),Math.sin(G.ang(i)),zb])],.18,.7);
-      if(D>0){poly([P([0,0,-D]),P([0,0,D])],.35,.9);if(b.zl)b.zl.forEach((_,i)=>poly(cyc(.03,nz(i)),.5,.9))}
+      if(D>0){poly([P([0,0,-D]),P([0,0,D])],.35,.9);(b.zlab||b.zl||[]).forEach((_,i)=>poly(cyc(.03,nz(i)),.5,.9))}
       ctx.restore();
       if(o.full)gridLabels=()=>{ctx.save();const fz=fs*.62;ctx.font=`${fz}px "Space Grotesk",sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=INK;
         const lab=(a,txt,al)=>{const q=P(a);ctx.globalAlpha=al;ctx.fillText(txt,q[0],q[1])};
         for(let i=0;i<G.n;i++)lab([1.13*Math.cos(G.ang(i)),1.13*Math.sin(G.ang(i)),zb],G.labels[i],.75);
         const a0=G.ang(0)-Math.PI/G.n;TV.forEach(r=>lab([r/Rn*Math.cos(a0),r/Rn*Math.sin(a0),zb],fmt(r+G.c0),.55));
-        if(D>0&&b.zl)b.zl.forEach((rd,i)=>{const q=P([0,0,nz(i)]);ctx.globalAlpha=.7;ctx.fillText('R'+rd,q[0]+fz*1.6,q[1])});
+        if(D>0&&(b.zlab||b.zl))(b.zlab||b.zl).forEach((rd,i)=>{const q=P([0,0,nz(i)]);ctx.globalAlpha=.7;ctx.fillText(b.zlab?rd:'R'+rd,q[0]+fz*(b.zlab?2.6:1.6),q[1])});
         ctx.font=`600 ${fz}px "Space Grotesk",sans-serif`;lab([0,-1.24,zb],'RADIUS · '+b.ax.y+(G.c0?' (centre '+G.c0+')':''),.9);
         if(D>0){const q=P([0,0,-zb]);ctx.globalAlpha=.9;ctx.fillText('Z · '+b.ax.z,q[0]+fz*2.2,q[1]-fz*1.2)}ctx.restore()}}
     else if(st.grid){const D=st.depth,sw=st.map==='sweep',fmt=v=>Math.abs(v)>=100?Math.round(v)+'':(Math.round(v*10)/10)+'';
@@ -257,7 +274,7 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
       const tk=(lo,hi,n)=>{const st2=nice((hi-lo)/n),out=[];for(let v=Math.ceil(lo/st2-1e-9)*st2;v<=hi+1e-9;v+=st2)out.push(+v.toFixed(6));return out};
       const ints=(lo,hi)=>{const out=[];for(let v=Math.ceil(lo);v<=hi+1e-9;v++)out.push(v);return out};
       const cz=sw||st.map==='decay',TX=b.xt?b.xt.map(x=>x[0]):sw?ints(rg.x[0],rg.x[1]):tk(rg.x[0],rg.x[1],5),TY=tk(rg.y[0],rg.y[1],5),TZ=cz?ints(rg.z[0],rg.z[1]):tk(rg.z[0],rg.z[1],4);
-      const LX=v=>b.xt?(b.xt.find(x=>x[0]===v)||[0,fmt(v)])[1]:sw&&b.xl?b.xl[v]:fmt(v),LZ=v=>cz&&b.zl?'R'+b.zl[v]:fmt(v);
+      const LX=v=>b.xt?(b.xt.find(x=>x[0]===v)||[0,fmt(v)])[1]:sw&&b.xl?b.xl[v]:fmt(v),LZ=v=>b.zlab?(b.zlab[v]||''):cz&&b.zl?'R'+b.zl[v]:fmt(v);
       const far=(a,bb)=>P(a)[2]<P(bb)[2];   /* smaller = further from you */
       const zb=D>0?(far([0,0,D],[0,0,-D])?D:-D):0,yb=far([0,1,0],[0,-1,0])?1:-1,xb=far([1,0,0],[-1,0,0])?1:-1;
       const seg=[],edge=[],ln=(a,c,e)=>(e?edge:seg).push(P(a),P(c));
@@ -287,13 +304,13 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
       else{ctx.globalAlpha=Math.min(1,st.haze*.5);ctx.drawImage(oc,4*u,6*u)}}
     /* mist, as on the cover: thousands of one-pixel grains in 3D, packed on the trace, and dust blowing off it to the
        right and fading. Placed in data space, so it turns with the view; o.time moves the dust along (Drift) */
-    if(st.mist>0){const r=rnd(t.id*131+3),all=L3.flat(),np=all.length,area=fr.w*fr.h/(o.pr*o.pr),N=Math.min(o.live?150000:600000,Math.round(st.mist*area*(o.live?.18:.3))),T=o.time||0;
+    if(st.mist>0){const r=rnd(t.id*131+3),all=L3.flat(),segs=[];L3.forEach(L=>{for(let i=0;i<L.length-1;i++)segs.push(L[i],L[i+1])});const np=segs.length/2,area=fr.w*fr.h/(o.pr*o.pr),N=Math.min(o.live?150000:600000,Math.round(st.mist*area*(o.live?.18:.3))),T=o.time||0;
       /* the grains go into a pixel buffer (alpha, and colour when not one colour), then onto the picture in one go */
-      const ds=Math.max(1,Math.round(o.pr*st.grain)),x0=Math.floor(fr.x),y0=Math.floor(fr.y),bw=Math.ceil(fr.w),bh=Math.ceil(fr.h),A=new Float32Array(bw*bh);
+      const ds=Math.max(1,Math.round(o.pr*st.grain)),x0=Math.floor(fr.x),y0=Math.floor(fr.y),bw=Math.ceil(fr.w),bh=Math.ceil(fr.h),A=new Float32Array(bw*bh),A0=A;
       const ink=c=>lt&&c==='#F2F1EC'?'#111114':c,rgbOf=new Map(),mono=new Set(all.map(p=>p[3])).size===1,C=mono?null:new Float32Array(bw*bh*3),g=()=>r()+r()+r()-1.5;
       const rgb=c=>{let v=rgbOf.get(c);if(!v){const h=ink(c);v=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));rgbOf.set(c,v)}return v};
       const k0=(lt?.34:.26)*(o.live?2.2:1)/(ds*ds)*Math.max(1,ds*.6);
-      for(let i=0;i<N;i++){const k=Math.floor(r()*(np-1)),a=all[k],c=all[k+1],f=r();let x=a[0]+(c[0]-a[0])*f,y=a[1]+(c[1]-a[1])*f,z=a[2]+(c[2]-a[2])*f,al;
+      for(let i=0;i<N;i++){const k=Math.floor(r()*np)*2,a=segs[k],c=segs[k+1],f=r();let x=a[0]+(c[0]-a[0])*f,y=a[1]+(c[1]-a[1])*f,z=a[2]+(c[2]-a[2])*f,al;
         if(r()<st.dust*.6){const s0=r(),s1=r(),l=((s0+T*(.03+.05*s1))%1+1)%1;   /* dust: how far along its drift, 0..1 */
           x+=(1+s1*1.7)*.5*l*l+g()*.08*l;y+=(.3*(s0-.5)+.22*l)*.5*l*l+Math.sin(l*7+s0*30)*.06*l;z+=(s1-.5)*.45*l*l+Math.cos(l*5+s1*20)*.06*l;
           al=(1-l)*Math.min(1,l/.07)*1.5}
@@ -301,6 +318,13 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
         const q=P([x,y,z,a[3]]),px=Math.floor(q[0])-x0,py=Math.floor(q[1])-y0;if(px<0||py<0||px+ds>bw||py+ds>bh)continue;
         const w=al*(.35+.65*q[2])*k0,cl=C?rgb(a[3]):null;
         for(let yy=0;yy<ds;yy++)for(let xx=0;xx<ds;xx++){const j=(py+yy)*bw+px+xx;A[j]+=w;if(C){C[3*j]+=cl[0]*w;C[3*j+1]+=cl[1]*w;C[3*j+2]+=cl[2]*w}}}
+      /* the surface between façade layers: grains spread across the band from one layer's curve to the next */
+      if(b.surf&&b.surf.length){const SP=b.surf.map(S=>{const f2=(S.closed?splineC:spline);const A=f2(S.A.map(p=>[nx(p[0]),ny(p[1]),nz(p[2]),p[3]]),14),B=f2(S.B.map(p=>[nx(p[0]),ny(p[1]),nz(p[2]),p[3]]),14);return{A,B,n:Math.min(A.length,B.length)}});
+        const Ns=Math.round(N*.7);for(let i=0;i<Ns;i++){const S=SP[Math.floor(r()*SP.length)],k=Math.floor(r()*(S.n-1)),f=r(),w=r(),A=S.A,B=S.B;
+          const ax=A[k][0]+(A[k+1][0]-A[k][0])*f,ay=A[k][1]+(A[k+1][1]-A[k][1])*f,az=A[k][2]+(A[k+1][2]-A[k][2])*f,bx=B[k][0]+(B[k+1][0]-B[k][0])*f,by=B[k][1]+(B[k+1][1]-B[k][1])*f,bz=B[k][2]+(B[k+1][2]-B[k][2])*f;
+          const q=P([ax+(bx-ax)*w,ay+(by-ay)*w,az+(bz-az)*w]),px=Math.floor(q[0])-x0,py=Math.floor(q[1])-y0;if(px<0||py<0||px+ds>bw||py+ds>bh)continue;
+          const wt=.22*(.35+.65*q[2])*k0,cl=C?rgb(w<.5?A[k][3]:B[k][3]):null;
+          for(let yy=0;yy<ds;yy++)for(let xx=0;xx<ds;xx++){const j=(py+yy)*bw+px+xx;A0[j]+=wt;if(C){C[3*j]+=cl[0]*wt;C[3*j+1]+=cl[1]*wt;C[3*j+2]+=cl[2]*wt}}}}
       const img=new ImageData(bw,bh),d=img.data,one=mono?rgb(all[0][3]):null;
       for(let j=0;j<A.length;j++){const v=A[j];if(!v)continue;const q=4*j;
         if(C){d[q]=C[3*j]/v;d[q+1]=C[3*j+1]/v;d[q+2]=C[3*j+2]/v}else{d[q]=one[0];d[q+1]=one[1];d[q+2]=one[2]}d[q+3]=255*(1-Math.exp(-v))}
@@ -476,7 +500,7 @@ function text(){if(!on)return;const T=shownTests(),ph=st.map==='phase';
   <button id="fd-gsave" ${tt('Save graph','Keeps the current view, tests, tones, receivers, compare mode, look and angle under this name. Same name = replaced.')}>Save graph</button><span id="fd-gmsg"></span></div>
   <div class="row" id="fd-map">${chip('map','phase','Phase portrait',ph,'X = middle receiver dB, Y = far receiver dB, Z = time, from the live readings (about 8 a second). A façade that takes more sound out pulls the loops down and in.')}${chip('map','sweep','Frequency sweep',st.map==='sweep','X = tone (or sound), Y = the measured level, Z = round. One line per round and receiver.')}${chip('map','decay','Down the corridor',st.map==='decay','X = distance from the speaker (middle receiver 20.5 cm, far 41.5 cm), Y = the level, one line per tone. The slope is the drop: a steep line is a tone that fades fast along the corridor.')}${chip('map','rings','Spectrum rings',st.map==='rings','Angle = tone (the first at the top, clockwise), radius = the level, Z = round. One closed ring per round and receiver: a façade that takes out more makes a smaller ring, and the gap between the middle and far rings is the drop.')}</div>
   <div class="fd-chips"><small>Compare</small>${chip('lay','sheet','Sheet',st.layout==='sheet','One small plot per test, side by side.')}${chip('lay','overlay','Overlay',st.layout==='overlay','All shown tests in one plot, a colour each (by façade, material or test), with a legend. The far receiver is a darker shade.')}</div>
-  ${st.layout==='overlay'?`<div class="fd-chips"><small>Overlay colour</small>${chip('oc','facade','By façade',st.ocol==='facade','One colour per façade.')}${chip('oc','material','By material',st.ocol==='material','One colour per material.')}${chip('oc','test','By test',st.ocol==='test','One colour per test.')}</div>`:''}
+  ${st.layout==='overlay'?`<div class="fd-chips"><small>Overlay colour</small>${chip('oc','facade','By façade',st.ocol==='facade','One colour per façade.')}${chip('oc','material','By material',st.ocol==='material','One colour per material.')}${chip('oc','test','By test',st.ocol==='test','One colour per test.')}</div>${ph?'':`<div class="fd-chips"><small>Z (depth)</small>${chip('oz','facade','Façade',st.oz==='facade','Each façade at its own depth (bare, straight, zigzag, concave, convex, wave), with the mist joining neighbouring layers into one landscape. Valleys = façades that take more sound out.')}${chip('oz','round','Round',st.oz==='round','The rounds of each test in depth (repeats of the same measurement, so they nearly overlap).')}</div>`}`:''}
   <p style="font-size:12.5px;color:#8d8c92">${ph?'X middle receiver · Y far receiver · Z time. The trace runs through every tone as the test played it.':st.map==='decay'?'X distance from the speaker · Y '+(st.measure==='red'?'reduction vs bare':'dB above the background')+' · Z round. One line per tone: steeper = bigger drop along the corridor.'+(st.colour==='white'?' Tip: Colour by tone tells the lines apart.':''):st.map==='rings'?'Angle tone · radius '+(st.measure==='red'?'reduction vs bare (centre = 20 dB louder than bare)':'dB above the background (centre = 0)')+' · Z round. Bigger ring = louder.':'X tone · Y '+(st.measure==='red'?'reduction vs bare (positive = quieter)':'dB above the background')+' · Z round.'}</p>
   ${ph?'':`<div class="row" id="fd-meas">${chip('meas','above','Above background',st.measure==='above','dB the receiver heard above the room with the speaker silent.')}${chip('meas','red','Reduction vs bare',st.measure==='red','Bare level − this level, against the latest bare test with the same spacers. Positive = less sound got through.')}</div>`}
   <h3>Tests · ${T.length} of ${tests.length} shown</h3>
@@ -494,9 +518,9 @@ function text(){if(!on)return;const T=shownTests(),ph=st.map==='phase';
   ${pointsPanel()}
   <h3>Look</h3>
   ${ph?sl('fd-sm','Smoothing',0,.97,.01,st.smooth,'Averages each reading with the ones before it, so the trace flows in loops instead of jitter. 0 = raw readings.',v=>(+v).toFixed(2)):''}
-  ${sl('fd-dp','Depth',0,1,.05,st.depth,'How far the third axis (time or round) is pulled out. 0 = flat, like a 2D plot.',v=>(+v).toFixed(2))}
+  ${sl('fd-dp','Depth',0,2.5,.05,st.depth,'How far the third axis (time or round) is pulled out. 0 = flat, like a 2D plot.',v=>(+v).toFixed(2))}
   ${sl('fd-gl','Lines',0,2,.05,st.glow,'How bright the lines are. 0 = mist only.',v=>(+v).toFixed(2))}
-  ${sl('fd-lw','Line width',0.3,3,.05,st.width,'Thickness of the lines.',v=>(+v).toFixed(2))}
+  ${sl('fd-lw','Line width',0.1,6,.05,st.width,'Thickness of the lines: 0.1 is a hairline, 6 is very bold.',v=>(+v).toFixed(2))}
   ${sl('fd-mi','Mist',0,3,.05,st.mist,'Tiny grains of light packed along the trace, like the cover. 0 = no mist.',v=>(+v).toFixed(2))}
   ${sl('fd-du','Dust',0,1,.05,st.dust,'How much of the mist blows off the trace to the right and fades.',v=>(+v).toFixed(2))}
   ${sl('fd-gr','Grain',.5,4,.25,st.grain,'Size of each grain, in screen pixels (saved pictures keep the same look at any size).',v=>(+v).toFixed(2))}
@@ -518,7 +542,7 @@ function text(){if(!on)return;const T=shownTests(),ph=st.map==='phase';
   $('fd-gsave').onclick=()=>{const nm=$('fd-gname').value.trim();if(!nm){$('fd-gmsg').textContent=' Give it a name first.';$('fd-gname').focus();return}
     if(STARTERS.some(g=>g.name===nm)){$('fd-gmsg').textContent=' That is a starter name: pick another.';return}
     const upd=keepGraph(nm,$('fd-gdesc').value.trim());text();layout();$('fd-gmsg').textContent=upd?' Updated.':' Saved.'};
-  panel.querySelectorAll('[data-lay]').forEach(b=>b.onclick=()=>set('layout',b.dataset.lay));panel.querySelectorAll('[data-oc]').forEach(b=>b.onclick=()=>set('ocol',b.dataset.oc));
+  panel.querySelectorAll('[data-lay]').forEach(b=>b.onclick=()=>set('layout',b.dataset.lay));panel.querySelectorAll('[data-oz]').forEach(b=>b.onclick=()=>set('oz',b.dataset.oz));panel.querySelectorAll('[data-oc]').forEach(b=>b.onclick=()=>set('ocol',b.dataset.oc));
   panel.querySelectorAll('[data-meas]').forEach(b=>b.onclick=()=>set('measure',b.dataset.meas));
   panel.querySelectorAll('[data-geo]').forEach(b=>b.onclick=()=>togArr('geo',b.dataset.geo));
   panel.querySelectorAll('[data-mat]').forEach(b=>b.onclick=()=>togArr('mat',b.dataset.mat));
