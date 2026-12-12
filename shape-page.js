@@ -48,7 +48,8 @@ const KEY='sound-syntax-voronoi-v2',SKEY='sound-syntax-voronoi-saved-v1';
 const st={even:.5,jag:.4,lean:0,leanDir:0,roof:'peaked',roofAng:30,roofDir:0,W:7,D:7,H:5,vol:250,vmode:'persp',vstyle:'dark',dims:true,secAxis:'front',secPos:.5,show:{poles:true,joints:true,skins:true,floors:true,people:true,grid:true},minFloor:15,minWidth:2.5,storey:2.5,minClear:2.2,snap:true,items:[],add:'person',rot:0,nf:10,seed:1,tool:'grow',h:.5,mat:'foam',shape:'flat',steep:.5,fold:90,turn:0,grow:5,vary:.5,tri:true,lock:true,jit:.4,V:[],C:[]};
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.V)&&Array.isArray(s.C))Object.assign(st,s);
   else{const o=JSON.parse(localStorage.getItem('sound-syntax-voronoi-v1')||'null');if(o&&Array.isArray(o.V)&&Array.isArray(o.F)){st.V=o.V;st.C=[{F:o.F.map(f=>({v:f.v,skin:f.skin?'fabric':null}))}]}}}catch(e){}
-const toFoam=C=>(C||[]).forEach(c=>c.F.forEach(f=>{if(f.skin==='fabric')f.skin='foam'}));toFoam(st.C);if(st.mat==='fabric')st.mat='foam';if(!['plastic','foam'].includes(st.mat)){st.shape=st.mat.split('-')[0];st.mat=st.mat.split('-')[1]||'foam'}   /* fabric was merged into foam */
+const toFoam=C=>(C||[]).forEach(c=>c.F.forEach(f=>{if(f.skin==='fabric')f.skin='foam'}));toFoam(st.C);if(st.mat==='fabric')st.mat='foam';if(!['plastic','foam','glass'].includes(st.mat)){const[x,y]=st.mat.split('-');if(y){st.shape=x;st.mat=y}else st.mat='foam'}
+if(!['flat','zigzag','convex','concave'].includes(st.shape)||!SKINS[skinKey(st.shape,st.mat)]){st.shape='flat';if(!['plastic','foam','glass'].includes(st.mat))st.mat='foam'}   /* a saved pick that no longer exists */   /* fabric was merged into foam */
 st.items=(st.items||[]).filter(it=>it.type==='person'||it.type==='floor');if(!['person','floor'].includes(st.add))st.add='person';   /* doors, windows and stairs were removed */
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
 let saved=[];try{saved=JSON.parse(localStorage.getItem(SKEY)||'[]')||[]}catch(e){saved=[]}saved.forEach(x=>toFoam(x.C));
@@ -429,19 +430,35 @@ style.textContent=`.vb-tip{position:absolute;z-index:5;max-width:300px;backgroun
 #vb-dims{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;overflow:visible}#vb-dims line,#vb-dims path{stroke:#cfcec8;stroke-width:.8;fill:none}#vb-dims .ext{stroke-opacity:.5}#vb-dims .gl{stroke-width:1.4}#vb-dims .lv{fill:#cfcec8;stroke:none}#vb-dims text{fill:#cfcec8;font-size:11px;font-family:var(--sans)}
 body.vb-white #vb-dims line,body.vb-white #vb-dims path{stroke:#111}body.vb-white #vb-dims .lv{fill:#111}body.vb-white #vb-dims text{fill:#111}body.vb-white #hudL,body.vb-white #hudL *,body.vb-white #hudB{color:#222!important}body.vb-white #frame{opacity:.25}
 .vb-fold{border:1px solid #1f1f24;margin:6px 0;padding:0 8px}.vb-fold>summary{display:flex;gap:8px;align-items:center;cursor:pointer;list-style:none;padding:8px 0;font-size:12px;color:var(--mute)}.vb-fold>summary::-webkit-details-marker{display:none}.vb-fold>summary b{color:#fff;font-weight:600;flex:1;font-variant-numeric:tabular-nums}.vb-fold>summary i{font-style:normal;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;border:1px solid #3a3a40;padding:3px 8px;color:#cfcec8}.vb-fold>summary .op,.vb-fold[open]>summary .cl{display:none}.vb-fold[open]>summary .op{display:inline}.vb-fold[open]>summary i{background:#F2F1EC;color:#000;border-color:#F2F1EC}.vb-fold h3{margin-top:10px}
+.vb-icons button{padding:7px 9px;display:inline-flex;align-items:center;justify-content:center}.vb-ptt{position:fixed;z-index:80;max-width:260px;background:rgba(6,6,8,.96);border:1px solid #3a3a40;padding:8px 10px;font-size:12px;line-height:1.45;color:#cfcec8;pointer-events:none}.vb-ptt[hidden]{display:none}.vb-ptt b{display:block;color:#fff;margin-bottom:2px;letter-spacing:.04em}
 .vb-rules summary{cursor:pointer;font-size:12px;color:var(--mute);margin:2px 0 6px}.vb-kv{font-size:12.5px;color:#cfcec8;line-height:1.6;margin:8px 0 0}.vb-kv span{color:var(--mute)}
 .vb-save{display:flex;gap:6px;margin:4px 0}.vb-save input{flex:1;min-width:0;background:#000;color:#fff;border:1px solid #3a3a3f;padding:6px 8px;font:inherit;font-size:13px}.vb-save button{border:1px solid #55545a;color:#fff;padding:6px 10px}
 .vb-list{list-style:none;margin:0;padding:0;max-height:220px;overflow-y:auto}.vb-list li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center;padding:5px 0;border-bottom:1px solid #1a1a1e;font-size:12.5px}
 .vb-list .ld{text-align:left;text-transform:none;letter-spacing:.02em;color:#F2F1EC;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.vb-list small{color:#77767A;margin-left:6px}
 .vb-list .dl{color:#77767A;padding:2px 6px}.vb-list .dl:hover,.vb-list .dl.arm{color:#FF5A5A}`;
 document.head.appendChild(style);
+/* the tools, each with its icon and exactly what a click does */
+const TOOLS={
+  grow:{name:'Grow',svg:'<path d="M2.5 10.5l3-6h5l3 6-5.5 3z"/><path d="M8 4.5V1.2M6.3 2.8L8 1.2l1.7 1.6"/>',tip:'Click an outside face: a new cell grows out of it and the two cells share that face. Length and Variation set how far and how irregular.'},
+  poke:{name:'Poke',svg:'<path d="M2 12.5h12L8 3z"/><path d="M8 3v9.5M2 12.5l6-3 6 3"/>',tip:'Click a face: a new joint is pulled out of its centre (or pushed in) and the face becomes triangles. In / out sets how far.'},
+  line:{name:'Line',svg:'<circle cx="3.5" cy="12.5" r="1.6"/><circle cx="12.5" cy="3.5" r="1.6"/><path d="M4.7 11.3l6.6-6.6"/>',tip:'Click two joints on the same face: a pole is added between them and the face splits in two.'},
+  move:{name:'Move',svg:'<path d="M8 1.5v13M1.5 8h13M8 1.5L6.2 3.3M8 1.5l1.8 1.8M8 14.5l-1.8-1.8M8 14.5l1.8-1.8M1.5 8l1.8-1.8M1.5 8l1.8 1.8M14.5 8l-1.8-1.8M14.5 8l-1.8 1.8"/>',tip:'Drag a joint, or click it and use the arrow keys (Shift + up/down to lift, Alt for 1 cm steps). Joints on the ground slide along it.'},
+  skin:{name:'Skin',svg:'<path d="M2.5 11.5l3-8h7l1 8z" fill="currentColor" fill-opacity=".35"/><path d="M2.5 11.5l3-8h7l1 8z"/>',tip:'Click a face to cover it with the chosen material and shape; click again to take it off. Shift + click faces to select them and change them live.'},
+  add:{name:'Add',svg:'<circle cx="8" cy="3" r="1.6"/><path d="M8 5v5M5.2 7h5.6M8 10l-2 4.5M8 10l2 4.5"/>',tip:'Click the ground or a floor to stand a 1.75 m person there, or click a wall to add a floor slab that fills the cell at a storey height.'},
+  remove:{name:'Remove',svg:'<path d="M3 4.5h10M6.3 4.5V3h3.4v1.5M4.4 4.5l.7 9h5.8l.7-9"/>',tip:'Click a pole (its two faces join into one), a joint (its poles reconnect to the nearest joint), or a person or floor to delete it.'}};
+const ticon=d=>`<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+/* panel tooltips: any element with data-tt="Title|text" */
+const ptt=document.createElement('div');ptt.className='vb-ptt';ptt.hidden=true;document.body.appendChild(ptt);
+document.addEventListener('mouseover',e=>{const el=e.target.closest&&e.target.closest('[data-tt]');if(!el||!shown){ptt.hidden=true;return}const[t,b]=el.dataset.tt.split('|');ptt.innerHTML=`<b>${t}</b>${b||''}`;ptt.hidden=false;
+  const r=el.getBoundingClientRect();let x=r.left+r.width/2-ptt.offsetWidth/2;x=Math.max(8,Math.min(innerWidth-ptt.offsetWidth-8,x));ptt.style.left=x+'px';ptt.style.top=(r.bottom+8)+'px'});
+document.addEventListener('mouseout',e=>{if(e.target.closest&&e.target.closest('[data-tt]'))ptt.hidden=true});
 const HINT={add:'',grow:'Click an outside face to grow a new cell from it. The two cells share that face.',poke:'Click a face to pull a joint out of it. It turns into triangles.',line:'Click two joints on the same face to add a pole between them.',
   move:'Click a joint to select it and move it with the arrow keys, or drag it. Joints on the ground slide along it.',skin:'Click a face to put this skin on it (again to take it off). Shift + click faces to select them, then change their skin and steepness live. Esc clears.',remove:'Click a pole to remove it: its two faces become one. Click a joint to remove it: its poles reconnect to the nearest joint.'};
 const ADDHINT={person:'Click the ground or a floor to stand a 1.75 m person there.',floor:'Click a wall of a cell near the height you want a floor. It fills the cell, level, snapped to a whole storey. Red means too little clear height. Shift + click a floor to set its height or cut a loft opening.'};
 function hint(warn){if(!warn&&st.tool==='add'&&selI!=null&&st.items[selI]){const el=$('vb-hint');if(el){el.className='vb-hint';el.innerHTML=`<b style="color:#FF9A4D">Floor selected</b>. Height moves it live; it keeps filling the cell. Click away or Esc to let go.`}return}
   if(!warn&&st.tool==='add'){const el=$('vb-hint');if(el){el.className='vb-hint';el.textContent=ADDHINT[st.add]+' Remove takes pieces away.'}return}if(!warn&&st.tool==='skin'&&selF.length){const el=$('vb-hint');if(el){el.className='vb-hint';el.innerHTML=`<b style="color:#FF9A4D">${selF.length} face${selF.length>1?'s':''} selected</b>. Material, shape and steepness change ${selF.length>1?'them':'it'} live. Shift + click to add or drop a face, Esc to clear.`}return}
 if(!warn&&st.tool==='move'&&selJ!=null&&st.V[selJ]){const p=st.V[selJ],el=$('vb-hint');if(el){el.className='vb-hint';el.innerHTML=`<b style="color:#FF9A4D">Joint ${selJ+1}</b> · x ${p[0].toFixed(2)} · y ${p[1].toFixed(2)} · z ${p[2].toFixed(2)} m<br>← → ↑ ↓ move it across, Shift + ↑ ↓ moves it up or down. 10 cm a press, hold Alt for 1 cm. Esc lets go.`}return}
-const el=$('vb-hint');if(!el)return;el.className='vb-hint'+(warn?' warn':'');el.textContent=warn||(st.tool==='line'&&selA!=null?`Joint ${selA+1} picked. Now click another joint on the same face.`:HINT[st.tool])}
+const el=$('vb-hint');if(!el)return;el.className='vb-hint'+(warn?' warn':'');el.textContent=warn||(st.tool==='line'&&selA!=null?`Joint ${selA+1} picked. Now click another joint on the same face.`:HINT[st.tool]);if(!warn&&TOOLS[st.tool])el.insertAdjacentHTML('afterbegin',`<b style="color:#fff">${TOOLS[st.tool].name}</b> · `)}
 const slider=(id,label,min,max,step,val,unit)=>`<label class="vb-row"><span>${label}</span><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${val}"><b id="${id}-v">${val}${unit||''}</b></label>`;
 function text(){
   hudL.innerHTML='<div class="layername">Voronoi builder</div><div style="color:var(--mute)">Steel pole frame · cells about 7 × 7 × 5 m</div>';hudR.innerHTML='';
@@ -466,7 +483,7 @@ function text(){
   <p class="vb-hint">A flat floor on the ground, and at least ${Math.round(HEAD_SHARE*100)}% of it with ${st.minClear} m clear above (Min clear, under Add → Floor).</p></div></details>
   <p class="vb-hint" id="vb-rule"></p>
   <h3>Tool</h3>
-  <div class="vb-seg" id="vb-tools">${[['grow','Grow'],['poke','Poke'],['line','Line'],['move','Move'],['skin','Skin'],['add','Add'],['remove','Remove']].map(([v,l])=>`<button data-v="${v}" aria-pressed="${v===st.tool}">${l}</button>`).join('')}</div>
+  <div class="vb-seg vb-icons" id="vb-tools">${Object.entries(TOOLS).map(([v,t])=>`<button data-v="${v}" aria-pressed="${v===st.tool}" aria-label="${t.name}" data-tt="${esc(t.name)}|${esc(t.tip)}">${ticon(t.svg)}</button>`).join('')}</div>
   <p class="vb-hint" id="vb-hint"></p>
   <div id="vb-opts"></div>
   <div class="vb-seg"><button id="vb-undo">Undo</button><button id="vb-mirror" title="Copy the whole frame across a vertical plane and join it">Mirror</button><button id="vb-jit" title="Move every joint a little at random">Jitter</button><button id="vb-obj" title="Joints, poles and faces as an .obj file for Rhino">Export OBJ</button></div>
@@ -671,7 +688,7 @@ function exportSvg(){const cw=canvas.clientWidth-panelWidth(),ch=canvas.clientHe
 if(!st.V.length||!st.C.length)newCell();
 PAGES.shape={view,drag,
   show(){shown=true;draw();text();setView(st.vmode);applyStyle()},
-  hide(){shown=false;selJ=null;tip.hidden=true;hudB.textContent='';renderer.clippingPlanes=[];view.scene.background=null;document.body.classList.remove('vb-white');dimSvg.innerHTML='';if(dragging){dragging=null;view.controls.enabled=true}},
+  hide(){shown=false;selJ=null;ptt.hidden=true;tip.hidden=true;hudB.textContent='';renderer.clippingPlanes=[];view.scene.background=null;document.body.classList.remove('vb-white');dimSvg.innerHTML='';if(dragging){dragging=null;view.controls.enabled=true}},
   trackers(){return[]},
   tick(){fitOrtho();drawDims()}};
 resize();
