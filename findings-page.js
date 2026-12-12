@@ -43,7 +43,7 @@ async function load(){try{const d=await db();tests=await new Promise((res,rej)=>
 let tests=[],loaded=false;
 
 const DEF={map:'phase',measure:'above',off:[],geo:[],mat:[],src:[],koff:[],mics:['mid','far'],bgPhase:false,
-  smooth:.85,depth:.6,glow:.45,width:.8,haze:0,mist:1,dust:.6,grain:1,drift:false,poiAuto:true,poiMine:true,poiLinks:true,colour:'white',same:false,axes:true,spin:false,cols:3,bg:'black',scale:2,yaw:.45,pitch:.2,zoom:1};
+  smooth:.85,depth:.6,glow:.45,width:.8,haze:0,mist:1,dust:.6,grain:1,drift:false,grid:true,poiAuto:true,poiMine:true,poiLinks:true,colour:'white',same:false,axes:true,spin:false,cols:3,bg:'black',scale:2,yaw:.45,pitch:-.25,zoom:1};
 let st={...DEF};
 try{const o=JSON.parse(localStorage.getItem(KEY)||'null');if(o)st=Object.assign(st,o)}catch(e){}
 /* your own points, per test: {map:'phase', ms, note} (a reading) or {map:'sweep', key:'tone|mic|round', note} */
@@ -101,7 +101,7 @@ function buildSweep(t){const ks=keysOf(t).filter(k=>keyOn(k)&&t.rows.some(r=>rk(
   st.mics.forEach(m=>ks.forEach((k,i)=>{const q=pts.filter(p=>p[4].k===k&&p[4].mic===m);if(!q.length)return;const v=q.reduce((a,p)=>a+p[1],0)/q.length;
     autos.push({grp:m,at:[i,v,q.reduce((a,p)=>a+p[2],0)/q.length],txt:`${keyName(t,k)} · ${mic(m)} · ${v.toFixed(1)} dB ${what}`})}));
   const kk=p=>p[4].k+'|'+p[4].mic+'|'+p[4].rd,byKey=new Map(pts.map(p=>[kk(p),p]));
-  return{strands:strands.filter(a=>a.length>1),rng,autos,find:m=>byKey.get(m.key),markOf:p=>({map:'sweep',key:kk(p)}),
+  return{strands:strands.filter(a=>a.length>1),rng,autos,xl:ks.map(k=>kindOf(t)==='sound'?sndName(k,t):k+''),zl:rounds,find:m=>byKey.get(m.key),markOf:p=>({map:'sweep',key:kk(p)}),
     markTxt:p=>`${keyName(t,p[4].k)} · ${mic(p[4].mic)} · round ${p[4].rd} · ${p[1].toFixed(1)} dB ${what}`,ax:{x:kindOf(t)==='sound'?'SOUND':'TONE Hz',y:base?'REDUCTION dB':'dB ABOVE BG',z:'ROUND',
     x0:kindOf(t)==='sound'?sndName(ks[0],t):ks[0],x1:kindOf(t)==='sound'?sndName(ks[ks.length-1],t):ks[ks.length-1]}}}
 function poiList(t,b){const out=[];if(b.none)return out;if(st.poiAuto)b.autos.forEach(a=>out.push({...a}));
@@ -135,7 +135,7 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
   const fr=o.axes?{x:fs*2.9,y:fs*.7,w:W-fs*2.9-fs*.7,h:H-fs*.7-fs*2.4}:{x:0,y:0,w:W,h:H};
   if(b.none){ctx.fillStyle='#77767A';ctx.font=`${fs}px "Space Grotesk",sans-serif`;ctx.textAlign='center';ctx.fillText(b.none,fr.x+fr.w/2,fr.y+fr.h/2)}
   else{const rg=rangesFor(b),nx=v=>(v-rg.x[0])/(rg.x[1]-rg.x[0])*2-1,ny=v=>(v-rg.y[0])/(rg.y[1]-rg.y[0])*2-1,nz=v=>((v-rg.z[0])/(rg.z[1]-rg.z[0])*2-1)*st.depth;
-    const cyw=Math.cos(cam.yaw),syw=Math.sin(cam.yaw),cp=Math.cos(cam.pitch),sp=Math.sin(cam.pitch),R=Math.min(fr.w,fr.h)*.42*(cam.zoom||1),cx=fr.x+fr.w/2,cy=fr.y+fr.h/2;
+    const cyw=Math.cos(cam.yaw),syw=Math.sin(cam.yaw),cp=Math.cos(cam.pitch),sp=Math.sin(cam.pitch),R=Math.min(fr.w,fr.h)*(st.grid?.33:.42)*(cam.zoom||1),cx=fr.x+fr.w/2,cy=fr.y+fr.h/2;
     const P=([x,y,z,c])=>{const x1=x*cyw+z*syw,z1=-x*syw+z*cyw,y1=y*cp-z1*sp,z2=y*sp+z1*cp,k=3.4/(3.4+z2);return[cx+x1*k*R,cy-y1*k*R,Math.max(0,Math.min(1,(1.7-z2)/3.4)),c]};
     const n=st.map==='sweep'?14:3,L3=b.strands.map(s=>spline(s.map(p=>[nx(p[0]),ny(p[1]),nz(p[2]),p[3]]),n)),lines=L3.map(L=>L.map(P));
     ctx.save();ctx.beginPath();ctx.rect(fr.x,fr.y,fr.w,fr.h);ctx.clip();ctx.lineCap=ctx.lineJoin='round';
@@ -146,6 +146,36 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
     const stroke=(g2,wMul,aMul)=>{for(const g of groups.values()){const near=(g.band+.5)/5;g2.strokeStyle=lt&&g.col==='#F2F1EC'?'#111114':g.col;g2.globalAlpha=Math.min(1,aMul*(.25+.75*near));
       g2.lineWidth=Math.max(.5,st.width*u*wMul*(.6+.7*near));g2.beginPath();let lx=NaN,ly=NaN;
       for(let i=0;i<g.segs.length;i+=2){const a=g.segs[i],c=g.segs[i+1];if(a[0]!==lx||a[1]!==ly)g2.moveTo(a[0],a[1]);g2.lineTo(c[0],c[1]);lx=c[0];ly=c[1]}g2.stroke()}};
+    /* metric grid: the three back walls of the plot's box (whichever face away from you), with lines at round values and
+       the numbers along the front edges, as in a 3D chart. Labels only in the big view and saved pictures */
+    let gridLabels=null;
+    if(st.grid){const D=st.depth,sw=st.map==='sweep',fmt=v=>Math.abs(v)>=100?Math.round(v)+'':(Math.round(v*10)/10)+'';
+      const nice=r=>{const e=Math.pow(10,Math.floor(Math.log10(r))),f=r/e;return(f<1.5?1:f<3.5?2:f<7.5?5:10)*e};
+      const tk=(lo,hi,n)=>{const st2=nice((hi-lo)/n),out=[];for(let v=Math.ceil(lo/st2-1e-9)*st2;v<=hi+1e-9;v+=st2)out.push(+v.toFixed(6));return out};
+      const ints=(lo,hi)=>{const out=[];for(let v=Math.ceil(lo);v<=hi+1e-9;v++)out.push(v);return out};
+      const TX=sw?ints(rg.x[0],rg.x[1]):tk(rg.x[0],rg.x[1],5),TY=tk(rg.y[0],rg.y[1],5),TZ=sw?ints(rg.z[0],rg.z[1]):tk(rg.z[0],rg.z[1],4);
+      const LX=v=>sw&&b.xl?b.xl[v]:fmt(v),LZ=v=>sw&&b.zl?'R'+b.zl[v]:fmt(v);
+      const far=(a,bb)=>P(a)[2]<P(bb)[2];   /* smaller = further from you */
+      const zb=D>0?(far([0,0,D],[0,0,-D])?D:-D):0,yb=far([0,1,0],[0,-1,0])?1:-1,xb=far([1,0,0],[-1,0,0])?1:-1;
+      const seg=[],edge=[],ln=(a,c,e)=>(e?edge:seg).push(P(a),P(c));
+      for(const v of TX){const x=nx(v);ln([x,-1,zb],[x,1,zb]);if(D>0)ln([x,yb,-D],[x,yb,D])}
+      for(const v of TY){const y=ny(v);ln([-1,y,zb],[1,y,zb]);if(D>0)ln([xb,y,-D],[xb,y,D])}
+      if(D>0)for(const v of TZ){const z=nz(v);ln([-1,yb,z],[1,yb,z]);ln([xb,-1,z],[xb,1,z])}
+      for(const[a,c]of[[[-1,-1,zb],[1,-1,zb]],[[1,-1,zb],[1,1,zb]],[[1,1,zb],[-1,1,zb]],[[-1,1,zb],[-1,-1,zb]]])ln(a,c,1);
+      if(D>0)for(const[a,c]of[[[-1,yb,-D],[1,yb,-D]],[[-1,yb,D],[1,yb,D]],[[-1,yb,-D],[-1,yb,D]],[[1,yb,-D],[1,yb,D]],[[xb,-1,-D],[xb,1,-D]],[[xb,-1,D],[xb,1,D]],[[xb,1,-D],[xb,1,D]]])ln(a,c,1);
+      ctx.save();ctx.beginPath();ctx.rect(fr.x,fr.y,fr.w,fr.h);ctx.clip();ctx.globalCompositeOperation='source-over';ctx.strokeStyle=INK;
+      for(const[L,al,lw]of[[seg,.13,.7],[edge,.3,.9]]){ctx.globalAlpha=al;ctx.lineWidth=Math.max(.5,lw*o.pr);ctx.beginPath();for(let i=0;i<L.length;i+=2){ctx.moveTo(L[i][0],L[i][1]);ctx.lineTo(L[i+1][0],L[i+1][1])}ctx.stroke()}
+      ctx.restore();
+      /* numbers and axis names go on after the trace, so it never hides them; they may sit just outside the frame */
+      if(o.full)gridLabels=()=>{ctx.save();const fz=fs*.62,cx0=fr.x+fr.w/2,cy0=fr.y+fr.h/2;ctx.font=`${fz}px "Space Grotesk",sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=INK;
+        /* a label just outside the box: pushed away from the middle of the picture */
+        const lab=(a,txt,al,push)=>{const q=P(a);let dx=q[0]-cx0,dy=q[1]-cy0;const d=Math.hypot(dx,dy)||1;ctx.globalAlpha=al;ctx.fillText(txt,q[0]+dx/d*fz*push,q[1]+dy/d*fz*push)};
+        const zf=-zb||0;
+        /* x numbers step out past the front edge, z numbers past the side edge, so the shared corner keeps both */
+        const zo=D>0?zf*(1+.22/Math.max(D,.2)*.5):0;
+        TX.forEach(v=>lab([nx(v),yb,zo],LX(v),.6,D>0?.5:1.3));TY.forEach(v=>lab([xb,ny(v),D>0?zf:0],fmt(v),.6,1.6));if(D>0)TZ.forEach(v=>lab([-xb*1.12,yb,nz(v)],LZ(v),.6,.5));
+        ctx.font=`600 ${fz}px "Space Grotesk",sans-serif`;
+        lab([0,yb,D>0?zo+(zo-zf)*1.8:0],'X · '+b.ax.x,.9,D>0?.6:3.2);lab([xb,0,D>0?zf:0],'Y · '+b.ax.y,.9,4.2);if(D>0)lab([-xb*1.42,yb,0],'Z · '+b.ax.z,.9,.6);ctx.restore()}}
     /* haze: the trace blurred and drifted down-right */
     if(st.haze>0){const oc=off(W,H),g2=oc.getContext('2d');g2.setTransform(1,0,0,1,0,0);g2.globalCompositeOperation='source-over';g2.globalAlpha=1;g2.clearRect(0,0,W,H);
       g2.globalCompositeOperation=lt?'source-over':'lighter';g2.lineCap=g2.lineJoin='round';stroke(g2,5,.09);ctx.globalCompositeOperation=ADD;
@@ -175,6 +205,7 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
       ctx.globalCompositeOperation=lt?'source-over':'lighter';ctx.globalAlpha=1;ctx.drawImage(oc,x0,y0)}
     /* lines: a wide faint glow, then the crisp trace */
     ctx.globalCompositeOperation=ADD;stroke(ctx,3.2,.12*st.glow);stroke(ctx,1,.85*st.glow);ctx.restore();
+    if(gridLabels){ctx.globalCompositeOperation='source-over';gridLabels()}
     /* points of interest, as in DAO's Gather: a dot in corner brackets, its number and what it means, joined by thin lines.
        On the sheet (o.full off) only the numbers */
     const proj=p=>P([nx(p[0]),ny(p[1]),nz(p[2])]),Q=poiList(t,b).map(p=>({...p,q:proj(p.at)}));
@@ -193,7 +224,7 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
           if(halo){ctx.strokeStyle=halo;ctx.globalAlpha=.8;ctx.lineWidth=fsz*.3;ctx.lineJoin='round';ctx.strokeText(s2,lx,yy)}
           ctx.globalAlpha=sel?1:(wt===400?.8:.95);ctx.fillStyle=sel?(lt?'#000':'#fff'):INK;ctx.fillText(s2,lx,yy)})}
       if('letterSpacing' in ctx)ctx.letterSpacing='0px';ctx.restore()}
-    if(o.axes){ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;ctx.fillStyle=INK;ctx.font=`${fs*.82}px "Space Grotesk",sans-serif`;
+    if(o.axes&&!(st.grid&&o.full)){ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;ctx.fillStyle=INK;ctx.font=`${fs*.82}px "Space Grotesk",sans-serif`;
       const f=v=>Math.abs(v)>=100?Math.round(v):Math.round(v*10)/10,ax=b.ax,yb=fr.y+fr.h+fs*1.05;
       ctx.textAlign='left';ctx.fillText(ax.x0!=null?ax.x0:f(rg.x[0]),fr.x,yb);ctx.textAlign='right';ctx.fillText(ax.x1!=null?ax.x1:f(rg.x[1]),fr.x+fr.w,yb);
       ctx.textAlign='right';ctx.fillText(f(rg.y[1]),fr.x-fs*.35,fr.y+fs*.75);ctx.fillText(f(rg.y[0]),fr.x-fs*.35,fr.y+fr.h);
@@ -347,7 +378,7 @@ function text(){if(!on)return;const T=shownTests(),ph=st.map==='phase';
   ${sl('fd-hz','Haze',0,1.5,.05,st.haze,'A soft blurred glow behind the trace (the earlier smoke). 0 = off.',v=>(+v).toFixed(2))}
   ${sl('fd-cl','Columns',1,6,1,st.cols,'Tests per row on the sheet (and in the saved sheet).')}
   <div class="fd-chips" id="fd-col"><small>Colour</small>${chip('col','white','White',st.colour==='white','White lines, like a print.')}${chip('col','tone','By tone',st.colour==='tone','Each tone or sound its own colour.')}${ph?'':chip('col','receiver','By receiver',st.colour==='receiver','Middle teal, far pink.')}${chip('col','facade','By façade',st.colour==='facade','The façade colours used on the surface page.')}</div>
-  <div class="row">${tog('fd-same','Same scale',st.same,'Every test drawn on the same axes, so sizes can be compared. Off = each test fills its own frame.')}${tog('fd-axes','Axes and labels',st.axes,'The frame, axis names, numbers and test name. Off = the trace alone, also in saved pictures.')}${tog('fd-spin','Turn slowly',st.spin,'Turns the open test slowly (in the big view only).')}${tog('fd-drift','Drift',st.drift,'The dust keeps blowing off the open test (big view only), like the cover.')}<button id="fd-ang" ${tt('Reset angle','Back to the starting view. Turning the big view also turns the sheet, so saved sheets match it.')}>Reset angle</button></div>
+  <div class="row">${tog('fd-grid','Grid',st.grid,'Metric grid on the back walls of the plot box, with X, Y and Z numbers along the edges (in the big view and saved pictures; the sheet shows the lines only).')}${tog('fd-same','Same scale',st.same,'Every test drawn on the same axes, so sizes can be compared. Off = each test fills its own frame.')}${tog('fd-axes','Axes and labels',st.axes,'The frame, axis names, numbers and test name. Off = the trace alone, also in saved pictures.')}${tog('fd-spin','Turn slowly',st.spin,'Turns the open test slowly (in the big view only).')}${tog('fd-drift','Drift',st.drift,'The dust keeps blowing off the open test (big view only), like the cover.')}<button id="fd-ang" ${tt('Reset angle','Back to the starting view. Turning the big view also turns the sheet, so saved sheets match it.')}>Reset angle</button></div>
   <h3>Picture</h3>
   <div class="fd-chips"><small>Background</small>${chip('bg','black','Black',st.bg==='black','Saved on black, like the screen.')}${chip('bg','white','White',st.bg==='white','Dark ink lines and mist on white, for print and light layouts. The screen shows it too.')}${chip('bg','clear','Transparent',st.bg==='clear','Saved with no background: only the lines and smoke, to lay over other images (screen or add blend mode works best).')}</div>
   <div class="fd-chips"><small>Size</small>${[1,2,4].map(k=>chip('sc',k,k+'×',st.scale===k,k===1?'Same size as on screen.':k+'× the size on screen, for print. A big sheet is kept under 15,000 px a side.')).join('')}</div>
@@ -372,7 +403,7 @@ function text(){if(!on)return;const T=shownTests(),ph=st.map==='phase';
   if($('fd-pa'))$('fd-pa').onclick=()=>set('poiAuto',!st.poiAuto);if($('fd-pm'))$('fd-pm').onclick=()=>set('poiMine',!st.poiMine);if($('fd-pl'))$('fd-pl').onclick=()=>set('poiLinks',!st.poiLinks);
   panel.querySelectorAll('[data-mk]').forEach(el=>{const i=+el.dataset.mk;el.oninput=()=>{marks[big][i].note=el.value;saveMarks();paintBig()};el.onfocus=()=>{if(selMark!==i){selMark=i;paintBig();panel.querySelectorAll('.fd-marks li').forEach(li=>li.classList.toggle('on',li.contains(el)))}}});
   panel.querySelectorAll('[data-mkx]').forEach(b=>b.onclick=()=>delMark(+b.dataset.mkx));
-  if($('fd-drift'))$('fd-drift').onclick=()=>set('drift',!st.drift);$('fd-ang').onclick=()=>{st.yaw=DEF.yaw;st.pitch=DEF.pitch;st.zoom=1;save();repaint()};$('fd-same').onclick=()=>set('same',!st.same);$('fd-axes').onclick=()=>set('axes',!st.axes);$('fd-spin').onclick=()=>set('spin',!st.spin);
+  if($('fd-drift'))$('fd-drift').onclick=()=>set('drift',!st.drift);$('fd-ang').onclick=()=>{st.yaw=DEF.yaw;st.pitch=DEF.pitch;st.zoom=1;save();repaint()};$('fd-grid').onclick=()=>set('grid',!st.grid);$('fd-same').onclick=()=>set('same',!st.same);$('fd-axes').onclick=()=>set('axes',!st.axes);$('fd-spin').onclick=()=>set('spin',!st.spin);
   /* sliders redraw as they move; smoothing also rebuilds the traces; columns re-lay the sheet */
   for(const[id,k,re]of[['fd-sm','smooth',1],['fd-dp','depth'],['fd-gl','glow'],['fd-lw','width'],['fd-mi','mist'],['fd-du','dust'],['fd-gr','grain'],['fd-hz','haze'],['fd-cl','cols',2]]){const el=$(id);if(!el)continue;
     el.oninput=()=>{st[k]=+el.value;$(id+'-o').textContent=k==='cols'?el.value:(+el.value).toFixed(2);save();if(re===1)cache.clear();if(re===2)layout();else repaint()}}
