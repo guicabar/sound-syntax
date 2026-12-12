@@ -47,7 +47,7 @@ const zigDepth=a=>ZIG.period/2/Math.tan((a==null?ZIG.fold:a)*Math.PI/360);
 
 /* ---------------------------------------------------------------- state: joints V, cells C = [{F:[{v:[joint ids], skin}]}] */
 const KEY='sound-syntax-voronoi-v2',SKEY='sound-syntax-voronoi-saved-v1';
-const st={clu:{fit:true,n:25,want:{core:1,quiet:18,collective:3,civic:1,fab:1,industrial:1},seeds:'even',gap:1,seed:1,use:{},units:[]},genMethod:'snake',genN:20,maxH:30,spacing:8,genClear:true,ctx:{streets:true,rail:true,buildings:true},mode:'unit',net:[],netSrc:'random',gap:4,netTool:'add',even:.5,jag:.4,lean:0,leanDir:0,roof:'peaked',roofAng:30,roofDir:0,W:7,D:7,H:5,vol:250,vmode:'persp',vstyle:'dark',dims:true,secAxis:'front',secPos:.5,show:{poles:true,joints:true,skins:true,floors:true,people:true,grid:true},minFloor:15,minWidth:2.5,storey:2.5,minClear:2.2,snap:true,items:[],add:'person',rot:0,nf:10,seed:1,tool:'move',h:.5,mat:'foam',shape:'flat',steep:.5,fold:90,turn:0,grow:5,vary:.5,tri:true,lock:true,jit:.4,V:[],C:[]};
+const st={clu:{paths:'loops',bridgeW:1.5,fit:true,n:25,want:{core:1,quiet:18,collective:3,civic:1,fab:1,industrial:1},seeds:'even',gap:1,seed:1,use:{},units:[]},genMethod:'snake',genN:20,maxH:30,spacing:8,genClear:true,ctx:{streets:true,rail:true,buildings:true},mode:'unit',net:[],netSrc:'random',gap:4,netTool:'add',even:.5,jag:.4,lean:0,leanDir:0,roof:'peaked',roofAng:30,roofDir:0,W:7,D:7,H:5,vol:250,vmode:'persp',vstyle:'dark',dims:true,secAxis:'front',secPos:.5,show:{poles:true,joints:true,skins:true,floors:true,people:true,grid:true},minFloor:15,minWidth:2.5,storey:2.5,minClear:2.2,snap:true,items:[],add:'person',rot:0,nf:10,seed:1,tool:'move',h:.5,mat:'foam',shape:'flat',steep:.5,fold:90,turn:0,grow:5,vary:.5,tri:true,lock:true,jit:.4,V:[],C:[]};
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.V)&&Array.isArray(s.C))Object.assign(st,s);
   else{const o=JSON.parse(localStorage.getItem('sound-syntax-voronoi-v1')||'null');if(o&&Array.isArray(o.V)&&Array.isArray(o.F)){st.V=o.V;st.C=[{F:o.F.map(f=>({v:f.v,skin:f.skin?'fabric':null}))}]}}}catch(e){}
 const toFoam=C=>(C||[]).forEach(c=>c.F.forEach(f=>{if(f.skin==='fabric')f.skin='foam'}));toFoam(st.C);if(st.mat==='fabric')st.mat='foam';if(!['plastic','foam','glass','green'].includes(st.mat)){const[x,y]=st.mat.split('-');if(y){st.shape=x;st.mat=y}else st.mat='foam'}
@@ -534,7 +534,7 @@ function text(){
   <div class="vb-seg" id="vb-views">${Object.entries(VIEWS).map(([k,l])=>`<button data-v="${k}" aria-pressed="${k===st.vmode}">${l}</button>`).join('')}</div>
   <div id="vb-sec"></div>
   <div class="vb-seg" id="vb-style"><button data-v="dark" aria-pressed="${st.vstyle==='dark'}">Dark</button><button data-v="white" aria-pressed="${st.vstyle==='white'}">Drawing</button></div>
-  <div class="vb-layers">${[['poles','Poles'],['joints','Joints'],['skins','Skins'],['floors','Floors'],['people','People'],['grid','Grid']].map(([k,l])=>`<label class="vb-chk"><input type="checkbox" data-l="${k}" ${st.show[k]?'checked':''}> ${l}</label>`).join('')}<label class="vb-chk"><input type="checkbox" id="vb-dimchk" ${st.dims?'checked':''}> Dimensions</label></div>
+  <div class="vb-layers">${[['poles','Poles'],['joints','Joints'],['skins','Skins'],['floors','Floors'],['people','People'],['paths','Paths'],['grid','Grid']].map(([k,l])=>`<label class="vb-chk"><input type="checkbox" data-l="${k}" ${st.show[k]?'checked':''}> ${l}</label>`).join('')}<label class="vb-chk"><input type="checkbox" id="vb-dimchk" ${st.dims?'checked':''}> Dimensions</label></div>
   <div class="vb-seg"><button id="vb-png" title="The drawing area as a high-resolution picture, with dimensions">Export PNG</button><button id="vb-svg" title="Linework for Illustrator; save as PDF from there">Export SVG</button></div>
   <div class="vb-unitonly">
   <h3>Shape</h3><div id="vb-stats"></div>
@@ -1175,11 +1175,12 @@ function makeClusterFit(slots,P){const C=st.clu,n=slots.length,rnd=rngOf(C.seed*
   S.forEach((q,i)=>{const planes=powerPlanes(S,w,i,r,C.gap);let F=dodecaPolys(r);for(const{n:nn,d}of planes){if(!F.length)break;F=cutFaces(F,nn,d)}if(F.length<4)return;
     const pc=chosen[i],k=Math.floor(rnd()*8),a=k*Math.PI/4,ca=Math.cos(a),sa=Math.sin(a),V=pc.u.V.map(p=>[p[0]*ca-p[1]*sa,p[0]*sa+p[1]*ca,p[2]]),cc=centroidP(F),zb=Math.min(...F.flat().map(p=>p[2]));
     const u={...clone(pc.u),V,pos:[cc[0],cc[1],zb],name:pc.name,type:pc.type};u.items=(u.items||[]).map(it=>it.p?{...it,p:[it.p[0]*ca-it.p[1]*sa,it.p[0]*sa+it.p[1]*ca,it.p[2]],rot:((it.rot||0)+k*45)%360}:it);
-    const fu=fitPod(u,planes,F);if(fu)out.push(fu)});
-  return out}
+    const fu=fitPod(u,planes,F);if(fu){fu.seed=i;out.push(fu)}});
+  C.S=S;C.w=w;return out}
 function makeCluster(){const C=st.clu,W2=cluWant(),P=cluPieces(),slots=Object.keys(PODS).flatMap(t=>Array(Math.max(0,W2[t]||0)).fill(t)).filter(t=>P.some(pc=>pc.type===t));
   const n=Math.max(1,slots.length),rnd=rngOf(C.seed*7919+n);C.n=slots.length;C.units=[];C.counts={};C.typeCounts={};if(!P.length||!slots.length){C.r=0;return}
-  if(C.fit!==false){C.units=makeClusterFit(slots,P);for(const u of C.units){C.counts[u.name]=(C.counts[u.name]||0)+1;C.typeCounts[u.type]=(C.typeCounts[u.type]||0)+1}return}
+  if(C.fit!==false){C.units=makeClusterFit(slots,P);for(const u of C.units){C.counts[u.name]=(C.counts[u.name]||0)+1;C.typeCounts[u.type]=(C.typeCounts[u.type]||0)+1}C.links=cluPaths();return}
+  C.links=[]
   const r1=1,seeds=[];const R2=r1*1.3;
   if(C.seeds==='layered'){const L=Math.max(1,Math.round(Math.cbrt(n)*.9)),per=Array(L).fill(0);for(let k=0;k<n;k++)per[k%L]++;
     for(let l=0;l<L;l++){const z=(l+.5)*2*r1/L;let k=0;for(let t=0;t<5000&&k<per[l];t++){const q=[(rnd()*2-1)*R2,(rnd()*2-1)*R2,z];if(insideDod(q,r1)){seeds.push(q);k++}}}}
@@ -1240,6 +1241,50 @@ function fitPod(u,planes,region){const o=u.pos,W=u.V.map(q=>[q[0]+o[0],q[1]+o[1]
       for(let z=zb+st.storey;z+st.minClear<=zt;z+=st.storey){if(nu.items.some(it=>it.type==='floor'&&it.c===ci&&Math.abs(it.z-z)<1))continue;const it={type:'floor',c:ci,z:r4(z),open:.3,seed:ci+3};
         const S=floorShape(it).P;if(S.length<3||area2(S)<st.minFloor||tight(it))continue;nu.items.push(it)}})});
   const out=normUnit(nu);out.name=u.name;return out}
+/* ---- pathways through the voids (user). Two fitted pods are neighbours when they come within about the path width.
+   A link joins a floor of one (its ground floor or an upper floor) to the floor of the other closest in height, from the
+   edges nearest each other: level, a ramp (rise up to 1 m) or a stair (up to 6 m). The ground is a node too: pods
+   standing on it are entrances, and a pod whose lowest floor is up to 6 m up gets a stair down. Which bridges are built: Tree, the fewest that reach every pod from the ground; Loops, the tree plus links
+   that make short second routes; All, every neighbour */
+const RAMP=1,DOORH=2.1;
+const clip2D=(P,Q)=>{let out=P;Q.forEach((a,k)=>{const b=Q[(k+1)%Q.length],inp=out;out=[];const side=p=>(b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]);
+  inp.forEach((p,m)=>{const q=inp[(m+1)%inp.length],sp=side(p),sq=side(q);if(sp>=0)out.push(p);if((sp>=0)!==(sq>=0)){const t=sp/(sp-sq);out.push([p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t])}})});return out};
+const ccw=P=>{let a=0;P.forEach((p,k)=>{const q=P[(k+1)%P.length];a+=p[0]*q[1]-q[0]*p[1]});return a<0?P.slice().reverse():P};
+function cluPaths(){const C=st.clu,U=C.units;if(!U||!U.length)return[];const g=C.gap,STAIR=6;
+  const world=u=>u.V.map(q=>[q[0]+u.pos[0],q[1]+u.pos[1],q[2]+u.pos[2]]);
+  /* each pod's floors: its ground floor and upper floors, with their outlines in plan */
+  const floors=U.map(u=>withUnit(u,()=>{const L=[];const zb=Math.min(...st.V.map(q=>q[2]));const P0=levelPts(st.C[0].F.map(f=>f.v.map(i=>st.V[i])),zb+.05);if(P0.length>2)L.push({z:zb,P:P0});
+    for(const it of st.items)if(it.type==='floor'){const P=floorShape(it).P;if(P.length>2)L.push({z:it.z,P})}return L}));
+  const W=U.map(world),cen=W.map(P=>P.reduce((a,q)=>add(a,mul(q,1/P.length)),[0,0,0]));
+  const edgeNear=(P,t)=>{let best=null,bd=1e9;P.forEach((a,k)=>{const b=P[(k+1)%P.length],dx=b[0]-a[0],dy=b[1]-a[1],L2=dx*dx+dy*dy,u=L2?clamp(((t[0]-a[0])*dx+(t[1]-a[1])*dy)/L2,0,1):0,q=[a[0]+u*dx,a[1]+u*dy],d=Math.hypot(q[0]-t[0],q[1]-t[1]);if(d<bd){bd=d;best=q}});return best};
+  const cand=[];
+  for(let a=0;a<U.length;a++)for(let b=a+1;b<U.length;b++){if(Math.hypot(cen[a][0]-cen[b][0],cen[a][1]-cen[b][1],cen[a][2]-cen[b][2])>40)continue;
+    let md=1e9;for(const x of W[a])for(const y of W[b]){const d=Math.hypot(x[0]-y[0],x[1]-y[1],x[2]-y[2]);if(d<md)md=d}if(md>g+.6)continue;
+    let best=null;for(const fa of floors[a])for(const fb of floors[b]){const dz=fb.z-fa.z;if(Math.abs(dz)>STAIR)continue;const pa=edgeNear(fa.P,cen[b]),pb=edgeNear(fb.P,cen[a]),h=Math.hypot(pb[0]-pa[0],pb[1]-pa[1]);
+      const cost=h+3*Math.abs(dz);if(!best||cost<best.cost)best={pa:[pa[0],pa[1],fa.z],pb:[pb[0],pb[1],fb.z],dz,cost}}
+    if(!best)continue;best.a=a;best.b=b;best.kind=Math.abs(best.dz)<.05?'level':Math.abs(best.dz)<=RAMP?'ramp':'stair';cand.push(best)}
+  /* the ground: pods standing on it are entrances; a pod whose lowest floor is up to STAIR above it gets a stair down */
+  const ground=[];U.forEach((u,i)=>{const z=floors[i].length?Math.min(...floors[i].map(f=>f.z)):u.pos[2];if(z<.3)return;if(z>STAIR)return;const f=floors[i].find(f2=>f2.z===z),out=unit([cen[i][0],cen[i][1],0]),t=[cen[i][0]+out[0]*50,cen[i][1]+out[1]*50],pa=edgeNear(f.P,t);
+    ground.push({a:i,b:-1,pa:[pa[0],pa[1],z],pb:[pa[0]+out[0]*(z/.175*.28),pa[1]+out[1]*(z/.175*.28),0],dz:-z,kind:z<=RAMP?'ramp':'stair',cost:2+3*z})});
+  const n=U.length,par=[...Array(n+1).keys()],f=x=>par[x]===x?x:(par[x]=f(par[x])),gn=n;U.forEach((u,i)=>{if(u.pos[2]<.3)par[f(i)]=f(gn)});
+  const all=cand.concat(ground).sort((p,q)=>p.cost-q.cost),keep=[],node=e=>e.b<0?gn:e.b;
+  if(C.paths==='all')keep.push(...all);
+  else{for(const e of all){const x=f(e.a),y=f(node(e));if(x!==y){par[x]=y;keep.push(e)}}
+    if(C.paths==='loops'){const deg=U.map(()=>0);keep.forEach(e=>{deg[e.a]++;if(e.b>=0)deg[e.b]++});for(const e of cand){if(keep.includes(e))continue;if((deg[e.a]<2||deg[e.b]<2)&&e.cost<12){keep.push(e);deg[e.a]++;deg[e.b]++}}}}
+  return keep}
+/* reach: how many pods connect to the ground, and the most bridges to reach any of them */
+function cluReach(){const C=st.clu,U=C.units||[],L=C.links||[],adj=U.map(()=>[]);L.forEach(e=>{if(e.b>=0){adj[e.a].push(e.b);adj[e.b].push(e.a)}});
+  const dist=U.map(()=>Infinity),q=[];U.forEach((u,i)=>{if(u.pos[2]<.3){dist[i]=0;q.push(i)}});L.forEach(e=>{if(e.b<0&&dist[e.a]>1){dist[e.a]=1;q.push(e.a)}});while(q.length){const i=q.shift();for(const j of adj[i])if(dist[j]===Infinity){dist[j]=dist[i]+1;q.push(j)}}
+  const ok=dist.filter(d=>d<Infinity);return{reach:ok.length,far:ok.length?Math.max(...ok):0,cut:U.map((u,i)=>i).filter(i=>dist[i]===Infinity)}}
+const pathMats={deck:im({color:0xC9C6BE,roughness:.7}),rail:railGlass,post:railSteel,door:im({color:0x2b2d31,roughness:.6}),cut:new THREE.MeshBasicMaterial({color:0xFF5A5A,transparent:true,opacity:.18,depthWrite:false,side:THREE.DoubleSide})};
+for(const m of Object.values(pathMats))m.shared=true;
+function drawPaths(target){const C=st.clu,W=C.bridgeW||1.5;for(const e of C.links||[]){const a=e.pa,b=e.pb,dx=b[0]-a[0],dy=b[1]-a[1],Lh=Math.hypot(dx,dy),ang=Math.atan2(dy,dx),grp=new THREE.Group();grp.scale.setScalar(K);
+    grp.position.set(0,0,0);const o=new THREE.Group();o.position.set(a[0],a[1],a[2]);o.rotation.z=ang;grp.add(o);
+    if(e.kind==='stair'){const n=Math.max(2,Math.round(Math.abs(e.dz)/.175)),r=e.dz/n,tr=Lh/n;for(let k=0;k<n;k++)o.add(box(tr,W,.12,pathMats.deck,(k+.5)*tr,0,(k+1)*r-.06))}
+    else{const deck=box(Math.hypot(Lh,e.dz),W,.15,pathMats.deck,0,0,0);deck.position.set(Lh/2,0,e.dz/2-.075);deck.rotation.y=-Math.atan2(e.dz,Lh);o.add(deck)}
+    for(const sd of[-1,1]){const rl=box(Math.hypot(Lh,e.dz),.02,1,pathMats.rail,0,0,0);rl.position.set(Lh/2,sd*W/2,e.dz/2+.5);rl.rotation.y=-Math.atan2(e.dz,Lh);o.add(rl)}
+    o.add(box(.12,W*.75,DOORH,pathMats.door,0,0,DOORH/2),box(.12,W*.75,DOORH,pathMats.door,Lh,0,e.dz+DOORH/2));target.add(grp)}
+  const R=cluReach();for(const i of R.cut){const u=C.units[i];if(u)withUnit(u,()=>{const all=[];st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>all.push([ci,fi])));target.add(new THREE.Mesh(fan(all,false),pathMats.cut))})}}
 const cluMats={env:new THREE.LineBasicMaterial({color:0x77767A,transparent:true,opacity:.45})};for(const m of Object.values(cluMats))m.shared=true;
 /* the cluster drawn like the network: steel in instanced meshes, skins, floors and people, each following the layer boxes */
 function drawCluster(){const C=st.clu;if(!C.units.length)return;const poleM=[],nodeM=[],typed={},o3=new THREE.Object3D(),up=new THREE.Vector3(0,1,0);
@@ -1249,7 +1294,7 @@ function drawCluster(){const C=st.clu;if(!C.units.length)return;const poleM=[],n
     const REP={plastic:1,glass:1,green:leaves.userData.rep,cloth:glass.userData.rep};if(st.show.skins)for(const[k,list]of Object.entries(by))g.add(new THREE.Mesh(skinGeo(list,REP[k]),skinMat[k]));
     drawItems(g);tintUnit(u.type,g)});
   for(const[geo,list,mat]of[[poleGeo,poleM,steel],[nodeGeo,nodeM,steel],...Object.entries(typed).map(([t,l])=>[nodeGeo,l,podJoint(t)])]){if(!list.length)continue;const im=new THREE.InstancedMesh(geo,mat,list.length);list.forEach((m,k)=>im.setMatrixAt(k,m));im.instanceMatrix.needsUpdate=true;g.add(im)}
-  itemMeshes=[];
+  itemMeshes=[];if(st.show.paths!==false)drawPaths(g);
   const L=[];for(const P of dodecaPolys(C.r))P.forEach((a,k)=>L.push(T(a),T(P[(k+1)%P.length])));g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(L),cluMats.env))}
 function renderClu(){const box=$('vb-clu');if(!box)return;if(st.mode!=='cluster'){box.innerHTML='';return}const C=st.clu,U=C.units,r=C.r||0,all=[...(window.VB_EXAMPLES||[]),...saved];
   const vol=U.reduce((a,u)=>a+withUnit(u,()=>st.C.reduce((s2,c)=>s2+volume(c),0)),0),env=r?7.663*Math.pow(r/(PHI*PHI/(2*Math.sqrt(3-PHI))),3):0;
@@ -1257,6 +1302,9 @@ function renderClu(){const box=$('vb-clu');if(!box)return;if(st.mode!=='cluster'
   box.innerHTML=`<h3>Cluster</h3><div class="vb-types">${Object.entries(PODS).map(([t,v])=>`<div class="vb-n" style="margin:2px 0">${podDot(t)}<span style="flex:1">${v.label}</span><button data-w="${t}" data-d="-1" aria-label="Fewer ${v.label}">−</button><b>${W2[t]||0}</b><button data-w="${t}" data-d="1" aria-label="More ${v.label}">+</button><small style="width:44px;text-align:right;color:${(tc[t]||0)<(W2[t]||0)?'#FF5A5A':'#77767A'}">${tc[t]||0} in</small></div>`).join('')}</div>
     <div class="vb-seg" id="vb-cs">${[['even','Even','Seeds relaxed, so pieces spread evenly.'],['random','Random','Seeds anywhere: tight spots and open ones.'],['layered','Layered','Seeds in storey layers, so pieces stack in levels.']].map(([v,l,t])=>`<button data-v="${v}" aria-pressed="${v===C.seeds}" data-tt="${l} seeds|${t}">${l}</button>`).join('')}</div>
     ${slider('vb-cg','Path width',0,4,.25,C.gap,' m')}
+    <h3>Paths</h3>${C.fit===false?'<p class="vb-hint">Paths need Fit on.</p>':`<div class="vb-seg" id="vb-cp">${[['tree','Tree','The fewest bridges that reach every pod from the ground.'],['loops','Loops','The tree plus short links, so most pods have a second way out.'],['all','All','A bridge to every neighbour.']].map(([v,l,t])=>`<button data-v="${v}" aria-pressed="${v===(C.paths||'loops')}" data-tt="${l}|${t}">${l}</button>`).join('')}</div>
+    ${slider('vb-cbw','Bridge width',1,3,.25,C.bridgeW||1.5,' m')}
+    ${(()=>{const L=C.links||[],R=cluReach(),k=t=>L.filter(e=>e.kind===t).length;return`<p class="vb-kv"><span>Bridges</span> ${L.length} (${k('level')} level, ${k('ramp')} ramps, ${k('stair')} stairs)<br><span>Reach</span> ${R.reach} of ${U.length} pods from the ground${R.cut.length?` · <span style="color:#FF5A5A">${R.cut.length} cut off (red)</span>`:''} · at most ${R.far} bridge${R.far===1?'':'s'} to the street</p>`})()}`}
     <label class="vb-chk"><input type="checkbox" id="vb-cfit" ${C.fit!==false?'checked':''}> Fit pods to each other: even, parallel paths</label>
     <div class="vb-seg"><button id="vb-cnew" style="background:#F2F1EC;color:#000;border-color:#F2F1EC;font-weight:700">New cluster</button></div>
     <div class="vb-stats"><div><b>${U.length}/${C.n}</b><span>Pods</span></div><div><b>${Math.round(vol).toLocaleString()}</b><span>m³</span></div><div><b>${(2*r).toFixed(1)}</b><span>m high</span></div><div><b>${env?Math.round(vol/env*100):0}%</b><span>filled</span></div></div>
@@ -1268,6 +1316,7 @@ function renderClu(){const box=$('vb-clu');if(!box)return;if(st.mode!=='cluster'
   $('vb-cg').oninput=()=>{C.gap=+$('vb-cg').value;$('vb-cg-v').textContent=C.gap+' m'};$('vb-cg').onchange=again;
   $('vb-cs').querySelectorAll('button').forEach(b=>b.onclick=()=>{C.seeds=b.dataset.v;again()});
   box.querySelectorAll('[data-use]').forEach(el=>el.onchange=()=>{C.use=C.use||{};C.use[el.dataset.use]=el.checked;again()});
+  if($('vb-cp')){$('vb-cp').querySelectorAll('button').forEach(bt=>bt.onclick=()=>{C.paths=bt.dataset.v;C.links=cluPaths();draw();renderClu();save()});$('vb-cbw').oninput=()=>{C.bridgeW=+$('vb-cbw').value;$('vb-cbw-v').textContent=C.bridgeW+' m'};$('vb-cbw').onchange=()=>{draw();save()}}
   $('vb-cfit').onchange=()=>{C.fit=$('vb-cfit').checked;again()};
   $('vb-cnew').onclick=()=>{C.seed++;again()}}
 /* the cluster on the plot: centred on p, every cell inside the curb, clear of the site and the network */
