@@ -56,7 +56,7 @@ const saveMarks=()=>{try{localStorage.setItem(MKEY,JSON.stringify(marks))}catch(
 const GKEY='sound-syntax-findings-graphs-v1';let graphs=[];
 try{graphs=JSON.parse(localStorage.getItem(GKEY)||'[]')||[]}catch(e){graphs=[]}
 const saveGraphs=()=>{try{localStorage.setItem(GKEY,JSON.stringify(graphs))}catch(e){}};
-const GFIELDS=['map','measure','koff','mics','bgPhase','smooth','geo','mat','src','off','layout','ocol','oz','colour','depth','glow','width','haze','mist','dust','grain','grid','same','axes','poiAuto','poiMine','poiLinks','yaw','pitch','zoom','cols','bg','spin','drift','plan'];
+const GFIELDS=['map','measure','koff','mics','bgPhase','smooth','geo','mat','src','off','layout','ocol','oz','colour','depth','glow','width','haze','mist','dust','grain','grid','same','axes','poiAuto','poiMine','poiLinks','yaw','pitch','zoom','cols','bg','spin','drift','plan','vx'];
 const ALL={geo:[],mat:[],src:[],off:[],koff:[]};
 /* starters, drafted: standard ones read like plain charts (flat, front-on, grid, little mist); experimental ones are for pictures */
 const STD={depth:0,yaw:0,pitch:0,zoom:1,glow:1,width:1.6,haze:0,mist:.5,dust:.2,grain:1,grid:true,axes:true,same:true,poiLinks:true,spin:false,drift:false};
@@ -90,7 +90,7 @@ const STARTERS=[
   set:{...ALL,...EXP,map:'decay',measure:'above',mics:['mid','far'],layout:'overlay',ocol:'facade',oz:'facade',depth:1.4,yaw:.55,pitch:-.3,zoom:1.1,glow:1.4,width:3,haze:.2,mist:1.2,dust:.9,spin:false,drift:true}},
  {group:'exp',name:'Ghost prints',desc:'Mist only, no lines, on white: every test\'s live readings layered into one cloud in the façade colours, for print.',
   set:{...ALL,...EXP,map:'phase',bgPhase:true,smooth:.9,layout:'overlay',ocol:'facade',colour:'white',depth:.6,yaw:.3,pitch:-.15,glow:0,width:1,haze:0,mist:3,dust:.6,grid:false,axes:false,spin:false,drift:false,bg:'white'}}];
-function useGraph(g){Object.assign(st,JSON.parse(JSON.stringify(g.set)));st.gname=g.name;st.gdesc=g.desc||'';st.gdirty=false;big=null;selMark=null;cache.clear();save()}
+function useGraph(g){Object.assign(st,JSON.parse(JSON.stringify(g.set)));if(!g.set.vx)st.vx={};st.vsel=null;selLink=null;st.gname=g.name;st.gdesc=g.desc||'';st.gdirty=false;big=null;selMark=null;cache.clear();save()}
 function keepGraph(nm,desc){const set={};for(const k of GFIELDS)set[k]=JSON.parse(JSON.stringify(st[k]));const i=graphs.findIndex(g=>g.name===nm);
   const g={name:nm,desc,set,time:new Date().toISOString()};if(i>=0)graphs[i]=g;else graphs.push(g);saveGraphs();st.gname=nm;st.gdesc=desc;st.gdirty=false;save();return i>=0}
 let saveT=0;const save=()=>{clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}},250)};
@@ -189,9 +189,24 @@ function buildSweep(t){const ks=keysOf(t).filter(k=>keyOn(k)&&t.rows.some(r=>rk(
   return{strands:strands.filter(a=>a.length>1),rng,autos,xl:ks.map(k=>kindOf(t)==='sound'?sndName(k,t):k+''),zl:rounds,find:m=>byKey.get(m.key),markOf:p=>({map:'sweep',key:kk(p)}),
     markTxt:p=>`${keyName(t,p[4].k)} · ${p[1].toFixed(1)} dB`,ax:{x:kindOf(t)==='sound'?'SOUND':'TONE Hz',y:base?'REDUCTION dB':'dB ABOVE BG',z:'ROUND',
     x0:kindOf(t)==='sound'?sndName(ks[0],t):ks[0],x1:kindOf(t)==='sound'?sndName(ks[ks.length-1],t):ks[ks.length-1]}}}
+/* look, labels, comparison lines, notes and description: in the builder they belong to the chart; in the visual views to
+   the plot on screen (a test's big view, or the overlay / focus chart of this view), kept with the saved graph (st.vx) */
+const ctxOf=t=>t&&t._merged?st.map+'|ov':'t'+(t?t.id:big);
+const ctxNow=()=>big!=null?'t'+big:st.map+'|ov';
+function vxFor(t){st.vx=st.vx||{};const k=ctxOf(t);return st.vx[k]||(st.vx[k]={})}
+function E(){if(st.ui==='build')return st.chart;st.vx=st.vx||{};const k=ctxNow();return st.vx[k]||(st.vx[k]={})}
+const touched=()=>{if(st.ui==='build')st.chartDirty=true;else st.gdirty=true;save()};
+const selKey=()=>st.ui==='build'?(st.selPt?st.selPt.x+'|'+st.selPt.sv:null):(st.vsel||null);
+const setSel=k=>{if(st.ui==='build'){if(k){const[x,sv]=k.split('|');st.selPt={x,sv}}else st.selPt=null}else st.vsel=k};
 function poiList(t,b){const out=[];if(b.none)return out;if(st.poiAuto)b.autos.forEach(a=>out.push({...a}));if(b.extra)b.extra.forEach(a=>out.push({...a}));
+  if(st.ui!=='build'&&t){const ed=vxFor(t);   /* the visual views: every point gets a key and the look you gave it */
+    for(const p of out){p.key=p.key||(p.mine?'m'+t.id+'|'+p.idx:'a'+(p.grp||'')+'|'+String(p.txt).split(' · ')[0]);
+      const own=(ed.look||{})[p.key]||{},lk={...(ed.lookAll||{}),...own};if(ed.nolabels&&own.label!==true)lk.label=false;p.look=lk}
+    if(ed.nopoints)out.length=0}
   if(st.poiMine)(marks[t.id]||[]).forEach((m,idx)=>{if(m.map!==st.map)return;const pt=b.find(m);if(pt)out.push({grp:'mine',at:pt,txt:b.markTxt(pt),note:m.note||'',mine:true,idx})});
-  out.forEach((p,i)=>p.num=String(i+1).padStart(2,'0'));return out}
+  out.forEach((p,i)=>p.num=String(i+1).padStart(2,'0'));
+  if(st.ui!=='build'&&t)(vxFor(t).notes||[]).forEach((n,i)=>out.push({kind:'note',nonum:true,noteIdx:i,at:[n.x,n.y,n.z||0],txt:n.text||'Note',num:''}));
+  return out}
 function ranges(pts){const r={};['x','y','z'].forEach((a,i)=>{let lo=Infinity,hi=-Infinity;for(const p of pts){if(p[i]<lo)lo=p[i];if(p[i]>hi)hi=p[i]}if(hi-lo<1e-6){lo-=1;hi+=1}r[a]=[lo,hi]});return r}
 /* with "same scale", every shown test uses the widest range of all of them */
 function rangesFor(b){if(!st.same||b.merged)return b.rng;   /* the overlay already spans all its tests */
@@ -488,7 +503,7 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
     const proj=p=>P([nx(p[0]),ny(p[1]),nz(p[2])]),Q=poiList(t,b).map(p=>({...p,q:proj(p.at)}));
     if(o.out){o.out.pts=Q;o.out.proj=proj;o.out.b=b;
       /* screen → chart units, on the middle layer: undo the turn and the perspective by a few rounds of refinement */
-      const zn=nz((rg.z[0]+rg.z[1])/2);o.out.inv=(sx,sy)=>{let x=0,y=0;for(let i=0;i<14;i++){const X1=x*XS,z1=-X1*syw+zn*cyw,z2=y*sp+z1*cp,k=3.4/(3.4+z2),tx=(sx-cx)/(k*R),ty=(cy-sy)/(k*R);
+      o.out.zmid=(rg.z[0]+rg.z[1])/2;const zn=nz(o.out.zmid);o.out.inv=(sx,sy)=>{let x=0,y=0;for(let i=0;i<14;i++){const X1=x*XS,z1=-X1*syw+zn*cyw,z2=y*sp+z1*cp,k=3.4/(3.4+z2),tx=(sx-cx)/(k*R),ty=(cy-sy)/(k*R);
         const X2=Math.abs(cyw)>.05?(tx-zn*syw)/cyw:X1;x=X2/XS;const z1b=-X2*syw+zn*cyw;if(Math.abs(cp)>.05)y=(ty+z1b*sp)/cp}
         return[rg.x[0]+(x+1)/2*(rg.x[1]-rg.x[0]),rg.y[0]+(y+1)/2*(rg.y[1]-rg.y[0])]}}
     if(Q.length){ctx.save();ctx.globalCompositeOperation='source-over';const h=Math.max(5*o.pr,7*u),used=[],halo=o.bg==='clear'?null:lt?'#fff':'#000';
@@ -496,12 +511,16 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
       const fsz=fs*(o.full?.66:.64);if('letterSpacing' in ctx)ctx.letterSpacing=(fsz*.16).toFixed(1)+'px';ctx.textAlign='left';
       /* your comparison lines: dashed, with the difference at the middle */
       if(o.out)o.out.links=[];
-      for(const L2 of(b.links||[])){const a=proj(L2.A),c2=proj(L2.B),col=L2.l.color||INK,on=o.full&&selLink===L2.i;if(o.out)o.out.links.push({i:L2.i,a,b:c2});
+      /* in the visual views, comparison lines join two labelled points; the difference is in the Y value (the radius for rings) */
+      let LK=b.links||[];if(st.ui!=='build'){const ed=vxFor(t),byK=new Map(Q.filter(p=>p.key).map(p=>[p.key,p])),val=p=>b.polar?Math.hypot(p.at[0],p.at[1]):p.at[1];
+        LK=(ed.links||[]).map((l,i)=>{const A=byK.get(l.a),B=byK.get(l.b);return A&&B?{A:A.at,B:B.at,i,dv:val(B)-val(A),l}:null}).filter(Boolean)}
+      for(const L2 of LK){const a=proj(L2.A),c2=proj(L2.B),col=L2.l.color||INK,on=o.full&&selLink===L2.i;if(o.out)o.out.links.push({i:L2.i,a,b:c2});
         ctx.save();ctx.globalAlpha=on?1:.85;ctx.strokeStyle=col;ctx.lineWidth=Math.max(1,(on?2.6:1.3)*o.pr);ctx.setLineDash(on?[]:[7*o.pr,5*o.pr]);
         ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(c2[0],c2[1]);ctx.stroke();ctx.setLineDash([]);
         if(o.full&&L2.l.show!==false){const t2=(L2.l.text?L2.l.text+' · ':'')+'Δ '+(L2.dv>0?'+':'')+L2.dv.toFixed(1)+' dB',mx=(a[0]+c2[0])/2,my=(a[1]+c2[1])/2;ctx.font=`600 ${fs*.7}px "Space Grotesk",sans-serif`;
           const w=ctx.measureText(t2).width;ctx.globalAlpha=.9;ctx.fillStyle=lt?'#fff':'#000';ctx.fillRect(mx-w/2-fs*.4,my-fs*.75,w+fs*.8,fs*1.1);ctx.fillStyle=col;ctx.textAlign='center';ctx.fillText(t2,mx,my+fs*.05);ctx.textAlign='left'}
         ctx.restore()}
+      {const vs=st.ui!=='build'&&o.full&&st.vsel?Q.find(p=>p.key===st.vsel):null;if(vs){ctx.save();ctx.globalAlpha=1;ctx.strokeStyle=lt?'#000':'#fff';ctx.lineWidth=Math.max(1.5,2*o.pr);ctx.beginPath();ctx.arc(vs.q[0],vs.q[1],h*1.5,0,7);ctx.stroke();ctx.restore()}}
       if(b.sel&&o.full){const q=proj(b.sel);ctx.globalAlpha=1;ctx.strokeStyle=lt?'#000':'#fff';ctx.lineWidth=Math.max(1.5,2*o.pr);ctx.beginPath();ctx.arc(q[0],q[1],h*1.5,0,7);ctx.stroke()}
       if(o.out)o.out.labels=[];if(o.out)o.out.fs=fs;
       for(const p of Q){const[x,y]=p.q,sel=p.mine&&p.idx===selMark&&o.full,lk=p.look||{},em=lk.emph||'normal',hh=h*(lk.size||1)*(em==='strong'?1.3:1),c=hh*.45,
@@ -543,8 +562,9 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
   if(o.axes){ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;ctx.strokeStyle=INK;ctx.lineWidth=Math.max(1,o.pr);ctx.strokeRect(fr.x,fr.y,fr.w,fr.h);
     ctx.fillStyle=lt?'#000':'#fff';ctx.textAlign='left';ctx.font=`700 ${fs*1.15}px "Space Grotesk",sans-serif`;ctx.fillText(tag(t),fr.x+fs*.6,fr.y+fs*1.5);
     ctx.font=`${fs*.72}px "Space Grotesk",sans-serif`;ctx.fillStyle=lt?'#55545a':'#c9c8c2';/* the line under the title; a description you wrote may run over several lines */
-    String(t._sub!=null?t._sub:setupTxt(t.setup)+(kindOf(t)==='sound'?' · speaker':'')).split('\n').forEach((l,i)=>{const yy=fr.y+fs*2.5+i*fs*.95;if(o.bg!=='clear'){ctx.save();ctx.strokeStyle=lt?'#fff':'#000';ctx.globalAlpha=.85;ctx.lineWidth=fs*.32;ctx.lineJoin='round';ctx.strokeText(l,fr.x+fs*.6,yy);ctx.restore()}ctx.fillText(l,fr.x+fs*.6,yy)});
-    if(t._desc&&o.full){ctx.font=`${fs*.72}px "Space Grotesk",sans-serif`;ctx.fillStyle=lt?'#333':'#d8d7d2';const words=t._desc.split(' '),mw=fr.w*.42;let line='',y=fr.y+fs*3.6;
+    const ved=st.ui!=='build'&&o.full?vxFor(t):null;let subN=1;
+    String(ved&&ved.hideSub?'':ved&&(ved.desc||'').trim()?ved.desc:t._sub!=null?t._sub:setupTxt(t.setup)+(kindOf(t)==='sound'?' · speaker':'')).split('\n').forEach((l,i)=>{subN=i+1;const yy=fr.y+fs*2.5+i*fs*.95;if(o.bg!=='clear'){ctx.save();ctx.strokeStyle=lt?'#fff':'#000';ctx.globalAlpha=.85;ctx.lineWidth=fs*.32;ctx.lineJoin='round';ctx.strokeText(l,fr.x+fs*.6,yy);ctx.restore()}ctx.fillText(l,fr.x+fs*.6,yy)});
+    if(t._desc&&o.full){ctx.font=`${fs*.72}px "Space Grotesk",sans-serif`;ctx.fillStyle=lt?'#333':'#d8d7d2';const words=t._desc.split(' '),mw=fr.w*.42;let line='',y=fr.y+fs*3.6+(subN-1)*fs*.95;   /* below however many lines the description has */
       const put=(l,yy)=>{if(o.bg!=='clear'){ctx.save();ctx.strokeStyle=lt?'#fff':'#000';ctx.globalAlpha=.85;ctx.lineWidth=fs*.35;ctx.lineJoin='round';ctx.strokeText(l,fr.x+fs*.6,yy);ctx.restore()}ctx.fillText(l,fr.x+fs*.6,yy)};
       for(const w of words){const tr=line?line+' '+w:w;if(ctx.measureText(tr).width>mw&&line){put(line,y);y+=fs*1.05;line=w}else line=tr}if(line)put(line,y)}
     /* the façade plan in the bottom-right corner, on a plate */
@@ -632,7 +652,7 @@ function layout(){if(!on)return;
     const snap=(xy,lim)=>{if(!bigOut.b||bigOut.b.none)return null;let best=null,bd=lim*lim;
       for(const S of bigOut.b.strands)for(const pt of S){const q=bigOut.proj(pt),d=(q[0]-xy[0])**2+(q[1]-xy[1])**2;if(d<bd){bd=d;best=pt}}return best};
     bc.onpointerdown=e=>{bc.setPointerCapture(e.pointerId);const xy=at(e);
-      if(st.ui==='build'){const lb=(bigOut.labels||[]).find(r=>xy[0]>=r.x-4&&xy[0]<=r.x+r.w+4&&xy[1]>=r.y-4&&xy[1]<=r.y+r.h+4);
+      {const lb=(bigOut.labels||[]).find(r=>xy[0]>=r.x-4&&xy[0]<=r.x+r.w+4&&xy[1]>=r.y-4&&xy[1]<=r.y+r.h+4);
         if(lb&&!armNote){labelDrag={key:lb.key,x0:xy[0],y0:xy[1],lb,moved:false};return}
         const nh=(bigOut.pts||[]).find(p=>p.kind==='note'&&Math.hypot(p.q[0]-xy[0],p.q[1]-xy[1])<14*dpr());if(nh&&!armNote){noteDrag={i:nh.noteIdx,moved:false};return}}
       const hit=(bigOut.pts||[]).find(p=>p.mine&&Math.hypot(p.q[0]-xy[0],p.q[1]-xy[1])<14*dpr());
@@ -640,29 +660,35 @@ function layout(){if(!on)return;
       drag={x:e.clientX,y:e.clientY,yaw:st.yaw,pitch:st.pitch,moved:false}};
     bc.onpointermove=e=>{if(labelDrag){const xy=at(e),L=labelDrag,fsz=bigOut.fs;if(Math.hypot(xy[0]-L.x0,xy[1]-L.y0)<3&&!L.moved)return;L.moved=true;
         /* the label's offset from its point, in text sizes, so it stays put in pictures of any size */
-        const c=st.chart,lk=((c.look=c.look||{})[L.key]=c.look[L.key]||{});lk.dx=(L.lb.lx+xy[0]-L.x0-L.lb.px)/fsz;lk.dy=(L.lb.ly+xy[1]-L.y0-L.lb.py)/fsz;paintBig();return}
-      if(noteDrag){const d=bigOut.inv(...at(e));Object.assign(st.chart.notes[noteDrag.i],{x:d[0],y:d[1]});noteDrag.moved=true;paintBig();return}
+        const c=E(),lk=((c.look=c.look||{})[L.key]=c.look[L.key]||{});lk.dx=(L.lb.lx+xy[0]-L.x0-L.lb.px)/fsz;lk.dy=(L.lb.ly+xy[1]-L.y0-L.lb.py)/fsz;paintBig();return}
+      if(noteDrag){const d=bigOut.inv(...at(e));Object.assign(E().notes[noteDrag.i],{x:d[0],y:d[1]});noteDrag.moved=true;paintBig();return}
       if(markDrag){const pt=snap(at(e),1e9);if(pt){Object.assign(marks[big][markDrag.idx],bigOut.b.markOf(pt));markDrag.moved=true;paintBig()}return}
       if(!drag)return;if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>4)drag.moved=true;if(!drag.moved)return;
       st.yaw=drag.yaw+(e.clientX-drag.x)*.008;st.pitch=Math.max(-1.5,Math.min(1.5,drag.pitch+(e.clientY-drag.y)*.008));paintBig(true)};
     bc.onpointerup=bc.onpointercancel=e=>{
-      if(labelDrag){const L=labelDrag;labelDrag=null;if(L.moved){st.chartDirty=true;save();text();return}
-        const[x,sv]=L.key.split('|');st.selPt={x,sv};paintBig();text();return}
-      if(noteDrag){const m=noteDrag.moved;noteDrag=null;if(m){st.chartDirty=true;save();text()}return}
-      if(markDrag){markDrag=null;saveMarks();text();focusMark();return}
+      if(labelDrag){const L=labelDrag;labelDrag=null;if(L.moved){touched();text();return}
+        setSel(L.key);selLink=null;paintBig();text();return}
+      if(noteDrag){const m=noteDrag.moved;noteDrag=null;if(m){touched();text()}return}
+      if(markDrag){const M=markDrag;markDrag=null;saveMarks();if(!M.moved){st.vsel='m'+big+'|'+M.idx;selLink=null}paintBig();text();if(M.moved)focusMark();return}
       if(!drag)return;const moved=drag.moved;drag=null;
       if(moved){save();dirty=true;paintBig();return}
-      if(st.ui==='build'&&e.type==='pointerup'){const xy=at(e);
-        if(armNote){const d=bigOut.inv(...xy);(st.chart.notes=st.chart.notes||[]).push({x:d[0],y:d[1],text:''});armNote=false;st.chartDirty=true;save();paintBig();text();
-          const el=panel.querySelector(`[data-nt="${st.chart.notes.length-1}"]`);if(el){el.scrollIntoView({block:'nearest'});el.focus()}return}
+      if(e.type==='pointerup'){const xy=at(e),ED=E();
+        if(armNote){const d=bigOut.inv(...xy);(ED.notes=ED.notes||[]).push({x:d[0],y:d[1],z:bigOut.zmid,text:''});armNote=false;touched();paintBig();text();
+          const el=panel.querySelector(`[data-nt="${ED.notes.length-1}"]`);if(el){el.scrollIntoView({block:'nearest'});el.focus()}return}
         /* a click on one of your comparison lines selects it */
         if(!armLink){const dseg=(p,a,c2)=>{const vx=c2[0]-a[0],vy=c2[1]-a[1],t=Math.max(0,Math.min(1,((p[0]-a[0])*vx+(p[1]-a[1])*vy)/(vx*vx+vy*vy||1)));return Math.hypot(p[0]-a[0]-t*vx,p[1]-a[1]-t*vy)};
           const ln=(bigOut.links||[]).find(l=>dseg(xy,l.a,l.b)<8*dpr()),near=snap(xy,14*dpr());
-          if(ln&&!near){selLink=ln.i;st.selPt=null;paintBig();text();setTimeout(()=>{const el=$('ln-del');if(el)el.scrollIntoView({block:'center',behavior:'smooth'})},60);return}}   /* after the panel has put its scroll back */
+          if(ln&&!near){selLink=ln.i;setSel(null);paintBig();text();setTimeout(()=>{const el=$('ln-del');if(el)el.scrollIntoView({block:'center',behavior:'smooth'})},60);return}}   /* after the panel has put its scroll back */
         selLink=null;
+        if(st.ui!=='build'){   /* visual views: a labelled point is selected; anywhere else on the trace adds your own point (below) */
+          const hp=(bigOut.pts||[]).find(p=>p.key&&p.kind!=='note'&&Math.hypot(p.q[0]-xy[0],p.q[1]-xy[1])<16*dpr());
+          if(armLink){if(hp&&hp.key!==armLink){(ED.links=ED.links||[]).push({a:armLink,b:hp.key});touched()}armLink=null;paintBig();text();return}
+          if(hp){st.vsel=hp.key;paintBig();text();return}
+          if(st.vsel){st.vsel=null;paintBig();text();return}}
+        else{
         const pt=snap(xy,22*dpr()),hitKey=pt&&pt[4]&&pt[4].x!=null?pt[4].x+'|'+pt[4].sv:null;
         if(armLink){if(hitKey&&hitKey!==armLink){(st.chart.links=st.chart.links||[]).push({a:armLink,b:hitKey});st.chartDirty=true;save()}armLink=null;paintBig();text();return}
-        st.selPt=hitKey?{x:pt[4].x,sv:pt[4].sv}:null;paintBig();text();return}
+        st.selPt=hitKey?{x:pt[4].x,sv:pt[4].sv}:null;paintBig();text();return}}
       const pt=e.type==='pointerup'&&st.poiMine&&big!=null?snap(at(e),28*dpr()):null;
       if(pt){(marks[big]=marks[big]||[]).push({...bigOut.b.markOf(pt),note:''});selMark=marks[big].length-1;saveMarks();paintBig();text();focusMark()}
       else if(selMark!=null){selMark=null;paintBig();text()}};
@@ -683,8 +709,8 @@ function delMark(i){marks[big].splice(i,1);if(!marks[big].length)delete marks[bi
 function step(d){const T=shownTests(),i=T.findIndex(t=>t.id===big);if(T[i+d]){big=T[i+d].id;selMark=null;layout();text()}}
 const repaint=()=>{if(big!=null||ovMode())paintBig();else paintGrid()};
 new ResizeObserver(()=>{if(on)repaint()}).observe(host);
-addEventListener('keydown',e=>{if(on&&st.ui==='build'&&selLink!=null&&(e.key==='Delete'||e.key==='Backspace')&&!/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)){delLink(selLink);e.preventDefault();return}
-  if(on&&st.ui==='build'&&selLink!=null&&e.key==='Escape'){selLink=null;paintBig();text();return}
+addEventListener('keydown',e=>{if(on&&selLink!=null&&(e.key==='Delete'||e.key==='Backspace')&&!/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)){delLink(selLink);e.preventDefault();return}
+  if(on&&selLink!=null&&e.key==='Escape'){selLink=null;paintBig();text();return}
   if(!on||big==null||e.target.tagName==='INPUT')return;if((e.key==='Delete'||e.key==='Backspace')&&selMark!=null){delMark(selMark);return}
   if(e.key==='Escape'){if(selMark!=null){selMark=null;paintBig();text();return}big=null;layout();text()}if(e.key==='ArrowLeft')step(-1);if(e.key==='ArrowRight')step(1)});
 
@@ -776,10 +802,10 @@ function camWire(){const go=()=>{cache.clear();text();layout()};
     const keep={yaw:st.yaw,pitch:st.pitch,zoom:st.zoom,depth:st.depth,cv:st.chart.view},list=CAMS.map(([k,l,y,p])=>({name:l,yaw:y,pitch:p,zoom:1})).concat(views);
     for(let i=0;i<list.length;i++){const v=list[i];$('vw-msg').textContent=` ${i+1} / ${list.length}…`;goCam(v.yaw,v.pitch,v.zoom,v.depth);saveOne(v.name);await new Promise(r=>setTimeout(r,400))}
     st.chart.view=keep.cv;delete keep.cv;Object.assign(st,keep);save();text();layout()}}
-function lookBox(key){const c=st.chart,own=(c.look||{})[key]||{},lk={...(c.lookAll||{}),...own};
+function lookBox(key){const c=E(),own=(c.look||{})[key]||{},lk={...(c.lookAll||{}),...own};
   return`<div class="fd-sum fd-lookbox"><b>Look of this point</b><span style="font-size:11.5px;color:#8d8c92">Only how it is drawn: the value stays the same. Drag its label on the chart to move it.</span>
    <div class="fd-chips"><small>Label</small>${tog('pl-on','Show label',lk.label!==false&&!(c.nolabels&&own.label!==true),'Show or hide this point\'s label.')}${tog('pl-addv','Add the value',!!lk.addv,'Put the value (and n) after your text.')}${own.dx!=null?'<button id="pl-pos">Reset position</button>':''}</div>
-   <div class="fd-form"><label>Text<input id="pl-text" maxlength="60" placeholder="Default: value · n" value="${esc(lk.text||'')}"></label></div>
+   <div class="fd-form"><label>Text<input id="pl-text" maxlength="60" placeholder="Default: ${st.ui==='build'?'value · n':'its label'}" value="${esc(lk.text||'')}"></label></div>
    ${sl('pl-lsize','Label size',.6,2.5,.05,lk.lsize||1,'Size of this label\'s text.',v=>(+v).toFixed(2))}
    <div class="fd-chips"><small>Label colour</small><button data-lc="" aria-pressed="${!lk.lcolor}">Same as point</button>${PCOLS.map(cl=>`<button data-lc="${cl}" aria-pressed="${lk.lcolor===cl}" aria-label="Label colour ${cl}" class="sw-b" style="--c:${cl}"></button>`).join('')}</div>
    <div class="fd-chips"><small>Label style</small>${tog('pl-bold','Bold',!!lk.lbold,'Bold label text.')}${tog('pl-plate','Plate behind',!!lk.lplate,'A box behind the label so it reads over lines.')}</div>
@@ -788,29 +814,57 @@ function lookBox(key){const c=st.chart,own=(c.look||{})[key]||{},lk={...(c.lookA
    <div class="fd-chips"><small>Colour</small><button data-pc="" aria-pressed="${!lk.color}">Auto</button>${PCOLS.map(cl=>`<button data-pc="${cl}" aria-pressed="${lk.color===cl}" aria-label="Colour ${cl}" class="sw-b" style="--c:${cl}"></button>`).join('')}</div>
    <div class="fd-chips"><small>Emphasis</small>${[['normal','Normal'],['strong','Stand out'],['dim','Fade back']].map(([k,l])=>chip('pe',k,l,(lk.emph||'normal')===k,'')).join('')}</div>
    <div class="row"><button id="pl-link" style="border:1px solid #55545a;color:#fff" ${tt('Connect to another point','Then click a second point on the chart: a dashed line joins them, labelled with the difference (second minus first).')}>${armLink?'Now click another point…':'Connect to another point'}</button></div>
-   <div class="row"><button id="pl-all" style="border:1px solid #55545a;color:#fff" ${tt('Apply to all points','Gives every point on this chart this marker, size, colour, emphasis and label style (not the text or position).')}>Apply to all points</button><button id="pl-reset">Reset this point</button>${c.lookAll?'<button id="pl-resetall">Reset all</button>':''}</div></div>`}
-function lookWire(){const c=st.chart,sel=st.selPt;if(!sel||!$('pl-on'))return;const key=sel.x+'|'+sel.sv,own=()=>((c.look=c.look||{})[key]=c.look[key]||{});
-  const up=()=>{st.chartDirty=true;save();paintBig();text()},eff=()=>({...(c.lookAll||{}),...own()});
+   <div class="row"><button id="pl-all" style="border:1px solid #55545a;color:#fff" ${tt('Apply to all points','Gives every point on this plot this marker, size, colour, emphasis and label style (not the text or position).')}>Apply to all points</button><button id="pl-reset">Reset this point</button>${c.lookAll?'<button id="pl-resetall">Reset all</button>':''}</div></div>`}
+function lookWire(){const c=E(),key=selKey();if(!key||!$('pl-on'))return;const own=()=>((c.look=c.look||{})[key]=c.look[key]||{});
+  const up=()=>{touched();paintBig();text()},eff=()=>({...(c.lookAll||{}),...own()});
   $('pl-on').onclick=()=>{const on=eff().label!==false&&!(c.nolabels&&own().label!==true);own().label=!on;up()};$('pl-addv').onclick=()=>{own().addv=!eff().addv;up()};
   if($('pl-pos'))$('pl-pos').onclick=()=>{delete own().dx;delete own().dy;up()};
-  $('pl-text').oninput=e=>{own().text=e.target.value;st.chartDirty=true;save();paintBig()};
+  $('pl-text').oninput=e=>{own().text=e.target.value;touched();paintBig()};
   panel.querySelectorAll('[data-pm]').forEach(b=>b.onclick=()=>{own().marker=b.dataset.pm;up()});
   panel.querySelectorAll('[data-pe]').forEach(b=>b.onclick=()=>{own().emph=b.dataset.pe;up()});
   panel.querySelectorAll('[data-pc]').forEach(b=>b.onclick=()=>{own().color=b.dataset.pc;if(!b.dataset.pc)delete own().color;up()});
-  const sz=$('pl-size');sz.oninput=()=>{own().size=+sz.value;$('pl-size-o').textContent=(+sz.value).toFixed(2);st.chartDirty=true;save();paintBig()};
+  const sz=$('pl-size');sz.oninput=()=>{own().size=+sz.value;$('pl-size-o').textContent=(+sz.value).toFixed(2);touched();paintBig()};
   $('pl-all').onclick=()=>{const e=eff(),all={};const KS=['marker','size','color','emph','label','lsize','lcolor','lbold','lplate'];for(const k of KS)if(e[k]!=null)all[k]=e[k];c.lookAll=all;
     for(const k in c.look){for(const q of KS)delete c.look[k][q]}up()};
   $('pl-reset').onclick=()=>{delete c.look[key];up()};
-  const ls=$('pl-lsize');ls.oninput=()=>{own().lsize=+ls.value;$('pl-lsize-o').textContent=(+ls.value).toFixed(2);st.chartDirty=true;save();paintBig()};
+  const ls=$('pl-lsize');ls.oninput=()=>{own().lsize=+ls.value;$('pl-lsize-o').textContent=(+ls.value).toFixed(2);touched();paintBig()};
   panel.querySelectorAll('[data-lc]').forEach(b=>b.onclick=()=>{if(b.dataset.lc)own().lcolor=b.dataset.lc;else delete own().lcolor;up()});
   $('pl-bold').onclick=()=>{own().lbold=!eff().lbold;up()};$('pl-plate').onclick=()=>{own().lplate=!eff().lplate;up()};
   $('pl-link').onclick=()=>{armLink=armLink?null:key;text()};if($('pl-resetall'))$('pl-resetall').onclick=()=>{delete c.lookAll;c.look={};up()}}
-function delLink(i){const c=st.chart;if(!c.links||!c.links[i])return;c.links.splice(i,1);selLink=null;st.chartDirty=true;save();paintBig();text()}
+function delLink(i){const c=E();if(!c.links||!c.links[i])return;c.links.splice(i,1);selLink=null;touched();paintBig();text()}
+function vxPanel(){if(big==null&&!ovMode())return`<h3>Look, lines and notes</h3><p style="font-size:12px;color:#8d8c92">Open a test (or use the overlay or a focus view) to style points, connect them and add notes.</p>`;
+  const ed=E(),pts=bigOut.pts||[],pname=k=>{const p=pts.find(q=>q.key===k);return p?String(p.txt):k};
+  let h=`<h3>Look, lines and notes</h3><p style="font-size:12px;color:#8d8c92">Click a labelled point to style it or connect it to another; drag a label to move it. Kept with the saved graph, for this plot.</p>
+  <div class="fd-chips">${tog('vx-pts','Points',!ed.nopoints,'Show the points (markers and labels). Off = only the traces.')}${tog('vx-lbl','Labels',!ed.nolabels,'Show the labels. Off = markers only; one label can be turned back on in its look.')}</div>
+  <div class="fd-form"><label>Description<textarea id="vx-desc" rows="2" maxlength="200" placeholder="Under the title; Enter for a new line">${esc(ed.desc||'')}</textarea></label>
+   <p>Leave empty for the usual line. ${tog('vx-sub','Show description',!ed.hideSub,'Show or hide the line under the title.')}</p></div>`;
+  if(selLink!=null&&(ed.links||[])[selLink]){const l=ed.links[selLink];
+    h+=`<div class="fd-sum"><b>Selected line</b>${esc(pname(l.a))} → ${esc(pname(l.b))}
+      <div class="fd-form" style="margin-top:6px"><label>Label<input id="ln-text" value="${esc(l.text||'')}" placeholder="Optional; Δ is added" maxlength="40"></label></div>
+      <div class="fd-chips"><small>Colour</small><button data-lnc="" aria-pressed="${!l.color}">Auto</button>${PCOLS.map(cl=>`<button data-lnc="${cl}" aria-pressed="${l.color===cl}" aria-label="Line colour ${cl}" class="sw-b" style="--c:${cl}"></button>`).join('')}</div>
+      <div class="fd-chips">${tog('ln-dv','Show Δ',l.show!==false,'Show the difference on the line.')}</div>
+      <div class="row"><button id="ln-del" style="border:1px solid #ff3b30;color:#ff6b62">Delete this line</button><button id="ln-unsel">Deselect</button></div><span style="font-size:11.5px;color:#8d8c92">Or press Delete. Click a line on the plot to select it.</span></div>`}
+  if(st.vsel)h+=`<div class="fd-sum"><b>Selected · ${esc(pname(st.vsel))}</b></div>${lookBox(st.vsel)}`;
+  if((ed.links||[]).length)h+=`<div class="fd-chips"><small>Comparison lines · click one on the plot to select it</small></div><ul class="fd-marks">${ed.links.map((l,i)=>`<li><b>⇢</b><div><span>${esc(pname(l.a))} → ${esc(pname(l.b))}</span><input data-lt="${i}" value="${esc(l.text||'')}" placeholder="Label (optional; Δ is added)" maxlength="40"></div><button data-lx="${i}" aria-label="Delete line">✕</button></li>`).join('')}</ul>`;
+  h+=`<div class="fd-chips"><small>Notes</small><button id="cb-note" ${armNote?'aria-pressed="true"':''} style="border:1px solid #55545a;color:#fff">${armNote?'Now click the plot…':'Add a note'}</button></div>
+  ${(ed.notes||[]).length?`<ul class="fd-marks">${ed.notes.map((n,i)=>`<li><b>◆</b><div><input data-nt="${i}" value="${esc(n.text||'')}" placeholder="Write the note" maxlength="80"></div><button data-ntx="${i}" aria-label="Delete note">✕</button></li>`).join('')}</ul>`:''}`;
+  return h}
+function vxWire(){if(!$('vx-pts'))return;const ed=E(),redo=()=>{touched();paintBig();text()};
+  $('vx-pts').onclick=()=>{ed.nopoints=!ed.nopoints;redo()};$('vx-lbl').onclick=()=>{ed.nolabels=!ed.nolabels;redo()};
+  $('vx-desc').oninput=e=>{ed.desc=e.target.value;touched();paintBig()};$('vx-sub').onclick=()=>{ed.hideSub=!ed.hideSub;redo()};
+  $('cb-note').onclick=()=>{armNote=!armNote;text()};
+  panel.querySelectorAll('[data-nt]').forEach(el=>el.oninput=()=>{ed.notes[+el.dataset.nt].text=el.value;touched();paintBig()});
+  panel.querySelectorAll('[data-ntx]').forEach(b=>b.onclick=()=>{ed.notes.splice(+b.dataset.ntx,1);redo()});
+  panel.querySelectorAll('[data-lt]').forEach(el=>el.oninput=()=>{ed.links[+el.dataset.lt].text=el.value;touched();paintBig()});
+  panel.querySelectorAll('[data-lx]').forEach(b=>b.onclick=()=>delLink(+b.dataset.lx));
+  pointsWire()}
 function pointsWire(){lookWire();
-  if($('ln-del')){const c=st.chart,l=c.links[selLink],up=()=>{st.chartDirty=true;save();paintBig()};
+  if($('ln-del')){const c=E(),l=c.links[selLink],up=()=>{touched();paintBig()};
     $('ln-del').onclick=()=>delLink(selLink);$('ln-unsel').onclick=()=>{selLink=null;paintBig();text()};
     $('ln-text').oninput=e=>{l.text=e.target.value;up()};$('ln-dv').onclick=()=>{l.show=l.show===false;up();text()};
-    panel.querySelectorAll('[data-lnc]').forEach(b=>b.onclick=()=>{if(b.dataset.lnc)l.color=b.dataset.lnc;else delete l.color;up();text()})}const c=st.chart,redo=()=>{st.chartDirty=true;save();text();layout()};
+    panel.querySelectorAll('[data-lnc]').forEach(b=>b.onclick=()=>{if(b.dataset.lnc)l.color=b.dataset.lnc;else delete l.color;up();text()})}
+  if(st.ui!=='build')return;   /* the rest is the builder's own (hidden points, left-out tests, values by hand) */
+  const c=st.chart,redo=()=>{st.chartDirty=true;save();text();layout()};
   panel.querySelectorAll('[data-exs]').forEach(b=>b.onchange=()=>{if(!b.checked){c.ex=[...(c.ex||[]),+b.dataset.exs];redo()}});
   if($('cb-hide'))$('cb-hide').onclick=()=>{c.hide=[...(c.hide||[]),st.selPt.x+'|'+st.selPt.sv];st.selPt=null;redo()};
   if($('cb-unsel'))$('cb-unsel').onclick=()=>{st.selPt=null;text();paintBig()};
@@ -920,6 +974,7 @@ function text0(){if(st.ui==='build'){builderPanel();return}const T=shownTests(),
   <h3>Points</h3>
   <div class="row">${tog('fd-pa','Tone results',st.poiAuto,'A point at each tone\'s average result, labelled with what it means. Phase portrait: the tone and its drop, how much quieter the far receiver was than the middle one. Sweep: the tone and its level per receiver, averaged over the rounds.')}${tog('fd-pm','My points',st.poiMine,'Points you add yourself, with your notes. Kept per test and per view (portrait or sweep).')}${tog('fd-pl','Connecting lines',st.poiLinks,'Thin lines joining the points in order.')}</div>
   ${pointsPanel()}
+  ${vxPanel()}
   <h3>Look</h3>
   ${ph?sl('fd-sm','Smoothing',0,.97,.01,st.smooth,'Averages each reading with the ones before it, so the trace flows in loops instead of jitter. 0 = raw readings.',v=>(+v).toFixed(2)):''}
   ${sl('fd-dp','Depth',0,2.5,.05,st.depth,'How far the third axis (time or round) is pulled out. 0 = flat, like a 2D plot.',v=>(+v).toFixed(2))}
@@ -941,7 +996,7 @@ function text0(){if(st.ui==='build'){builderPanel();return}const T=shownTests(),
   const set=(k,v)=>{st[k]=v;st.gdirty=true;save();cache.clear();text();layout()};
   const togArr=(k,v)=>{const a=st[k];set(k,a.includes(v)?a.filter(x=>x!==v):[...a,v])};
   panel.querySelectorAll('[data-map]').forEach(b=>b.onclick=()=>{if(st.map!==b.dataset.map){if((b.dataset.map==='phase'||b.dataset.map==='decay')&&st.colour==='receiver')st.colour='white';if(b.dataset.map==='decay'&&st.colour==='white')st.colour='tone';set('map',b.dataset.map)}});
-  panel.querySelectorAll('[data-ui]').forEach(b=>b.onclick=()=>setUi(b.dataset.ui));camWire();
+  panel.querySelectorAll('[data-ui]').forEach(b=>b.onclick=()=>setUi(b.dataset.ui));camWire();vxWire();
   panel.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{const id=b.dataset.g,g=id[0]==='s'?STARTERS[+id.slice(1)]:graphs[+id.slice(1)];useGraph(g);text();layout()});
   panel.querySelectorAll('[data-gx]').forEach(b=>b.onclick=()=>{const i=+b.dataset.gx;if(gArmed!==i){gArmed=i;b.textContent='Delete?';return}gArmed=null;
     if(graphs[i]&&st.gname===graphs[i].name)st.gdirty=true;graphs.splice(i,1);saveGraphs();text()});
