@@ -471,14 +471,19 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
   /* on a coloured background, a colour too close to it is drawn white so it never disappears */
   const vis=c=>{if(!CB||!c||c[0]!=='#')return c;const q=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),A=q(c),B=q(BG);return Math.hypot(A[0]-B[0],A[1]-B[1],A[2]-B[2])<95?'#FFFFFF':c};
   const u=Math.min(W,H)/400,fs=Math.max(10*o.pr,11*u),b=t._merged||built(t);
-  const fr=o.axes?{x:fs*2.9,y:fs*.7,w:W-fs*2.9-fs*.7,h:H-fs*.7-fs*2.4}:{x:0,y:0,w:W,h:H};
+  /* the frame: an even margin all round when the numbers sit inside it (grid, big view and pictures); otherwise room is kept
+     on the left and below for the numbers outside it */
+  const em=Math.round(fs*.9),fr=!o.axes?{x:0,y:0,w:W,h:H}:st.grid&&o.full?{x:em,y:em,w:W-2*em,h:H-2*em}:{x:fs*2.9,y:fs*.7,w:W-fs*2.9-fs*.7,h:H-fs*.7-fs*2.4};
   if(b.none){ctx.fillStyle='#77767A';ctx.font=`${fs}px "Space Grotesk",sans-serif`;ctx.textAlign='center';ctx.fillText(b.none,fr.x+fr.w/2,fr.y+fr.h/2)}
   else{const rg=rangesFor(b),nx=v=>(v-rg.x[0])/(rg.x[1]-rg.x[0])*2-1,ny=v=>(v-rg.y[0])/(rg.y[1]-rg.y[0])*2-1,nz=v=>((v-rg.z[0])/(rg.z[1]-rg.z[0])*2-1)*st.depth;
     /* the box is stretched wide on a wide frame (not for rings, which stay round), and sized so all its corners fit at any angle */
-    const cyw=Math.cos(cam.yaw),syw=Math.sin(cam.yaw),cp=Math.cos(cam.pitch),sp=Math.sin(cam.pitch),XS=!b.polar&&fr.w>fr.h*1.15?1.35:1,cx=fr.x+fr.w/2,cy=fr.y+fr.h/2;
+    const cyw=Math.cos(cam.yaw),syw=Math.sin(cam.yaw),cp=Math.cos(cam.pitch),sp=Math.sin(cam.pitch),XS=!b.polar&&fr.w>fr.h*1.15?1.35:1;
+    /* a flat, front-on chart sits in the space left once the Y numbers and title (left), the title block (top) and the X names (below) have room */
+    const FLAT=o.full&&o.axes&&!b.polar&&st.depth===0&&Math.abs(cam.yaw)<.01&&Math.abs(cam.pitch)<.01,
+      TP=FLAT?fs*(2.9+subLines(t)*.95):0,IN=FLAT?{x:fr.x+fs*4.4,y:fr.y+TP,w:fr.w-fs*5.4,h:fr.h-TP-fs*((b.cat||b.xvar)&&st.xlab!=='text'?5.6:2.6)}:fr,cx=IN.x+IN.w/2,cy=IN.y+IN.h/2;
     const raw=(x,y,z)=>{x*=XS;const x1=x*cyw+z*syw,z1=-x*syw+z*cyw,y1=y*cp-z1*sp,z2=y*sp+z1*cp,k=3.4/(3.4+z2);return[x1*k,y1*k]};
     let ex=.1,ey=.1;for(const a of[-1,1])for(const c of[-1,1])for(const d of[-1,1]){const q=raw(a,c,d*st.depth);ex=Math.max(ex,Math.abs(q[0]));ey=Math.max(ey,Math.abs(q[1]))}
-    const R=(b.polar&&st.xlab==='icon'&&o.full?.82:1)*Math.min(fr.w*(o.full?.45:.46)/ex,fr.h*(o.full?((b.cat||b.xvar)&&st.xlab!=='text'?.36:.43):.46)/ey)*(cam.zoom||1);
+    const R=FLAT?Math.min(IN.w*.5/ex,IN.h*.5/ey)*(cam.zoom||1):(b.polar&&st.xlab==='icon'&&o.full?.82:1)*Math.min(fr.w*(o.full?.45:.46)/ex,fr.h*(o.full?((b.cat||b.xvar)&&st.xlab!=='text'?.36:.43):.46)/ey)*(cam.zoom||1);
     /* "fill the frame": a flat, front-on chart stretched edge to edge, leaving room for the title and the numbers on the border */
     const FILL=st.gfill&&!b.polar&&st.depth===0&&Math.abs(cam.yaw)<.01&&Math.abs(cam.pitch)<.01;
     const sl=FILL?subLines(t):0,fx0=fr.x+fs*4.2,fx1=fr.x+fr.w-fs*((b.cat||b.xvar)&&st.xlab!=='text'?2.8:1.2),fy0=fr.y+fs*(2.9+sl*.95),fy1=fr.y+fr.h-fs*(b.cat||b.xvar?(st.xlab==='text'?2.6:st.xlab==='slant'?5.4:6):2.6);
@@ -554,7 +559,7 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
           ctx.save();ctx.globalAlpha=.65;ctx.font=`${fz*(drew?.78:1)}px "Space Grotesk",sans-serif`;sh.forEach((l,j)=>ctx.fillText(l,q[0],q[1]+fz*(drew?4.3+j*.95:1.3)));ctx.restore()});TY.forEach(v=>lab([xb,ny(v),D>0?zf:0],fmt(v),.6,1.6));if(D>0)TZ.forEach(v=>lab([-xb*1.12,yb,nz(v)],LZ(v),.6,.5));
         if(BL.length){ctx.textAlign='left';ctx.globalAlpha=.85;for(const v of BL){const q=P([-1,ny(v),zb]);ctx.fillText(v?`${v/20} layer${v>20?'s':''} quieter (${v} dB)`:'bare (0 dB)',q[0]+fz*.6,q[1]-fz*.7)}ctx.textAlign='center'}
         ctx.font=`600 ${fz}px "Space Grotesk",sans-serif`;
-        lab([0,yb,D>0?zo+(zo-zf)*1.8:0],'X · '+b.ax.x,.9,D>0?.6:xm==='icon'?7.2:xm==='slant'?6.2:3.2);if(D>0)lab([xb,0,zf],'Y · '+b.ax.y,.9,4.2);else{const q=P([-1,0,0]);ctx.save();ctx.globalAlpha=.9;ctx.translate(q[0]-fz*4.6,q[1]);ctx.rotate(-Math.PI/2);ctx.fillText('Y · '+b.ax.y,0,0);ctx.restore()}if(D>0&&b.ax.z)lab([-xb*1.42,yb,0],'Z · '+b.ax.z,.9,.6);ctx.restore()}}
+        lab([0,yb,D>0?zo+(zo-zf)*1.8:0],'X · '+b.ax.x,.9,D>0?.6:xm==='icon'?7.2:xm==='slant'?6.2:3.2);if(D>0)lab([xb,0,zf],'Y · '+b.ax.y,.9,4.2);else{const q=P([-1,0,0]);ctx.save();ctx.globalAlpha=.9;ctx.translate(Math.max(fr.x+fz*1.4,q[0]-fz*4.6),q[1]);ctx.rotate(-Math.PI/2);ctx.fillText('Y · '+b.ax.y,0,0);ctx.restore()}if(D>0&&b.ax.z)lab([-xb*1.42,yb,0],'Z · '+b.ax.z,.9,.6);ctx.restore()}}
     /* haze: the trace blurred and drifted down-right */
     if(st.haze>0){const oc=off(W,H),g2=oc.getContext('2d');g2.setTransform(1,0,0,1,0,0);g2.globalCompositeOperation='source-over';g2.globalAlpha=1;g2.clearRect(0,0,W,H);
       g2.globalCompositeOperation=lt?'source-over':'lighter';g2.lineCap=g2.lineJoin='round';stroke(g2,5,.09);ctx.globalCompositeOperation=ADD;
