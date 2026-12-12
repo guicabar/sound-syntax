@@ -298,7 +298,7 @@ function buildChart(){const c=st.chart,{recs,skip}=chartRecords(c);if(!recs.leng
   return{b,recs,skip}}
 const chartSub=c=>`${YS[c.y]}${c.y==='drop'?'':' at the '+(c.rec==='mid'?'middle':'far')+' receiver'} · across ${VARS[c.x].toLowerCase()} · ${c.by==='none'?'one line':'a line per '+VARS[c.by].toLowerCase()} · each point = average of its n readings`;
 const AGGNAME={byfacade:'Across façades',bysetup:'Façade ranking',bygap:'Across gaps'};
-function overlayT(){if(st.ui==='build'){const{b}=buildChart();return{id:0,_merged:b,_title:st.chartName||'New chart',_desc:'',_sub:chartSub(st.chart),setup:{geometry:'bare',gap:0},rows:[],readings:[]}}
+function overlayT(){if(st.ui==='build'){const{b}=buildChart();return{id:0,_merged:b,_title:st.chartName||'New chart',_desc:'',_sub:st.chart.hideSub?'':(st.chart.desc||'').trim()||chartSub(st.chart),setup:{geometry:'bare',gap:0},rows:[],readings:[]}}
   if(isAgg()){const b=buildAgg(),T=shownTests();return{id:0,_merged:b,_title:st.gname||AGGNAME[st.map],_desc:st.gname?st.gdesc:'',_sub:T.length+' tests summed up · '+(st.measure==='red'?'reduction vs bare':'dB above background'),setup:{geometry:'bare',gap:0},rows:[],readings:[]}}
   const T=shownTests(),parts=T.map(t=>({t,b:built(t)})).filter(x=>!x.b.none),legend=new Map();
   const ocol=(t,i)=>st.ocol==='material'?[MATCOL[matOf(t)]||'#C9C4B8',matOf(t)?name(MATS,matOf(t)):'Bare']:st.ocol==='test'?[SPKCOLS[i%SPKCOLS.length],tag(t)+' · '+setupTxt(t.setup)]:[gcol(t.setup.geometry),name(GEOMS,t.setup.geometry)];
@@ -586,6 +586,7 @@ style.textContent=`html.pg-find #frame{display:none}
 .fd-gsave button{border:1px solid #55545a;color:#fff;justify-self:start}.fd-gsave span{font-size:12px;color:#8d8c92}
 .fd-modes{margin:-4px 0 12px}.fd-modes button{border:1px solid #3a3a3f;padding:6px 10px}.fd-modes button[aria-pressed="true"]{background:#F2F1EC;color:#000;border-color:#F2F1EC}
 .fd-form{display:grid;gap:8px;margin-bottom:6px}.fd-form label{display:grid;grid-template-columns:110px minmax(0,1fr);align-items:center;gap:8px;font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:#a9a8ad}
+.fd-form textarea{background:#000;color:#fff;border:1px solid #3a3a3f;padding:5px 7px;font:inherit;font-size:13px;text-transform:none;letter-spacing:0;resize:vertical}
 .fd-form select,.fd-form input{background:#000;color:#fff;border:1px solid #3a3a3f;padding:5px 7px;font:inherit;font-size:13px;text-transform:none;letter-spacing:0}
 .fd-form select:disabled{opacity:.5}.fd-form p{margin:-4px 0 2px 118px;font-size:11.5px;color:#8d8c92;line-height:1.4}
 .fd-hand label{grid-template-columns:90px minmax(0,1fr)}
@@ -825,7 +826,7 @@ function pointsWire(){lookWire();
 function builderPanel(){const c=st.chart,{recs,skip}=buildChart(),sel=(id,val,opts,dis)=>`<select id="${id}" ${dis?'disabled':''}>${opts.map(([k,l])=>`<option value="${k}"${k===val?' selected':''}>${esc(l)}</option>`).join('')}</select>`;
   const used=new Set(recs.map(r=>r.test)).size,f=c.f||CHF();
   const frow=v=>{const vals=chartValues(v);if(vals.length<2&&!(f[v]||[]).length)return'';return`<div class="fd-chips"><small>${v==='src'?'Source':VARS[v]}</small>${vals.map(x=>`<button data-cf="${v}|${esc(x)}" aria-pressed="${(f[v]||[]).includes(x)}">${esc(vName(v,x))}</button>`).join('')}</div>`};
-  const card=(g,id,mine)=>{const act=st.chartName===g.name&&!st.chartDirty;return`<div class="fd-g${act?' on':''}"><button data-ch="${id}"><b>${esc(g.name)}${!act&&st.chartName===g.name?' · edited':''}</b><span>${esc(chartSub({...CH_DEF0,...g.spec}))}</span><small>${mine?'yours':'example'}</small></button>${mine?`<button class="x" data-chx="${id.slice(1)}" aria-label="Delete ${esc(g.name)}">✕</button>`:''}</div>`};
+  const card=(g,id,mine)=>{const act=st.chartName===g.name&&!st.chartDirty;return`<div class="fd-g${act?' on':''}"><button data-ch="${id}"><b>${esc(g.name)}${!act&&st.chartName===g.name?' · edited':''}</b><span>${esc((g.spec.desc||'').trim()||chartSub({...CH_DEF0,...g.spec}))}</span><small>${mine?'yours':'example'}</small></button>${mine?`<button class="x" data-chx="${id.slice(1)}" aria-label="Delete ${esc(g.name)}">✕</button>`:''}</div>`};
   panel.innerHTML=`<h2>Findings</h2>${MODES()}
   <p class="lead">Build a chart: pick what to measure, what goes across, and which tests. Every point is a plain average of the readings that match it.</p>
   <h3>Your charts</h3><div class="fd-graphs">${charts.map((g,i)=>card(g,'u'+i,true)).join('')||'<p style="font-size:12px;color:#8d8c92;margin:0">None saved yet. Start from an example below or set up the form, then Save.</p>'}</div>
@@ -833,6 +834,8 @@ function builderPanel(){const c=st.chart,{recs,skip}=buildChart(),sel=(id,val,op
   <h3>Chart</h3>
   <div class="fd-form">
    <label>Name<input id="cb-name" maxlength="50" placeholder="Name this chart" value="${esc(st.chartName)}"></label>
+   <label>Description<textarea id="cb-desc" rows="2" maxlength="200" placeholder="${esc(chartSub(c))}">${esc(c.desc||'')}</textarea></label>
+   <p>Shown under the name on the chart. Leave empty for the automatic one (shown greyed in the box). ${tog('cb-sub','Show description',!c.hideSub,'Show or hide the line under the chart name.')}</p>
    <label>Measure (Y)${sel('cb-y',c.y,Object.entries(YS))}</label><p>${esc(YHELP[c.y])}</p>
    <label>Receiver${sel('cb-rec',c.y==='drop'?'both':c.rec,c.y==='drop'?[['both','Both (middle minus far)']]:[['far','Far (41.5 cm)'],['mid','Middle (20.5 cm)']],c.y==='drop')}</label>
    <label>Across (X)${sel('cb-x',c.x,Object.entries(VARS))}</label>
@@ -858,7 +861,8 @@ function builderPanel(){const c=st.chart,{recs,skip}=buildChart(),sel=(id,val,op
   <p style="font-size:11.5px;color:#77767A">Tests come from Live surface test. ${tests.length} saved.</p>`;
   const redo=()=>{st.chartDirty=true;save();text();layout()},C=st.chart;
   panel.querySelectorAll('[data-ui]').forEach(b=>b.onclick=()=>setUi(b.dataset.ui));pointsWire();camWire();
-  $('cb-name').oninput=e=>{st.chartName=e.target.value;st.chartDirty=true;save()};
+  $('cb-name').oninput=e=>{st.chartName=e.target.value;st.chartDirty=true;save();paintBig()};
+  $('cb-desc').oninput=e=>{C.desc=e.target.value;st.chartDirty=true;save();paintBig()};$('cb-sub').onclick=()=>{C.hideSub=!C.hideSub;redo()};
   $('cb-y').onchange=e=>{C.y=e.target.value;redo()};if(!$('cb-rec').disabled)$('cb-rec').onchange=e=>{C.rec=e.target.value;redo()};
   $('cb-x').onchange=e=>{C.x=e.target.value;if(C.by===C.x)C.by='none';redo()};$('cb-by').onchange=e=>{C.by=e.target.value;redo()};
   panel.querySelectorAll('[data-cv]').forEach(b=>b.onclick=()=>{C.view=b.dataset.cv;chartView();redo()});
