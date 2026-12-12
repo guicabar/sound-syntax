@@ -45,7 +45,7 @@ const zigDepth=a=>ZIG.period/2/Math.tan((a==null?ZIG.fold:a)*Math.PI/360);
 
 /* ---------------------------------------------------------------- state: joints V, cells C = [{F:[{v:[joint ids], skin}]}] */
 const KEY='sound-syntax-voronoi-v2',SKEY='sound-syntax-voronoi-saved-v1';
-const st={storey:2.5,minClear:2.2,snap:true,items:[],add:'person',rot:0,nf:10,seed:1,tool:'grow',h:.5,mat:'foam',shape:'flat',steep:.5,fold:90,turn:0,grow:5,vary:.5,tri:true,lock:true,jit:.4,V:[],C:[]};
+const st={minFloor:15,minWidth:2.5,storey:2.5,minClear:2.2,snap:true,items:[],add:'person',rot:0,nf:10,seed:1,tool:'grow',h:.5,mat:'foam',shape:'flat',steep:.5,fold:90,turn:0,grow:5,vary:.5,tri:true,lock:true,jit:.4,V:[],C:[]};
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.V)&&Array.isArray(s.C))Object.assign(st,s);
   else{const o=JSON.parse(localStorage.getItem('sound-syntax-voronoi-v1')||'null');if(o&&Array.isArray(o.V)&&Array.isArray(o.F)){st.V=o.V;st.C=[{F:o.F.map(f=>({v:f.v,skin:f.skin?'fabric':null}))}]}}}catch(e){}
 const toFoam=C=>(C||[]).forEach(c=>c.F.forEach(f=>{if(f.skin==='fabric')f.skin='foam'}));toFoam(st.C);if(st.mat==='fabric')st.mat='foam';if(!['plastic','foam'].includes(st.mat)){st.shape=st.mat.split('-')[0];st.mat=st.mat.split('-')[1]||'foam'}   /* fabric was merged into foam */
@@ -91,20 +91,39 @@ function cutFaces(F,n,d){const out=[],cap=[],s=p=>dot(n,p)-d,E=1e-9;
   if(u.length>=3){const c=u.reduce((a,p)=>add(a,mul(p,1/u.length)),[0,0,0]),ax=sub(u[0],c),ay=cross(n,ax),ang=p=>{const v=sub(p,c);return Math.atan2(dot(v,ay),dot(v,ax))};
     u.sort((a,b)=>ang(a)-ang(b));out.push(u)}
   return out}
-function newCell(){const rnd=rngOf(st.seed*7919),B=1.8,c=[[-B,-B,-B],[B,-B,-B],[B,B,-B],[-B,B,-B],[-B,-B,B],[B,-B,B],[B,B,B],[-B,B,B]];
+/* rules every new cell must meet*: a flat ground floor of at least minFloor m² and minWidth m across, with Min clear
+   headroom over at least 60% of it. A shape that fails moves on to the next variation of the same seed */
+const HEAD_SHARE=.6;
+/* convex outline area and narrowest width of points in plan */
+function hull2(pts){pts=pts.slice().sort((p,q)=>p[0]-q[0]||p[1]-q[1]);const cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]),lo=[],hi=[];
+  for(const p of pts){while(lo.length>1&&cr(lo[lo.length-2],lo[lo.length-1],p)<=0)lo.pop();lo.push(p)}
+  for(const p of pts.slice().reverse()){while(hi.length>1&&cr(hi[hi.length-2],hi[hi.length-1],p)<=0)hi.pop();hi.push(p)}return lo.slice(0,-1).concat(hi.slice(0,-1))}
+function widthOf(P){let w=Infinity;P.forEach((a,k)=>{const b=P[(k+1)%P.length],e=unit([b[0]-a[0],b[1]-a[1],0]),n=[-e[1],e[0]];const d=P.map(p=>(p[0]-a[0])*n[0]+(p[1]-a[1])*n[1]);w=Math.min(w,Math.max(...d)-Math.min(...d))});return w}
+const levelArea=(F,z)=>{const pts=[];for(const P of F)P.forEach((A,k)=>{const B=P[(k+1)%P.length];if((A[2]-z)*(B[2]-z)<0){const t=(z-A[2])/(B[2]-A[2]);pts.push([A[0]+(B[0]-A[0])*t,A[1]+(B[1]-A[1])*t])}});return pts.length>2?area2(hull2(pts)):0};
+/* the raw cell for a seed variation: a box cut by nf bisector planes from one fixed sequence, so one more face adds one
+   cut and keeps the rest. Each cut is the best spread of 8 random directions and only counts if it makes a face */
+function rawCell(seed){const rnd=rngOf(seed),B=1.8,c=[[-B,-B,-B],[B,-B,-B],[B,B,-B],[-B,B,-B],[-B,-B,B],[B,-B,B],[B,B,B],[-B,B,B]];
   let F=[[0,3,2,1],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]].map(f=>f.map(i=>c[i]));
-  /* the cuts come from one fixed sequence for this seed, so one more face adds one cut and keeps the rest of the cell.
-     Each cut is the best spread of 8 random directions, and only counts if it actually makes a face */
   const used=[];for(let tries=0;used.length<st.nf&&tries<400;tries++){
     let best=null,bs=-1;for(let k=0;k<8;k++){const z=rnd()*2-1,a=rnd()*6.283,r=Math.sqrt(1-z*z),dd=[r*Math.cos(a),r*Math.sin(a),z],sp=used.length?Math.min(...used.map(u=>1-dot(u,dd))):1;if(sp>bs){bs=sp;best=dd}}
     const d=mul(best,2*(.85+rnd()*.45)),n0=F.length,G=cutFaces(F,d,dot(d,d)/2),cap=G.length&&G[G.length-1].every(p=>Math.abs(dot(d,p)-dot(d,d)/2)<1e-6);
     if(cap&&G.length>=n0-2){F=G;used.push(best)}}
-  /* weld into joints and faces, stretch to 7 x 7 x 5 m, stand it on the ground */
+  return F}
+/* stretch to 7 x 7 x 5 m standing on z = 0 */
+const fitBox=F=>{const all=F.flat(),lo=[0,1,2].map(a=>Math.min(...all.map(p=>p[a]))),hi=[0,1,2].map(a=>Math.max(...all.map(p=>p[a])));
+  return F.map(P=>P.map(p=>[(p[0]-lo[0])/(hi[0]-lo[0])*2*HALF[0]-HALF[0],(p[1]-lo[1])/(hi[1]-lo[1])*2*HALF[1]-HALF[1],(p[2]-lo[2])/(hi[2]-lo[2])*2*HALF[2]]))};
+/* cut the bottom off level, as low as the rules allow; null if no level works */
+function withFloor(F){const zs=F.flat().map(p=>p[2]),z0=Math.min(...zs),z1=Math.max(...zs);
+  for(let f=.06;f<=.5;f+=.02){const zc=z0+f*(z1-z0),G=fitBox(cutFaces(F,[0,0,-1],-zc)),base=G.find(P=>P.every(p=>Math.abs(p[2])<1e-6));if(!base)continue;
+    const A=area2(base),W=widthOf(hull2(base));if(A<st.minFloor||W<st.minWidth)continue;
+    if(levelArea(G,st.minClear)<HEAD_SHARE*A)continue;return{F:G,A,W}}
+  return null}
+function newCell(){let got=null;for(let v=0;v<40&&!got;v++)got=withFloor(rawCell(st.seed*7919+v*104729));
+  if(!got)got={F:fitBox(rawCell(st.seed*7919)),A:0,W:0};   /* nothing passed: keep the plain cell */
   const V=[],id=p=>{let i=V.findIndex(q=>len(sub(p,q))<1e-6);if(i<0){V.push(p);i=V.length-1}return i};
-  const faces=F.map(P=>{const v=[];for(const p of P){const i=id(p);if(v[v.length-1]!==i)v.push(i)}if(v.length>1&&v[0]===v[v.length-1])v.pop();return v}).filter(v=>v.length>=3);
-  const ext=[0,1,2].map(a=>Math.max(...V.map(p=>Math.abs(p[a])))),W=V.map(p=>[p[0]/ext[0]*HALF[0],p[1]/ext[1]*HALF[1],p[2]/ext[2]*HALF[2]]);
-  const z0=Math.min(...W.map(p=>p[2]));st.V=W.map(p=>[r4(p[0]),r4(p[1]),r4(p[2]-z0)]);
-  st.C=[{F:faces.map(v=>({v,skin:null}))}];orient(st.C[0]);undo=[]}
+  const faces=got.F.map(P=>{const v=[];for(const p of P){const i=id(p);if(v[v.length-1]!==i)v.push(i)}if(v.length>1&&v[0]===v[v.length-1])v.pop();return v}).filter(v=>v.length>=3);
+  st.V=V.map(p=>[r4(p[0]),r4(p[1]),r4(Math.max(0,p[2]))]);
+  st.C=[{F:faces.map(v=>({v,skin:null}))}];orient(st.C[0]);undo=[];return got.A>0}
 
 /* ---------------------------------------------------------------- edits */
 function grow(ci,fi){if(twinOf(ci,fi))return'That face is already shared by two cells. Pick an outside face.';
@@ -379,7 +398,7 @@ style.textContent=`.vb-tip{position:absolute;z-index:5;max-width:300px;backgroun
 .vb-hint{font-size:12.5px;color:var(--mute);margin:0 0 6px;min-height:1.4em}.vb-hint.warn{color:#FFD45E}
 .vb-sw{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px;vertical-align:-1px}
 .vb-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}.vb-stats div{border:1px solid #1f1f24;padding:8px 6px;display:grid;gap:2px}.vb-stats b{font:700 15px var(--wide);color:#fff;font-variant-numeric:tabular-nums}.vb-stats span{font-size:10px;color:#77767A;letter-spacing:.06em;text-transform:uppercase}
-.vb-kv{font-size:12.5px;color:#cfcec8;line-height:1.6;margin:8px 0 0}.vb-kv span{color:var(--mute)}
+.vb-rules summary{cursor:pointer;font-size:12px;color:var(--mute);margin:2px 0 6px}.vb-kv{font-size:12.5px;color:#cfcec8;line-height:1.6;margin:8px 0 0}.vb-kv span{color:var(--mute)}
 .vb-save{display:flex;gap:6px;margin:4px 0}.vb-save input{flex:1;min-width:0;background:#000;color:#fff;border:1px solid #3a3a3f;padding:6px 8px;font:inherit;font-size:13px}.vb-save button{border:1px solid #55545a;color:#fff;padding:6px 10px}
 .vb-list{list-style:none;margin:0;padding:0;max-height:220px;overflow-y:auto}.vb-list li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center;padding:5px 0;border-bottom:1px solid #1a1a1e;font-size:12.5px}
 .vb-list .ld{text-align:left;text-transform:none;letter-spacing:.02em;color:#F2F1EC;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.vb-list small{color:#77767A;margin-left:6px}
@@ -401,6 +420,10 @@ function text(){
   <h3>Start</h3>
   <div class="vb-n"><span>Faces</span><button data-n="-1" aria-label="Fewer faces">−</button><b>${st.nf}</b><button data-n="1" aria-label="More faces">+</button>
     <span style="flex:1"></span><button id="vb-new" style="font-size:11px;letter-spacing:.08em;padding:6px 10px">New cell</button></div>
+  <details class="vb-rules"><summary>Rules for new cells <span style="color:#FFD45E">*</span></summary>
+  ${slider('vb-mf','Floor at least',8,30,1,st.minFloor,' m²')}${slider('vb-mw','Width at least',2,4,.1,st.minWidth,' m')}
+  <p class="vb-hint">A flat floor on the ground, and at least ${Math.round(HEAD_SHARE*100)}% of it with ${st.minClear} m clear above (Min clear, under Add → Floor).</p></details>
+  <p class="vb-hint" id="vb-rule"></p>
   <h3>Tool</h3>
   <div class="vb-seg" id="vb-tools">${[['grow','Grow'],['poke','Poke'],['line','Line'],['move','Move'],['skin','Skin'],['add','Add'],['remove','Remove']].map(([v,l])=>`<button data-v="${v}" aria-pressed="${v===st.tool}">${l}</button>`).join('')}</div>
   <p class="vb-hint" id="vb-hint"></p>
@@ -413,6 +436,9 @@ function text(){
   <div class="vb-save"><input id="vb-name" placeholder="Name this shape" maxlength="40"><button id="vb-save">Save</button></div><ul class="vb-list" id="vb-list"></ul>`;
   panel.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{const n=clamp(st.nf+ +b.dataset.n,4,24);if(n===st.nf)return;st.nf=n;const u=undo.slice();keep();const last=undo.pop();fresh();undo=u.concat([last]);text()});   /* same seed: one cut more or less; Undo brings back what was there */
   $('vb-new').onclick=()=>{st.seed++;fresh()};
+  $('vb-mf').oninput=()=>{st.minFloor=+$('vb-mf').value;$('vb-mf-v').textContent=st.minFloor+' m²';save()};
+  $('vb-mw').oninput=()=>{st.minWidth=+$('vb-mw').value;$('vb-mw-v').textContent=st.minWidth+' m';save()};
+  ruleTxt();
   $('vb-tools').querySelectorAll('button').forEach(b=>b.onclick=()=>{st.tool=b.dataset.v;selA=null;selJ=null;selF=[];selI=null;$('vb-tools').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));renderOpts();hint();draw();save()});
   $('vb-undo').onclick=()=>{const s=undo.pop();if(!s)return;Object.assign(st,JSON.parse(s));selA=null;selJ=null;selF=[];selI=null;hover=null;changed()};
   $('vb-mirror').onclick=()=>{selF=[];mirror();hover=null;changed()};
@@ -463,7 +489,7 @@ function renderStats(){const box=$('vb-stats');if(!box)return;const L=E.map(e=>l
   <p class="vb-kv"><span>Size</span> ${ext(0).toFixed(1)} × ${ext(1).toFixed(1)} × ${ext(2).toFixed(1)} m<br>
   <span>Cells</span> ${vols.length>1?`${Math.round(Math.min(...vols))} to ${Math.round(Math.max(...vols))} m³ · total ${Math.round(vols.reduce((a,b)=>a+b,0))} m³`:`${Math.round(vols[0]||0)} m³`}<br>
   <span>Poles</span> ${L.length?`${Math.min(...L).toFixed(2)} to ${Math.max(...L).toFixed(2)} m · ${L.reduce((a,b)=>a+b,0).toFixed(1)} m of steel`:'none'}<br>
-  <span>Ground</span> ${st.V.filter((p,i)=>onGround(i)).length} joints with base plates<br>
+  <span>Ground</span> ${(()=>{const gf=groundFloor();return gf?`floor ${gf.A.toFixed(1)} m² · `:''})()}${st.V.filter((p,i)=>onGround(i)).length} joints with base plates<br>
   <span>Faces</span> ${Object.keys(sides).sort((a,b)=>a-b).map(n=>`${sides[n]} × ${n} sides`).join(' · ')}<br>
   <span>Floors</span> ${(()=>{const fl=st.items.filter(i=>i.type==='floor');return fl.length?`${fl.length} · ${fl.reduce((a,i)=>a+area2(floorShape(i).P),0).toFixed(0)} m²${fl.some(tight)?` · <span style="color:#FF5A5A">${fl.filter(tight).length} under ${st.minClear} m clear</span>`:''}`:'none'})()} · <span>pieces</span> ${['person'].map(t=>[t,st.items.filter(i=>i.type===t).length]).filter(x=>x[1]).map(([t,n])=>`${n} ${ITEMS[t].toLowerCase()}${n>1&&t!=='stairs'?'s':''}`).join(' · ')||'none'}<br>
   <span>Skins</span> ${Object.keys(skins).length?Object.entries(skins).map(([k,n])=>`${n} ${SKINS[k].label.toLowerCase()}`).join(' · '):'none'}</p>`}
@@ -478,7 +504,12 @@ function exportObj(){let s='# Sound Syntax Voronoi builder, metres, z up\n';st.V
   E.forEach(e=>s+=`l ${e.a+1} ${e.b+1}\n`);st.C.forEach((c,ci)=>{s+=`g cell_${ci+1}\n`;c.F.forEach(f=>s+=`f ${f.v.map(i=>i+1).join(' ')}\n`)});
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([s],{type:'text/plain'}));a.download='voronoi-frame.obj';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 function changed(){draw();renderStats();hint();save()}
-function fresh(){newCell();selA=null;selJ=null;selF=[];hover=null;changed()}
+let lastOk=true;
+/* the ground floor of cell 1: the face that lies on the ground */
+function groundFloor(){const c=st.C[0];if(!c)return null;const f=c.F.find(f=>f.v.every(i=>st.V[i][2]<GROUND));if(!f)return null;const P=f.v.map(i=>st.V[i]);return{A:area2(P),W:widthOf(hull2(P))}}
+function ruleTxt(){const el=$('vb-rule');if(!el)return;const g=groundFloor();
+  el.className='vb-hint'+(lastOk?'':' warn');el.textContent=lastOk?(g?`Ground floor ${g.A.toFixed(1)} m², ${g.W.toFixed(1)} m across at the narrowest.`:'This cell has no flat ground floor.'):'No variation of this seed met the rules, so this is the plain cell. Try New cell, more faces, or looser rules.'}
+function fresh(){lastOk=newCell();ruleTxt();selA=null;selJ=null;selF=[];hover=null;changed()}
 
 /* ---------------------------------------------------------------- keys: move the picked joint. The arrows follow the view, snapped
    to the nearest plan axis, so ↑ always moves it away from you; Shift + ↑ ↓ moves it up or down */
