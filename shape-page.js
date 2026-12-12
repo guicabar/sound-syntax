@@ -45,7 +45,7 @@ const zigDepth=a=>ZIG.period/2/Math.tan((a==null?ZIG.fold:a)*Math.PI/360);
 
 /* ---------------------------------------------------------------- state: joints V, cells C = [{F:[{v:[joint ids], skin}]}] */
 const KEY='sound-syntax-voronoi-v2',SKEY='sound-syntax-voronoi-saved-v1';
-const st={mode:'unit',net:[],netSrc:'random',gap:4,netTool:'add',even:.5,jag:.4,lean:0,leanDir:0,roof:'peaked',roofAng:30,roofDir:0,W:7,D:7,H:5,vol:250,vmode:'persp',vstyle:'dark',dims:true,secAxis:'front',secPos:.5,show:{poles:true,joints:true,skins:true,floors:true,people:true,grid:true},minFloor:15,minWidth:2.5,storey:2.5,minClear:2.2,snap:true,items:[],add:'person',rot:0,nf:10,seed:1,tool:'move',h:.5,mat:'foam',shape:'flat',steep:.5,fold:90,turn:0,grow:5,vary:.5,tri:true,lock:true,jit:.4,V:[],C:[]};
+const st={ctx:{streets:true,rail:true,buildings:true},mode:'unit',net:[],netSrc:'random',gap:4,netTool:'add',even:.5,jag:.4,lean:0,leanDir:0,roof:'peaked',roofAng:30,roofDir:0,W:7,D:7,H:5,vol:250,vmode:'persp',vstyle:'dark',dims:true,secAxis:'front',secPos:.5,show:{poles:true,joints:true,skins:true,floors:true,people:true,grid:true},minFloor:15,minWidth:2.5,storey:2.5,minClear:2.2,snap:true,items:[],add:'person',rot:0,nf:10,seed:1,tool:'move',h:.5,mat:'foam',shape:'flat',steep:.5,fold:90,turn:0,grow:5,vary:.5,tri:true,lock:true,jit:.4,V:[],C:[]};
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.V)&&Array.isArray(s.C))Object.assign(st,s);
   else{const o=JSON.parse(localStorage.getItem('sound-syntax-voronoi-v1')||'null');if(o&&Array.isArray(o.V)&&Array.isArray(o.F)){st.V=o.V;st.C=[{F:o.F.map(f=>({v:f.v,skin:f.skin?'fabric':null}))}]}}}catch(e){}
 const toFoam=C=>(C||[]).forEach(c=>c.F.forEach(f=>{if(f.skin==='fabric')f.skin='foam'}));toFoam(st.C);if(st.mat==='fabric')st.mat='foam';if(!['plastic','foam','glass'].includes(st.mat)){const[x,y]=st.mat.split('-');if(y){st.shape=x;st.mat=y}else st.mat='foam'}
@@ -466,7 +466,7 @@ if(!warn&&st.tool==='move'&&selJ!=null&&st.V[selJ]){const p=st.V[selJ],el=$('vb-
 const el=$('vb-hint');if(!el)return;el.className='vb-hint'+(warn?' warn':'');el.textContent=warn||(st.tool==='line'&&selA!=null?`Joint ${selA+1} picked. Now click another joint on the same face.`:HINT[st.tool]);if(!warn&&TOOLS[st.tool])el.insertAdjacentHTML('afterbegin',`<b style="color:#fff">${TOOLS[st.tool].name}</b> · `)}
 const slider=(id,label,min,max,step,val,unit)=>`<label class="vb-row"><span>${label}</span><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${val}"><b id="${id}-v">${val}${unit||''}</b></label>`;
 function text(){
-  hudL.innerHTML=st.mode==='network'?'<div class="layername">Voronoi network</div><div style="color:var(--mute)">Units on the Poblenou plot, 10,894 m²</div>':'<div class="layername">Voronoi builder</div><div style="color:var(--mute)">Steel pole frame · cells about 7 × 7 × 5 m</div>';hudR.innerHTML='';
+  hudL.innerHTML=st.mode==='network'?`<div class="layername">Voronoi network</div><div style="color:var(--mute)">Units on the Poblenou plot, ${Math.round(SITE_AREA).toLocaleString()} m²</div>`:'<div class="layername">Voronoi builder</div><div style="color:var(--mute)">Steel pole frame · cells about 7 × 7 × 5 m</div>';hudR.innerHTML='';
   hudB.textContent='Drag to orbit · Shift + drag to pan · scroll to zoom · hover for lengths and angles';
   panel.innerHTML=`<h2>Voronoi builder</h2>
   <p class="lead">${st.mode==='network'?'Place units on the plot, each with a void around it.':'Voronoi cells as a steel pole frame. Click to change them.'}</p>
@@ -650,7 +650,7 @@ function applyStyle(){const white=st.vstyle==='white';
   if(!styleSaved)styleSaved=STYLE_MATS().map(([m,o])=>[m,Object.fromEntries(Object.keys(o).map(k=>[k,m[k]&&m[k].isColor?m[k].getHex():m[k]]))]);
   STYLE_MATS().forEach(([m,o],i)=>{const src=white?o:styleSaved[i][1];for(const[k,v]of Object.entries(src)){if(k==='color')m.color.setHex(v);else m[k]=v}m.needsUpdate=true});
   view.scene.background=white?new THREE.Color(0xffffff):null;grid.material.transparent=true;grid.material.opacity=white?.12:.6;grid.visible=st.show.grid&&st.mode==='unit';
-  document.body.classList.toggle('vb-white',white&&shown)}
+  document.body.classList.toggle('vb-white',white&&shown);styleCtx()}
 /* dimensions on the flat views: overall sizes and floor levels */
 const dimSvg=document.createElementNS('http://www.w3.org/2000/svg','svg');dimSvg.id='vb-dims';stage.appendChild(dimSvg);
 const scr=p=>{const r=canvas.getBoundingClientRect(),w=view.root.localToWorld(T(p)).project(view.camera);return[(w.x+1)/2*r.width,(1-w.y)/2*r.height,w.z]};
@@ -701,8 +701,26 @@ function exportSvg(){if(st.mode==='network'){netMsg='SVG export works on one uni
 /* ---------------------------------------------------------------- network: many units on the real plot. A unit is a whole shape
    (joints, cells, floors, people) placed at pos [x, y] in plot metres. Click a side of a unit to add another beyond it
    with an empty gap between (the void), or click empty ground. Connections between units come later (user) */
-const SITE=[[-55.63,-20.26],[-55.7,-8.36],[-55.65,4.44],[-55.63,16.21],[-55.69,28.48],[-55.67,36.73],[-51.11,41.3],[-41.56,50.89],[-35.75,50.91],[-22.81,51.14],[-13.55,51.3],[0.34,51.22],[5.7,51.3],[13.68,51.41],[23.32,51.55],[32.45,51.76],[32.46,50.32],[41.56,50.46],[44.68,47.46],[54.39,38.14],[54.67,20.46],[54.78,13.51],[55.05,0.28],[55.34,-18.65],[55.7,-37.43],[43.89,-49.4],[41.56,-51.76],[20.44,-51.26],[-6.09,-50.71],[-23.35,-50.29],[-41.7,-49.73],[-44.94,-46.43],[-55.64,-35.51],[-55.63,-31.95]];   /* the Poblenou plot (site.gpkg), centred, metres, drawn square to the block (the grid sits about 44° off north); 10,894 m² */
+/* the plot and its surroundings come from Gui's site model (site-geometry.js, from "clean site model.3dm"): metres from the
+   block centre, x toward Carrer de Zamora, y toward Carrer de Pujades, z up from street level. The plot is the block's
+   outer edge (sidewalks and buildings, the curb line). Without the model, the site.gpkg block outline is used */
+const MODEL=window.SITE&&window.SITE.groups?window.SITE:null;
+const mBuf=b=>Uint8Array.from(atob(b),c=>c.charCodeAt(0)).buffer;
+const mPts=k=>{const g=MODEL.groups[k],q=new Int16Array(mBuf(g.p)),o=[];for(let i=0;i<q.length;i+=3)o.push([q[i]*MODEL.unit,q[i+1]*MODEL.unit,q[i+2]*MODEL.unit]);return o};
+const SITE=MODEL?hull2(['sidewalk','industrial','office','housing','mixed'].flatMap(k=>mPts(k).map(p=>[p[0],p[1]]))).map(p=>[+p[0].toFixed(2),+p[1].toFixed(2)]):[[-55.63,-20.26],[-55.7,-8.36],[-55.65,4.44],[-55.63,16.21],[-55.69,28.48],[-55.67,36.73],[-51.11,41.3],[-41.56,50.89],[-35.75,50.91],[-22.81,51.14],[-13.55,51.3],[0.34,51.22],[5.7,51.3],[13.68,51.41],[23.32,51.55],[32.45,51.76],[32.46,50.32],[41.56,50.46],[44.68,47.46],[54.39,38.14],[54.67,20.46],[54.78,13.51],[55.05,0.28],[55.34,-18.65],[55.7,-37.43],[43.89,-49.4],[41.56,-51.76],[20.44,-51.26],[-6.09,-50.71],[-23.35,-50.29],[-41.7,-49.73],[-44.94,-46.43],[-55.64,-35.51],[-55.63,-31.95]];
 const SITE_AREA=area2(SITE);
+const CTX={streets:{label:'Streets',keys:['road','sidewalk']},rail:{label:'Rail',keys:['rail','train']},buildings:{label:'Existing buildings',keys:['industrial','office','housing','mixed']}};
+const CTXSTYLE={road:{dark:[0x0d0e13,.6,0x3b4152,.5],white:[0xe6e6e6,.6,0xb5b5b5,.6]},sidewalk:{dark:[0x24252d,.55,0x6c7080,.5],white:[0xf2f2f2,.7,0x9a9a9a,.6]},
+  rail:{dark:[0xffd58a,.7,0xffe7b8,.8],white:[0xcfa64a,.7,0x8a6a20,.8]},train:{dark:[0xff5fa8,.5,0xffd0e6,.6],white:[0xd04080,.45,0x80204a,.6]},
+  industrial:{dark:[0x8d99b8,.08,0xd7def0,.25],white:[0xd9dde6,.35,0x555c6b,.45]},office:{dark:[0x8d99b8,.08,0xd7def0,.25],white:[0xd9dde6,.35,0x555c6b,.45]},
+  housing:{dark:[0x8d99b8,.08,0xd7def0,.25],white:[0xd9dde6,.35,0x555c6b,.45]},mixed:{dark:[0x8d99b8,.08,0xd7def0,.25],white:[0xd9dde6,.35,0x555c6b,.45]}};
+const ctxGroup=new THREE.Group();ctxGroup.visible=false;ctxGroup.scale.setScalar(K);view.root.add(ctxGroup);const ctxParts={};
+if(MODEL)for(const[layer,c]of Object.entries(CTX))for(const k of c.keys){const g=MODEL.groups[k];if(!g)continue;const q=new Int16Array(mBuf(g.p)),pos=new Float32Array(q.length);for(let i=0;i<q.length;i++)pos[i]=q[i]*MODEL.unit;
+  const G=new THREE.BufferGeometry();G.setAttribute('position',new THREE.BufferAttribute(pos,3));G.setIndex(new THREE.BufferAttribute(new Uint16Array(mBuf(g.i)),1));const flat=G.toNonIndexed();flat.computeVertexNormals();
+  const fill=new THREE.Mesh(flat,new THREE.MeshLambertMaterial({transparent:true,depthWrite:k==='rail'||k==='road'||k==='sidewalk',side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1}));
+  const edge=new THREE.LineSegments(new THREE.EdgesGeometry(G,28),new THREE.LineBasicMaterial({transparent:true,depthWrite:false}));const grp=new THREE.Group();grp.add(fill,edge);ctxGroup.add(grp);ctxParts[k]={grp,fill,edge,layer}}
+function styleCtx(){const w=st.vstyle==='white'?'white':'dark';for(const[k,p]of Object.entries(ctxParts)){const[fc,fo,ec,eo]=CTXSTYLE[k][w];p.fill.material.color.setHex(fc);p.fill.material.opacity=fo;p.edge.material.color.setHex(ec);p.edge.material.opacity=eo;p.grp.visible=st.ctx[p.layer]!==false}
+  ctxGroup.visible=st.mode==='network'&&shown}
 const inPlot=p=>{let c=false;for(let i=0,j=SITE.length-1;i<SITE.length;j=i++){const a=SITE[i],b=SITE[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])c=!c}return c};
 let netPicks=[],netHover=null,netMsg='';
 const clone=o=>JSON.parse(JSON.stringify(o));
@@ -791,8 +809,8 @@ function stepFly(){if(!fly)return;const k=Math.min(1,(performance.now()-fly.t0)/
   if(fly.goal.zoom){view.camera.zoom=fly.from.zoom+(fly.goal.zoom-fly.from.zoom)*e;view.camera.updateProjectionMatrix()}view.controls.update();if(k>=1)fly=null}
 canvas.addEventListener('dblclick',e=>{if(!shown||st.mode!=='network')return;const h=netFind(e);if(h)flyTo(st.net[h.u])});
 function drawNet(){netPicks=[];
-  const sh=SITE.map(q=>T([q[0],q[1],.03]));g.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(sh),new THREE.LineBasicMaterial({color:st.vstyle==='white'?0x111111:0xbdbcc0})));
-  const fill=new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(SITE.map(q=>new THREE.Vector2(q[0]*K,q[1]*K)))),new THREE.MeshBasicMaterial({color:st.vstyle==='white'?0xf2f2f2:0x15151a,transparent:true,opacity:.9,depthWrite:false}));fill.position.z=.005;g.add(fill);
+  const sh=SITE.map(q=>T([q[0],q[1],.06]));g.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(sh),new THREE.LineBasicMaterial({color:st.vstyle==='white'?0x111111:0xbdbcc0})));
+  if(!MODEL){const fill=new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(SITE.map(q=>new THREE.Vector2(q[0]*K,q[1]*K)))),new THREE.MeshBasicMaterial({color:st.vstyle==='white'?0xf2f2f2:0x15151a,transparent:true,opacity:.9,depthWrite:false}));fill.position.z=.005;g.add(fill)}
   st.net.forEach((u,ui)=>withUnit(u,()=>{const E2=edges(),up=new THREE.Vector3(0,1,0);
     if(st.show.poles)E2.forEach(e=>{const a=T(st.V[e.a]),b=T(st.V[e.b]),d=b.clone().sub(a),m=new THREE.Mesh(poleGeo,steel);m.position.copy(a).add(b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(up,d.clone().normalize());m.scale.set(1,d.length(),1);g.add(m)});
     if(st.show.joints)st.V.forEach((p,i)=>{const m=new THREE.Mesh(nodeGeo,steel);m.position.copy(T(p));g.add(m);if(p[2]<GROUND){const pl=new THREE.Mesh(plateGeo,plateMat);pl.rotation.x=Math.PI/2;pl.position.set(p[0]*K,p[1]*K,.006);g.add(pl)}});
@@ -829,7 +847,9 @@ function renderNet(){const box=$('vb-net');if(!box)return;if(st.mode!=='network'
     <div class="vb-seg"><button id="vb-flyplot" data-tt="Whole plot|Fly out to see the whole plot.">Whole plot</button><button id="vb-flyunit" data-tt="Last unit|Fly to the unit added last. Double-click any unit to fly to it.">Last unit</button></div>
     <div class="vb-seg"><button id="vb-nundo">Undo</button><button id="vb-nclear">${clearArm?'Clear all?':'Clear network'}</button></div>
     <h3>Network</h3><div class="vb-stats"><div><b>${s.n}</b><span>Units</span></div><div><b>${Math.round(s.vol).toLocaleString()}</b><span>m³</span></div><div><b>${Math.round(s.floor).toLocaleString()}</b><span>Floor m²</span></div><div><b>${(s.foot/SITE_AREA*100).toFixed(1)}%</b><span>of plot</span></div></div>
-    <p class="vb-kv"><span>Plot</span> ${Math.round(SITE_AREA).toLocaleString()} m² · units cover ${Math.round(s.foot).toLocaleString()} m² of ground${s.out?` · <span style="color:#FF5A5A">${s.out} unit${s.out>1?'s':''} outside the plot</span>`:''}<br><span>Outlines</span> green inside the plot, red outside</p>`;
+    <div class="vb-layers">${MODEL?Object.entries(CTX).map(([k,c])=>`<label class="vb-chk"><input type="checkbox" data-ctx="${k}" ${st.ctx[k]!==false?'checked':''}> ${c.label}</label>`).join(''):''}</div>
+    <p class="vb-kv"><span>Plot</span> ${Math.round(SITE_AREA).toLocaleString()} m² ${MODEL?'(the block to the curb, from Gui\'s site model)':'(site.gpkg block)'} · units cover ${Math.round(s.foot).toLocaleString()} m² of ground${s.out?` · <span style="color:#FF5A5A">${s.out} unit${s.out>1?'s':''} outside the plot</span>`:''}<br><span>Outlines</span> green inside the plot, red outside</p>`;
+  box.querySelectorAll('[data-ctx]').forEach(el=>el.onchange=()=>{st.ctx[el.dataset.ctx]=el.checked;styleCtx();save()});
   $('vb-src').onchange=()=>{st.netSrc=$('vb-src').value;netMsg='';save();renderNet()};
   $('vb-gap').oninput=()=>{st.gap=+$('vb-gap').value;$('vb-gap-v').textContent=st.gap+' m';save()};
   $('vb-ntool').querySelectorAll('button').forEach(b=>b.onclick=()=>{st.netTool=b.dataset.v;netMsg='';netHover=null;draw();renderNet();save()});
@@ -848,7 +868,7 @@ function setMode(m){if(m===st.mode)return;cams[st.mode]={p:view.camera.position.
 if(!st.V.length||!st.C.length)newCell();
 PAGES.shape={view,drag,
   show(){shown=true;draw();text();setView(st.vmode);applyStyle()},
-  hide(){shown=false;selJ=null;ptt.hidden=true;tip.hidden=true;hudB.textContent='';renderer.clippingPlanes=[];view.scene.background=null;document.body.classList.remove('vb-white');dimSvg.innerHTML='';if(dragging){dragging=null;view.controls.enabled=true}},
+  hide(){shown=false;ctxGroup.visible=false;selJ=null;ptt.hidden=true;tip.hidden=true;hudB.textContent='';renderer.clippingPlanes=[];view.scene.background=null;document.body.classList.remove('vb-white');dimSvg.innerHTML='';if(dragging){dragging=null;view.controls.enabled=true}},
   trackers(){return[]},
   tick(){stepFly();fitOrtho();if(st.mode==='unit')drawDims();else dimSvg.innerHTML=''}};
 resize();

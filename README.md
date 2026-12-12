@@ -36,6 +36,8 @@ grid-serial.js              Web Serial link to grid_monitor.ino (JSON lines) + s
 grid-data.js                live grid state: smoothing, baseline, clipping, history, CSV
 grid-page.js                "Live grid" page: the 3 x 3 receivers in their real positions
 shape-page.js               "Voronoi builder" page: editable 3D Voronoi cells as a steel pole frame with skins
+shape-examples.js           five example units for the Voronoi builder
+site-geometry.js            the site model (from "clean site model.3dm"): block ground, streets, rail, train, existing buildings
 sfx.js                      interface sounds and the Sound button
 recorder.js                 screen recorder
 audio-train.mp3             field recording, train (not used since the Proposal pages were removed)
