@@ -1163,8 +1163,7 @@ function renderNet(){const box=$('vb-net');if(!box)return;if(st.mode!=='network'
     <h3>Generate</h3>
     <div class="vb-seg" id="vb-gm">${Object.entries(GEN).map(([k,l])=>`<button data-v="${k}" aria-pressed="${k===st.genMethod}" data-tt="${l}|${esc(GENTIP[k])}">${l}</button>`).join('')}</div>
     ${st.genMethod==='clusters'?`<div class="vb-types">${Object.entries(st.zones).map(([k,z])=>`<div class="vb-n" style="margin:2px 0"><span style="flex:1">${z.label}</span><button data-zn="${k}" data-d="-1" aria-label="Fewer ${z.label} clusters">−</button><b>${z.n|0}</b><button data-zn="${k}" data-d="1" aria-label="More ${z.label} clusters">+</button><small style="width:52px;text-align:right;color:#77767A">clusters</small></div>`).join('')}</div>
-    <details id="vb-zr"${st.zrOpen?' open':''}><summary style="cursor:pointer;font-size:12px;color:#A9A8AD">Zone recipes (pods per cluster; draft defaults, edit them)</summary>${Object.entries(st.zones).map(([k,z])=>`<p class="vb-lib-h">${z.label} · ${Object.values(z.want).reduce((a,b)=>a+b,0)} pods</p><div class="vb-types">${Object.entries(PODS).map(([t,v])=>`<div class="vb-n" style="margin:1px 0">${podDot(t)}<span style="flex:1">${v.label}</span><button data-zw="${k}|${t}" data-d="-1" aria-label="Fewer ${v.label} in ${z.label}">−</button><b>${z.want[t]||0}</b><button data-zw="${k}|${t}" data-d="1" aria-label="More ${v.label} in ${z.label}">+</button></div>`).join('')}</div>`).join('')}
-    <div class="vb-seg"><button id="vb-zreset">Reset recipes to the drafts</button></div></details>`:slider('vb-gn','Units',1,MAXU,1,st.genN)}${slider('vb-gh','Max height',5,172.5,.5,st.maxH,' m')}${st.genMethod==='spacious'||st.genMethod==='clusters'?slider('vb-gs','Spacing',2,30,.5,st.spacing,' m'):''}
+    <p class="vb-hint">${Object.values(st.zones).map(z=>`${z.label}: ${Object.entries(z.want).filter(([t,n])=>n).map(([t,n])=>n+' '+PODS[t].label.toLowerCase()).join(', ')}`).join('<br>')}<br>Edit these recipes in the Cluster tab (pick the zone at the top).</p>`:slider('vb-gn','Units',1,MAXU,1,st.genN)}${slider('vb-gh','Max height',5,172.5,.5,st.maxH,' m')}${st.genMethod==='spacious'||st.genMethod==='clusters'?slider('vb-gs','Spacing',2,30,.5,st.spacing,' m'):''}
     <label class="vb-chk"><input type="checkbox" id="vb-gc" ${st.genClear?'checked':''}> Clear the network first</label>
     <div class="vb-seg"><button id="vb-go" class="${gen?'':''}" style="${gen?'':'background:#F2F1EC;color:#000;border-color:#F2F1EC;font-weight:700'}">${gen?'Stop':'Generate'}</button></div>
     ${gen?`<p class="vb-hint">Generating… ${gen.made} of ${gen.want}</p>`:''}
@@ -1188,8 +1187,6 @@ function renderNet(){const box=$('vb-net');if(!box)return;if(st.mode!=='network'
   for(const[id,k,u]of[['vb-gcn','genC',''],['vb-gn','genN',''],['vb-gh','maxH',' m'],['vb-gs','spacing',' m']]){const el=$(id);if(el)el.oninput=()=>{st[k]=+el.value;$(id+'-v').textContent=st[k]+u;save()}}
   $('vb-gc').onchange=()=>{st.genClear=$('vb-gc').checked;save()};$('vb-go').onclick=runGen;
   box.querySelectorAll('[data-zn]').forEach(bt=>bt.onclick=()=>{const z=st.zones[bt.dataset.zn];z.n=clamp((z.n|0)+(+bt.dataset.d),0,40);save();renderNet()});
-  box.querySelectorAll('[data-zw]').forEach(bt=>bt.onclick=()=>{const[k,t]=bt.dataset.zw.split('|'),w=st.zones[k].want;w[t]=clamp((w[t]||0)+(+bt.dataset.d),0,40);if(!w[t])delete w[t];save();renderNet()});
-  if($('vb-zr'))$('vb-zr').ontoggle=()=>{st.zrOpen=$('vb-zr').open};if($('vb-zreset'))$('vb-zreset').onclick=()=>{for(const k of Object.keys(ZONES))st.zones[k].want={...ZONES[k].want};save();renderNet()};
   const act=f=>()=>{netMsg=f()||'';draw();renderNet();save()};
   $('vb-nfit').onclick=act(netFit);$('vb-nfl').onclick=act(netFloors);$('vb-npath').onclick=act(netPath);
   $('vb-nms').oninput=()=>{st.netSlope=+$('vb-nms').value;$('vb-nms-v').textContent=st.netSlope+'%'};$('vb-nms').onchange=()=>{if(st.netRoute)netMsg=netPath();draw();renderNet();save()};
@@ -1231,7 +1228,7 @@ function cluCells(seeds,r,gap){const E=dodecaPolys(r);return seeds.map((pi,i)=>{
 const centroidP=F=>{const all=F.flat();return all.reduce((a,p)=>add(a,mul(p,1/all.length)),[0,0,0])};
 /* the pieces a cluster is built from (user): only saved shapes, the examples and your own, each centred on its footprint
    and standing at 0, with its volume. Untick a shape in the Cluster tab to leave it out */
-function cluWant(){const C=st.clu;if(!C.want)C.want={core:1,quiet:18,collective:3,civic:1,fab:1,industrial:1};return C.want}
+function cluWant(){const C=st.clu;if(C.zone&&st.zones[C.zone])return st.zones[C.zone].want;if(!C.want)C.want={core:1,quiet:18,collective:3,civic:1,fab:1,industrial:1};return C.want}
 function cluPieces(){const all=[...(window.VB_EXAMPLES||[]).map(e=>({...e,ex:true})),...saved];
   return all.filter(e=>(st.clu.use||{})[e.name]!==false).map(e=>{const u=normUnit(e);delete u.pos;return{name:e.name,type:podOf(e),u,vol:withUnit({...u,pos:[0,0,0]},()=>st.C.reduce((a,c)=>a+volume(c),0))}}).sort((a,b)=>b.vol-a.vol)}
 /* a piece turned by angle, placed at plan point xy, fits a region (planes n·x <= d) if some height works; returns the
@@ -1266,7 +1263,7 @@ function makeClusterFit(slots,P){const C=st.clu,n=slots.length,rnd=rngOf(C.seed*
     const u={...clone(pc.u),V,pos:[cc[0],cc[1],zb],name:pc.name,type:pc.type};u.items=(u.items||[]).map(it=>it.p?{...it,p:[it.p[0]*ca-it.p[1]*sa,it.p[0]*sa+it.p[1]*ca,it.p[2]],rot:((it.rot||0)+k*45)%360}:it);
     const fu=fitPod(u,planes,F);if(fu){fu.seed=i;out.push(fu)}});
   C.S=S;C.w=w;return out}
-function zoneCluster(z,seed){const keep0=st.clu;st.clu={...clone(keep0),want:{...st.zones[z].want},seed,units:[],route:null};
+function zoneCluster(z,seed){const keep0=st.clu;st.clu={...clone(keep0),zone:z,want:{...st.zones[z].want},seed,units:[],route:null};
   try{makeCluster();return st.clu.units.map(u=>({...u,zone:z}))}finally{st.clu=keep0}}
 function makeCluster(){const C=st.clu,W2=cluWant(),P=cluPieces(),slots=Object.keys(PODS).flatMap(t=>Array(Math.max(0,W2[t]||0)).fill(t)).filter(t=>P.some(pc=>pc.type===t));
   const n=Math.max(1,slots.length),rnd=rngOf(C.seed*7919+n);C.n=slots.length;C.units=[];C.counts={};C.typeCounts={};if(!P.length||!slots.length){C.r=0;return}
@@ -1397,7 +1394,8 @@ function drawCluster(){const C=st.clu;if(!C.units.length)return;const poleM=[],n
 function renderClu(){const box=$('vb-clu');if(!box)return;if(st.mode!=='cluster'){box.innerHTML='';return}const C=st.clu,U=C.units,r=C.r||0,all=[...(window.VB_EXAMPLES||[]),...saved];
   const vol=U.reduce((a,u)=>a+withUnit(u,()=>st.C.reduce((s2,c)=>s2+volume(c),0)),0),env=r?7.663*Math.pow(r/(PHI*PHI/(2*Math.sqrt(3-PHI))),3):0;
   const W2=cluWant(),tc=C.typeCounts||{};
-  box.innerHTML=`<h3>Cluster</h3><div class="vb-types">${Object.entries(PODS).map(([t,v])=>`<div class="vb-n" style="margin:2px 0">${podDot(t)}<span style="flex:1">${v.label}</span><button data-w="${t}" data-d="-1" aria-label="Fewer ${v.label}">−</button><b>${W2[t]||0}</b><button data-w="${t}" data-d="1" aria-label="More ${v.label}">+</button><small style="width:44px;text-align:right;color:${(tc[t]||0)<(W2[t]||0)?'#FF5A5A':'#77767A'}">${tc[t]||0} in</small></div>`).join('')}</div>
+  box.innerHTML=`<h3>Cluster</h3><div class="vb-seg" id="vb-czone">${[['','Free'],...Object.entries(st.zones).map(([k,z])=>[k,z.label])].map(([k,l])=>`<button data-v="${k}" aria-pressed="${(C.zone||'')===k}" data-tt="${l}|${k?`The ${l.toLowerCase()} recipe: the counts below are this zone's, the same ones the Network uses to generate ${l.toLowerCase()} clusters.`:'Your own counts, not tied to a zone.'}">${l}</button>`).join('')}</div>
+    ${C.zone&&st.zones[C.zone]?`<p class="vb-hint" style="margin:2px 0 4px">Editing the ${st.zones[C.zone].label} recipe (used by Network → Generate → Clusters). <a href="#" id="vb-zdraft" style="color:inherit">Reset to the draft</a></p>`:''}<div class="vb-types">${Object.entries(PODS).map(([t,v])=>`<div class="vb-n" style="margin:2px 0">${podDot(t)}<span style="flex:1">${v.label}</span><button data-w="${t}" data-d="-1" aria-label="Fewer ${v.label}">−</button><b>${W2[t]||0}</b><button data-w="${t}" data-d="1" aria-label="More ${v.label}">+</button><small style="width:44px;text-align:right;color:${(tc[t]||0)<(W2[t]||0)?'#FF5A5A':'#77767A'}">${tc[t]||0} in</small></div>`).join('')}</div>
     <div class="vb-seg" id="vb-cs">${[['even','Even','Seeds relaxed, so pieces spread evenly.'],['random','Random','Seeds anywhere: tight spots and open ones.'],['layered','Layered','Seeds in storey layers, so pieces stack in levels.']].map(([v,l,t])=>`<button data-v="${v}" aria-pressed="${v===C.seeds}" data-tt="${l} seeds|${t}">${l}</button>`).join('')}</div>
     ${slider('vb-cg','Void width',0,4,.25,C.gap,' m')}
     <h3>Paths</h3>${C.fit===false?'<p class="vb-hint">Paths need Fit on.</p>':`${slider('vb-cms','Max slope',5,25,1,C.maxSlope||12,'%')}
@@ -1407,7 +1405,7 @@ function renderClu(){const box=$('vb-clu');if(!box)return;if(st.mode!=='cluster'
     <label class="vb-chk"><input type="checkbox" id="vb-cfit" ${C.fit!==false?'checked':''}> Fit pods to each other: even, parallel paths</label>
     <div class="vb-seg"><button id="vb-cnew" style="background:#F2F1EC;color:#000;border-color:#F2F1EC;font-weight:700">New cluster</button></div>
     <h3>Saved clusters</h3><div class="vb-n" style="gap:4px"><input id="vb-cname" type="text" placeholder="Cluster ${savedClu.length+1}" style="flex:1;min-width:0;background:transparent;border:1px solid #3a3a3f;color:inherit;padding:4px 6px;font:inherit"><button id="vb-csave">Save</button></div>
-    ${savedClu.length?`<ul class="vb-list">${savedClu.map((c,i)=>`<li><span style="flex:1">${esc(c.name)} <span style="color:#77767A">· ${(c.clu.units||[]).length} pods</span></span><button data-cl="${i}">Load</button><button data-cdel="${i}" aria-label="Delete ${esc(c.name)}">×</button></li>`).join('')}</ul>`:''}
+    ${savedClu.length?`<ul class="vb-list">${savedClu.map((c,i)=>`<li><span style="flex:1">${esc(c.name)} <span style="color:#77767A">· ${c.clu.zone&&st.zones[c.clu.zone]?st.zones[c.clu.zone].label+' · ':''}${(c.clu.units||[]).length} pods</span></span><button data-cl="${i}">Load</button><button data-cdel="${i}" aria-label="Delete ${esc(c.name)}">×</button></li>`).join('')}</ul>`:''}
     <p class="vb-hint">${whereSaved()}</p>
     <div class="vb-stats"><div><b>${U.length}/${C.n}</b><span>Pods</span></div><div><b>${Math.round(vol).toLocaleString()}</b><span>m³</span></div><div><b>${(2*r).toFixed(1)}</b><span>m high</span></div><div><b>${env?Math.round(vol/env*100):0}%</b><span>filled</span></div></div>
     ${U.length<C.n?`<p class="vb-hint warn">Only ${U.length} of ${C.n} pods fit. Tick more shapes, save smaller ones, or lower the gap.</p>`:''}${Object.keys(PODS).filter(t=>(W2[t]||0)>0&&!cluPieces().some(pc=>pc.type===t)).map(t=>`<p class="vb-hint warn">No ${PODS[t].label} shapes are ticked, so none are in.</p>`).join('')}
@@ -1423,6 +1421,8 @@ function renderClu(){const box=$('vb-clu');if(!box)return;if(st.mode!=='cluster'
     $('vb-cpeople').onchange=()=>{st.show.people=$('vb-cpeople').checked;const lb=document.querySelector('[data-l=people]');if(lb)lb.checked=st.show.people;draw();save()}}
   $('vb-cfit').onchange=()=>{C.fit=$('vb-cfit').checked;again()};
   $('vb-cnew').onclick=()=>{C.seed++;again()};
+  $('vb-czone').querySelectorAll('button').forEach(b=>b.onclick=()=>{C.zone=b.dataset.v||'';again()});
+  if($('vb-zdraft'))$('vb-zdraft').onclick=e=>{e.preventDefault();st.zones[C.zone].want={...ZONES[C.zone].want};again()};
   $('vb-csave').onclick=()=>{if(!U.length)return;const name=$('vb-cname').value.trim()||'Cluster '+(savedClu.length+1);savedClu.push({name,time:new Date().toISOString(),clu:clone(C)});storeClu();renderClu()};
   box.querySelectorAll('[data-cl]').forEach(b=>b.onclick=()=>{const c=savedClu[+b.dataset.cl];if(!c)return;st.clu=clone(c.clu);if(st.clu.route&&!st.clu.route.pieces)delete st.clu.route;draw();text();renderClu();save();autoCentre()});
   box.querySelectorAll('[data-cdel]').forEach(b=>b.onclick=()=>{savedClu.splice(+b.dataset.cdel,1);storeClu();renderClu()})}
