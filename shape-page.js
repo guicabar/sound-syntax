@@ -47,7 +47,7 @@ const zigDepth=a=>ZIG.period/2/Math.tan((a==null?ZIG.fold:a)*Math.PI/360);
 
 /* ---------------------------------------------------------------- state: joints V, cells C = [{F:[{v:[joint ids], skin}]}] */
 const KEY='sound-syntax-voronoi-v2',SKEY='sound-syntax-voronoi-saved-v1';
-const st={clu:{paths:'loops',bridgeW:1.5,fit:true,n:25,want:{core:1,quiet:18,collective:3,civic:1,fab:1,industrial:1},seeds:'even',gap:1,seed:1,use:{},units:[]},genMethod:'snake',genN:20,maxH:30,spacing:8,genClear:true,ctx:{streets:true,rail:true,buildings:true},mode:'unit',net:[],netSrc:'random',gap:4,netTool:'add',even:.5,jag:.4,lean:0,leanDir:0,roof:'peaked',roofAng:30,roofDir:0,W:7,D:7,H:5,vol:250,vmode:'persp',vstyle:'dark',dims:true,secAxis:'front',secPos:.5,show:{poles:true,joints:true,skins:true,floors:true,people:true,grid:true},minFloor:15,minWidth:2.5,storey:2.5,minClear:2.2,snap:true,items:[],add:'person',rot:0,nf:10,seed:1,tool:'move',h:.5,mat:'foam',shape:'flat',steep:.5,fold:90,turn:0,grow:5,vary:.5,tri:true,lock:true,jit:.4,V:[],C:[]};
+const st={autoCentre:true,clu:{paths:'loops',bridgeW:1.5,fit:true,n:25,want:{core:1,quiet:18,collective:3,civic:1,fab:1,industrial:1},seeds:'even',gap:1,seed:1,use:{},units:[]},genMethod:'snake',genN:20,maxH:30,spacing:8,genClear:true,ctx:{streets:true,rail:true,buildings:true},mode:'unit',net:[],netSrc:'random',gap:4,netTool:'add',even:.5,jag:.4,lean:0,leanDir:0,roof:'peaked',roofAng:30,roofDir:0,W:7,D:7,H:5,vol:250,vmode:'persp',vstyle:'dark',dims:true,secAxis:'front',secPos:.5,show:{poles:true,joints:true,skins:true,floors:true,people:true,grid:true},minFloor:15,minWidth:2.5,storey:2.5,minClear:2.2,snap:true,items:[],add:'person',rot:0,nf:10,seed:1,tool:'move',h:.5,mat:'foam',shape:'flat',steep:.5,fold:90,turn:0,grow:5,vary:.5,tri:true,lock:true,jit:.4,V:[],C:[]};
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.V)&&Array.isArray(s.C))Object.assign(st,s);
   else{const o=JSON.parse(localStorage.getItem('sound-syntax-voronoi-v1')||'null');if(o&&Array.isArray(o.V)&&Array.isArray(o.F)){st.V=o.V;st.C=[{F:o.F.map(f=>({v:f.v,skin:f.skin?'fabric':null}))}]}}}catch(e){}
 const toFoam=C=>(C||[]).forEach(c=>c.F.forEach(f=>{if(f.skin==='fabric')f.skin='foam'}));toFoam(st.C);if(st.mat==='fabric')st.mat='foam';if(!['plastic','foam','glass','green'].includes(st.mat)){const[x,y]=st.mat.split('-');if(y){st.shape=x;st.mat=y}else st.mat='foam'}
@@ -532,6 +532,8 @@ function text(){
   </div>
   <h3>Drawing</h3>
   <div class="vb-seg" id="vb-views">${Object.entries(VIEWS).map(([k,l])=>`<button data-v="${k}" aria-pressed="${k===st.vmode}">${l}</button>`).join('')}</div>
+  <div class="vb-seg"><button id="vb-centre" data-tt="Centre (F)|Fly the camera to the middle of the shape, cluster or network and frame it. Works in every view.">Centre (F)</button></div>
+  <label class="vb-chk"><input type="checkbox" id="vb-auto" ${st.autoCentre!==false?'checked':''}> Centre on new shapes</label>
   <div id="vb-sec"></div>
   <div class="vb-seg" id="vb-style"><button data-v="dark" aria-pressed="${st.vstyle==='dark'}">Dark</button><button data-v="white" aria-pressed="${st.vstyle==='white'}">Drawing</button></div>
   <div class="vb-layers">${[['poles','Poles'],['joints','Joints'],['skins','Skins'],['floors','Floors'],['people','People'],['paths','Paths'],['grid','Grid']].map(([k,l])=>`<label class="vb-chk"><input type="checkbox" data-l="${k}" ${st.show[k]?'checked':''}> ${l}</label>`).join('')}<label class="vb-chk"><input type="checkbox" id="vb-dimchk" ${st.dims?'checked':''}> Dimensions</label></div>
@@ -550,6 +552,7 @@ function text(){
   $('vb-roof').querySelectorAll('button').forEach(b=>b.onclick=()=>{st.roof=b.dataset.v;$('vb-roof').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));renderRoof();save()});renderRoof();
   for(const k of['W','D','H'])$('vb-'+k).oninput=()=>{st[k]=+$('vb-'+k).value;$('vb-'+k+'-v').textContent=st[k]+' m';sizeSum();save()};
   $('vb-vol').onchange=()=>{const v=+$('vb-vol').value;if(v>0){st.vol=v;sizeSum();save()}else $('vb-vol').value=st.vol};
+  $('vb-centre').onclick=centreView;$('vb-auto').onchange=()=>{st.autoCentre=$('vb-auto').checked;save()};
   $('vb-views').querySelectorAll('button').forEach(b=>b.onclick=()=>{setView(b.dataset.v);$('vb-views').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));renderSec();save()});
   $('vb-style').querySelectorAll('button').forEach(b=>b.onclick=()=>{st.vstyle=b.dataset.v;$('vb-style').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));applyStyle();save()});
   panel.querySelectorAll('[data-l]').forEach(el=>el.onchange=()=>{st.show[el.dataset.l]=el.checked;applyStyle();draw();save()});
@@ -646,8 +649,8 @@ function renderSaved(){const box=$('vb-list');if(!box)return;const EX=window.VB_
       <img data-k="${esc(k)}" alt="${esc(s.name)}" ${u?`src="${u}"`:''}><div class="cap">${podDot(t)}<span>${esc(s.name)}</span></div>${ex?'':`<button class="dl${armed===i?' arm':''}" data-del="${i}" aria-label="Delete ${esc(s.name)}">${armed===i?'Delete?':'✕'}</button>`}</div>`};
   const mine=saved.map((s,i)=>[s,i]).filter(([s])=>f==='all'||podOf(s)===f),exs=EX.map((s,i)=>[s,i]).filter(([s])=>f==='all'||podOf(s)===f);
   box.innerHTML=(mine.length?`<p class="vb-lib-h">Your shapes</p><div class="vb-gr">${mine.map(([s,i])=>card(s,i,false)).join('')}</div>`:'')+(exs.length?`<p class="vb-lib-h">Examples</p><div class="vb-gr">${exs.map(([s,i])=>card(s,i,true)).join('')}</div>`:'')+(!mine.length&&!exs.length?'<p class="vb-hint">Nothing of this type yet.</p>':'');
-  box.querySelectorAll('[data-ex]').forEach(b=>b.onclick=()=>{const s=EX[+b.dataset.ex];keep();st.ptype=podOf(s);st.utype=podOf(s);st.V=JSON.parse(JSON.stringify(s.V));st.C=JSON.parse(JSON.stringify(s.C));st.items=JSON.parse(JSON.stringify(s.items||[]));selA=null;selJ=null;selF=[];selI=null;hover=null;changed();if(st.vmode!=='persp')setView(st.vmode)});
-  box.querySelectorAll('[data-i]').forEach(b=>b.onclick=e=>{if(e.target.closest('[data-del]'))return;const s=saved[+b.dataset.i];keep();st.ptype=podOf(s);st.utype=podOf(s);st.V=JSON.parse(JSON.stringify(s.V));st.C=JSON.parse(JSON.stringify(s.C));st.items=JSON.parse(JSON.stringify(s.items||[])).filter(it=>KEEP_ITEMS.includes(it.type));selA=null;hover=null;changed()});
+  box.querySelectorAll('[data-ex]').forEach(b=>b.onclick=()=>{const s=EX[+b.dataset.ex];keep();st.ptype=podOf(s);st.utype=podOf(s);st.V=JSON.parse(JSON.stringify(s.V));st.C=JSON.parse(JSON.stringify(s.C));st.items=JSON.parse(JSON.stringify(s.items||[]));selA=null;selJ=null;selF=[];selI=null;hover=null;changed();if(st.vmode!=='persp')setView(st.vmode);autoCentre()});
+  box.querySelectorAll('[data-i]').forEach(b=>b.onclick=e=>{if(e.target.closest('[data-del]'))return;setTimeout(autoCentre,0);const s=saved[+b.dataset.i];keep();st.ptype=podOf(s);st.utype=podOf(s);st.V=JSON.parse(JSON.stringify(s.V));st.C=JSON.parse(JSON.stringify(s.C));st.items=JSON.parse(JSON.stringify(s.items||[])).filter(it=>KEEP_ITEMS.includes(it.type));selA=null;hover=null;changed()});
   box.querySelectorAll('[data-del]').forEach(b=>b.onclick=e=>{e.stopPropagation();const i=+b.dataset.del;if(armed!==i){armed=i;renderSaved();return}armed=-1;saved.splice(i,1);storeSaved();renderSaved()});
   setTimeout(pumpThumbs,30)}
 function exportObj(){let s='# Sound Syntax Voronoi builder, metres, z up\n';st.V.forEach(p=>s+=`v ${p[0]} ${p[1]} ${p[2]}\n`);
@@ -659,7 +662,7 @@ let lastOk=true;
 function groundFloor(){const c=st.C[0];if(!c)return null;const f=c.F.find(f=>f.v.every(i=>st.V[i][2]<GROUND));if(!f)return null;const P=f.v.map(i=>st.V[i]);return{A:area2(P),W:widthOf(hull2(P))}}
 function ruleTxt(){const el=$('vb-rule');if(!el)return;const g=groundFloor();
   el.className='vb-hint'+(lastOk?'':' warn');el.textContent=lastOk?(g?`Ground floor ${g.A.toFixed(1)} m², ${g.W.toFixed(1)} m across at the narrowest.`:'This cell has no flat ground floor.'):'No variation of this seed met the rules, so this is the plain cell. Try New cell, more faces, or looser rules.'}
-function fresh(){st.utype=null;lastOk=newCell();ruleTxt();selA=null;selJ=null;selF=[];hover=null;changed()}
+function fresh(){st.utype=null;lastOk=newCell();ruleTxt();selA=null;selJ=null;selF=[];hover=null;changed();autoCentre()}
 
 /* ---------------------------------------------------------------- keys: move the picked joint. The arrows follow the view, snapped
    to the nearest plan axis, so ↑ always moves it away from you; Shift + ↑ ↓ moves it up or down */
@@ -686,6 +689,11 @@ const VIEWS={persp:'3D',axo:'Axo',plan:'Plan',front:'Front',right:'Right',back:'
 const LOOK={axo:{d:[1,-1,1],up:[0,0,1]},plan:{d:[0,0,1],up:[0,1,0]},front:{d:[0,-1,0],up:[0,0,1]},right:{d:[1,0,0],up:[0,0,1]},back:{d:[0,1,0],up:[0,0,1]},left:{d:[-1,0,0],up:[0,0,1]}};
 const toWorld=v=>new THREE.Vector3(v[0],v[2],-v[1]);   /* the frame's z-up axes in the scene's y-up axes */
 let perspSaved=null,orthoHalf=1;
+/* centre the camera on what is being worked on (user): the shape, the cluster, or the network's units (else the plot) */
+function centreView(){let b;if(st.mode==='network'&&st.net.length){const P=st.net.flatMap(u=>u.V.map(q=>[q[0]+P3(u)[0],q[1]+P3(u)[1],q[2]+P3(u)[2]]));const lo=[0,1,2].map(a=>Math.min(...P.map(p=>p[a]))),hi=[0,1,2].map(a=>Math.max(...P.map(p=>p[a])));b={lo,hi}}else b=bounds();
+  startFly(flyGoal(b.lo,b.hi))}
+const autoCentre=()=>{if(st.autoCentre!==false&&shown)setTimeout(centreView,30)};
+addEventListener('keydown',e=>{if(!shown||e.ctrlKey||e.metaKey||e.altKey)return;if(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName))return;if(e.key==='f'||e.key==='F'){e.preventDefault();centreView()}});
 function bounds(){if(st.mode==='cluster'&&st.clu.units.length){const P=st.clu.units.flatMap(u=>u.V.map(q=>[q[0]+u.pos[0],q[1]+u.pos[1],q[2]+u.pos[2]]));const lo=[0,1,2].map(a=>Math.min(...P.map(p=>p[a]))),hi=[0,1,2].map(a=>Math.max(...P.map(p=>p[a])));return{lo,hi,c:lo.map((v,a)=>(v+hi[a])/2)}}
   if(st.mode==='network'){const P=[...SITE.map(q=>[q[0],q[1],0]),...st.net.flatMap(u=>u.V.map(q=>[q[0]+u.pos[0],q[1]+u.pos[1],q[2]]))];const lo=[0,1,2].map(a=>Math.min(...P.map(p=>p[a]))),hi=[0,1,2].map(a=>Math.max(...P.map(p=>p[a])));return{lo,hi,c:lo.map((v,a)=>(v+hi[a])/2)}}
   const P=st.V.concat(st.items.filter(i=>i.p).map(i=>i.p));const lo=[0,1,2].map(a=>Math.min(...P.map(p=>p[a]))),hi=[0,1,2].map(a=>Math.max(...P.map(p=>p[a])));return{lo,hi,c:lo.map((v,a)=>(v+hi[a])/2)}}
@@ -1311,7 +1319,7 @@ function renderClu(){const box=$('vb-clu');if(!box)return;if(st.mode!=='cluster'
     ${U.length<C.n?`<p class="vb-hint warn">Only ${U.length} of ${C.n} pods fit. Tick more shapes, save smaller ones, or lower the gap.</p>`:''}${Object.keys(PODS).filter(t=>(W2[t]||0)>0&&!cluPieces().some(pc=>pc.type===t)).map(t=>`<p class="vb-hint warn">No ${PODS[t].label} shapes are ticked, so none are in.</p>`).join('')}
     <h3>Pieces: saved shapes</h3><ul class="vb-list">${all.map(e=>{const used=(C.counts||{})[e.name]||0;return`<li><label class="vb-chk" style="margin:0"><input type="checkbox" data-use="${esc(e.name)}" ${(C.use||{})[e.name]!==false?'checked':''}> ${podDot(podOf(e))}${esc(e.name)}</label><span style="color:var(--mute);font-size:12px">${PODS[podOf(e)].label}</span><b style="color:${used?'#6CFFAE':'#55545a'};font-size:12px">${used?'× '+used:'–'}</b></li>`}).join('')}</ul>
     <p class="vb-hint">A cluster only uses saved shapes. Save your own in Unit → Saved shapes and they appear here. Add the cluster to the plot from Network → Add → "The cluster".</p>`;
-  const again=()=>{makeCluster();draw();text();save()};
+  const again=()=>{makeCluster();draw();text();save();autoCentre()};
   box.querySelectorAll('[data-w]').forEach(bt=>bt.onclick=()=>{const t=bt.dataset.w,W3=cluWant(),tot=Object.values(W3).reduce((a,b)=>a+b,0)+(+bt.dataset.d);if(tot>60&&+bt.dataset.d>0)return;W3[t]=clamp((W3[t]||0)+(+bt.dataset.d),0,40);again()});
   $('vb-cg').oninput=()=>{C.gap=+$('vb-cg').value;$('vb-cg-v').textContent=C.gap+' m'};$('vb-cg').onchange=again;
   $('vb-cs').querySelectorAll('button').forEach(b=>b.onclick=()=>{C.seeds=b.dataset.v;again()});
