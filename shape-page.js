@@ -477,6 +477,7 @@ body.vb-white #vb-dims line,body.vb-white #vb-dims path{stroke:#111}body.vb-whit
 .vb-rules summary{cursor:pointer;font-size:12px;color:var(--mute);margin:2px 0 6px}.vb-kv{font-size:12.5px;color:#cfcec8;line-height:1.6;margin:8px 0 0}.vb-kv span{color:var(--mute)}
 .vb-save{display:flex;gap:6px;margin:4px 0}.vb-save input{flex:1;min-width:0;background:#000;color:#fff;border:1px solid #3a3a3f;padding:6px 8px;font:inherit;font-size:13px}.vb-save button{border:1px solid #55545a;color:#fff;padding:6px 10px}
 .vb-grid{max-height:460px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#333 transparent}.vb-gr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:8px}
+.vb-pc .tick{position:absolute;top:4px;left:4px;width:16px;height:16px;border:1px solid #fff;background:#000a;font-size:11px;line-height:14px;text-align:center;color:#6CFFAE}.vb-pc .cnt{position:absolute;top:4px;right:5px;font-size:11px;font-weight:700;text-shadow:0 0 3px #000}.vb-pc.off{opacity:.38}.vb-pc.off:hover{opacity:.7}
 .vb-card{position:relative;border:1px solid #1f1f24;background:#0b0b0e;cursor:pointer;border-top:2px solid var(--c)}.vb-card:hover{border-color:#fff}.vb-card img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:radial-gradient(#17171c,#0b0b0e)}
 .vb-card .cap{display:flex;align-items:center;gap:2px;padding:4px 5px;font-size:11px;color:#cfcec8;white-space:nowrap;overflow:hidden}.vb-card .cap span{overflow:hidden;text-overflow:ellipsis}
 .vb-card .dl{position:absolute;top:3px;right:3px;background:rgba(0,0,0,.6);color:#bbb;padding:1px 5px;font-size:10px}.vb-card .dl:hover,.vb-card .dl.arm{color:#FF5A5A}
@@ -508,7 +509,10 @@ function hint(warn){if(!warn&&st.tool==='add'&&selI!=null&&st.items[selI]){const
 if(!warn&&st.tool==='move'&&selJ!=null&&st.V[selJ]){const p=st.V[selJ],el=$('vb-hint');if(el){el.className='vb-hint';el.innerHTML=`<b style="color:#FF9A4D">Joint ${selJ+1}</b> · x ${p[0].toFixed(2)} · y ${p[1].toFixed(2)} · z ${p[2].toFixed(2)} m<br>← → ↑ ↓ move it across, Shift + ↑ ↓ moves it up or down. 10 cm a press, hold Alt for 1 cm. Esc lets go.`}return}
 const el=$('vb-hint');if(!el)return;el.className='vb-hint'+(warn?' warn':'');el.textContent=warn||(st.tool==='line'&&selA!=null?`Joint ${selA+1} picked. Now click another joint on the same face.`:HINT[st.tool]);if(!warn&&TOOLS[st.tool])el.insertAdjacentHTML('afterbegin',`<b style="color:#fff">${TOOLS[st.tool].name}</b> · `)}
 const slider=(id,label,min,max,step,val,unit)=>`<label class="vb-row"><span>${label}</span><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${val}"><b id="${id}-v">${val}${unit||''}</b></label>`;
-function text(){
+/* the side panel is rebuilt on every change; it keeps its scroll (user) unless the tab (unit, cluster, network) changed */
+let textMode=null;
+function text(){const m=st.mode,top=panel.scrollTop,same=m===textMode;textMode=m;text0();if(same){panel.scrollTop=top;requestAnimationFrame(()=>{panel.scrollTop=top})}}
+function text0(){
   hudL.innerHTML=st.mode==='cluster'?`<div class="layername">Voronoi cluster</div><div style="color:var(--mute)">${st.clu.units.length} saved shapes in a dodecahedron</div>`:st.mode==='network'?`<div class="layername">Voronoi network</div><div style="color:var(--mute)">Units on the Poblenou plot, ${Math.round(SITE_AREA).toLocaleString()} m²</div>`:'<div class="layername">Voronoi builder</div><div style="color:var(--mute)">Steel pole frame · cells about 7 × 7 × 5 m</div>';hudR.innerHTML='';
   hudB.textContent='Drag to orbit · Shift + drag to pan · scroll to zoom · hover for lengths and angles';
   panel.innerHTML=`<h2>Voronoi builder</h2>
@@ -1409,13 +1413,17 @@ function renderClu(){const box=$('vb-clu');if(!box)return;if(st.mode!=='cluster'
     <p class="vb-hint">${whereSaved()}</p>
     <div class="vb-stats"><div><b>${U.length}/${C.n}</b><span>Pods</span></div><div><b>${Math.round(vol).toLocaleString()}</b><span>m³</span></div><div><b>${(2*r).toFixed(1)}</b><span>m high</span></div><div><b>${env?Math.round(vol/env*100):0}%</b><span>filled</span></div></div>
     ${U.length<C.n?`<p class="vb-hint warn">Only ${U.length} of ${C.n} pods fit. Tick more shapes, save smaller ones, or lower the gap.</p>`:''}${Object.keys(PODS).filter(t=>(W2[t]||0)>0&&!cluPieces().some(pc=>pc.type===t)).map(t=>`<p class="vb-hint warn">No ${PODS[t].label} shapes are ticked, so none are in.</p>`).join('')}
-    <h3>Pieces: saved shapes</h3><ul class="vb-list">${all.map(e=>{const used=(C.counts||{})[e.name]||0;return`<li><label class="vb-chk" style="margin:0"><input type="checkbox" data-use="${esc(e.name)}" ${(C.use||{})[e.name]!==false?'checked':''}> ${podDot(podOf(e))}${esc(e.name)}</label><span style="color:var(--mute);font-size:12px">${PODS[podOf(e)].label}</span><b style="color:${used?'#6CFFAE':'#55545a'};font-size:12px">${used?'× '+used:'–'}</b></li>`}).join('')}</ul>
+    <h3>Pieces: saved shapes</h3><div class="vb-gr">${all.map((e,i)=>{const ex=i<(window.VB_EXAMPLES||[]).length,k=libKey(e,ex),u=thumbs.get(k),t=podOf(e),on=(C.use||{})[e.name]!==false,used=(C.counts||{})[e.name]||0;if(!u&&!thumbQ.some(j=>j.key===k))thumbQ.push({key:k,shape:e});
+      return`<div class="vb-card vb-pc${on?'':' off'}" data-use="${esc(e.name)}" role="checkbox" aria-checked="${on}" tabindex="0" data-tt="${esc(e.name)} · ${PODS[t].label}|${on?'Used in the cluster: click to leave it out.':'Left out: click to use it.'}" style="--c:${PODS[t].col}">
+        <img data-k="${esc(k)}" alt="${esc(e.name)}" ${u?`src="${u}"`:''}><span class="tick">${on?'✓':''}</span><span class="cnt" style="color:${used?'#6CFFAE':'#77767A'}">${used?'× '+used:'–'}</span><div class="cap">${podDot(t)}<span>${esc(e.name)}</span></div></div>`}).join('')}</div>
     <p class="vb-hint">A cluster only uses saved shapes. Save your own in Unit → Saved shapes and they appear here. Add the cluster to the plot from Network → Add → "The cluster".</p>`;
   const again=()=>{makeCluster();draw();text();save();autoCentre()};
   box.querySelectorAll('[data-w]').forEach(bt=>bt.onclick=()=>{const t=bt.dataset.w,W3=cluWant(),tot=Object.values(W3).reduce((a,b)=>a+b,0)+(+bt.dataset.d);if(tot>60&&+bt.dataset.d>0)return;W3[t]=clamp((W3[t]||0)+(+bt.dataset.d),0,40);again()});
   $('vb-cg').oninput=()=>{C.gap=+$('vb-cg').value;$('vb-cg-v').textContent=C.gap+' m'};$('vb-cg').onchange=again;
   $('vb-cs').querySelectorAll('button').forEach(b=>b.onclick=()=>{C.seeds=b.dataset.v;again()});
-  box.querySelectorAll('[data-use]').forEach(el=>el.onchange=()=>{C.use=C.use||{};C.use[el.dataset.use]=el.checked;again()});
+  const quiet=()=>{makeCluster();draw();text();save()};   /* ticking pieces (user): the camera stays where it is */
+  box.querySelectorAll('[data-use]').forEach(el=>{const tg=()=>{C.use=C.use||{};C.use[el.dataset.use]=(C.use[el.dataset.use]===false);quiet()};el.onclick=tg;el.onkeydown=e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();tg()}}});
+  setTimeout(pumpThumbs,30);
   if($('vb-cms')){$('vb-cms').oninput=()=>{C.maxSlope=+$('vb-cms').value;$('vb-cms-v').textContent=C.maxSlope+'%'};$('vb-cms').onchange=()=>{C.route=cluRoute();draw();renderClu();save()};
     $('vb-cbw').oninput=()=>{C.bridgeW=+$('vb-cbw').value;$('vb-cbw-v').textContent=C.bridgeW+' m'};$('vb-cbw').onchange=()=>{draw();save()};
     $('vb-cpeople').onchange=()=>{st.show.people=$('vb-cpeople').checked;const lb=document.querySelector('[data-l=people]');if(lb)lb.checked=st.show.people;draw();save()}}
