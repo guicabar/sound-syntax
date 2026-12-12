@@ -614,11 +614,13 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
       /* in the visual views, comparison lines join two labelled points; the difference is in the Y value (the radius for rings) */
       let LK=b.links||[];if(st.ui!=='build'){const ed=vxFor(t),byK=new Map(Q.filter(p=>p.key).map(p=>[p.key,p])),val=p=>b.polar?Math.hypot(p.at[0],p.at[1]):p.at[1];
         LK=(ed.links||[]).map((l,i)=>{const A=byK.get(l.a),B=byK.get(l.b);return A&&B?{A:A.at,B:B.at,i,dv:val(B)-val(A),l}:null}).filter(Boolean)}
-      for(const L2 of LK){const a=proj(L2.A),c2=proj(L2.B),col=L2.l.color||INK,on=o.full&&selLink===L2.i;const bent=L2.l.dx!=null,bx=(a[0]+c2[0])/2+(L2.l.dx||0)*fs,by=(a[1]+c2[1])/2+(L2.l.dy||0)*fs;if(o.out)o.out.links.push({i:L2.i,a,b:c2,m:bent?[bx,by]:null});
+      for(const L2 of LK){const a=proj(L2.A),c2=proj(L2.B),col=L2.l.color||INK,on=o.full&&selLink===L2.i;const moved=L2.l.dx!=null,bx=(a[0]+c2[0])/2+(L2.l.dx||0)*fs,by=(a[1]+c2[1])/2+(L2.l.dy||0)*fs;if(o.out)o.out.links.push({i:L2.i,a,b:c2});
         ctx.save();ctx.globalAlpha=on?1:.85;ctx.strokeStyle=col;ctx.lineWidth=Math.max(1,(on?2.6:1.3)*o.pr);ctx.setLineDash(on?[]:[7*o.pr,5*o.pr]);
-        ctx.beginPath();ctx.moveTo(a[0],a[1]);if(bent)ctx.lineTo(bx,by);ctx.lineTo(c2[0],c2[1]);ctx.stroke();ctx.setLineDash([]);   /* point → label → point */
+        ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(c2[0],c2[1]);ctx.stroke();ctx.setLineDash([]);
         if(o.full&&L2.l.show!==false){const t2=(L2.l.text?L2.l.text+' · ':'')+'Δ '+(L2.dv>0?'+':'')+L2.dv.toFixed(1)+' dB',m0x=(a[0]+c2[0])/2,m0y=(a[1]+c2[1])/2,
-            mx=bent?bx:(a[0]+c2[0])/2,my=bent?by:(a[1]+c2[1])/2;ctx.font=`600 ${fs*.7}px "Space Grotesk",sans-serif`;   /* the label is the line's bend (or its middle) */
+            mx=bx,my=by;ctx.font=`600 ${fs*.7}px "Space Grotesk",sans-serif`;
+          /* a label you moved away keeps a thin dotted leader back to the middle of its line */
+          if(moved){ctx.save();ctx.globalAlpha=.6;ctx.setLineDash([2*o.pr,3*o.pr]);ctx.lineWidth=Math.max(.8,o.pr);ctx.beginPath();ctx.moveTo((a[0]+c2[0])/2,(a[1]+c2[1])/2);ctx.lineTo(mx,my);ctx.stroke();ctx.restore();ctx.setLineDash([])}
           const w=ctx.measureText(t2).width;ctx.globalAlpha=.9;ctx.fillStyle=PLATE;ctx.fillRect(mx-w/2-fs*.4,my-fs*.75,w+fs*.8,fs*1.1);ctx.fillStyle=col;ctx.textAlign='center';ctx.fillText(t2,mx,my+fs*.05);ctx.textAlign='left';
           if(o.out)o.out.linkLabels=(o.out.linkLabels||[]).concat([{i:L2.i,x:mx-w/2-fs*.4,y:my-fs*.75,w:w+fs*.8,h:fs*1.1,a,c:c2,mx,my}])}
         ctx.restore()}
@@ -890,8 +892,8 @@ function pointsBox(recs){const c=st.chart,sel=st.selPt,xs=[...new Set(recs.map(r
     h+=`<div class="fd-sum"><b>Selected line</b>${esc(pname(ax,as))} → ${esc(pname(bx,bs))}
       <div class="fd-form" style="margin-top:6px"><label>Label<input id="ln-text" value="${esc(l.text||'')}" placeholder="Optional; Δ is added" maxlength="40"></label></div>
       <div class="fd-chips"><small>Colour</small><button data-lnc="" aria-pressed="${!l.color}">Auto</button>${PCOLS.map(cl=>`<button data-lnc="${cl}" aria-pressed="${l.color===cl}" aria-label="Line colour ${cl}" class="sw-b" style="--c:${cl}"></button>`).join('')}</div>
-      <div class="fd-chips">${tog('ln-dv','Show Δ',l.show!==false,'Show the difference on the line.')}${l.dx!=null?'<button id="ln-pos">Straighten</button>':''}</div>
-      <div class="row"><button id="ln-del" style="border:1px solid #ff3b30;color:#ff6b62">Delete this line</button><button id="ln-unsel">Deselect</button></div><span style="font-size:11.5px;color:#8d8c92">Drag its label anywhere: the line bends through it from one point to the other. Or press Delete. Click a line on the chart to select it.</span></div>`}
+      <div class="fd-chips">${tog('ln-dv','Show Δ',l.show!==false,'Show the difference on the line.')}${l.dx!=null?'<button id="ln-pos">Label back on the line</button>':''}</div>
+      <div class="row"><button id="ln-del" style="border:1px solid #ff3b30;color:#ff6b62">Delete this line</button><button id="ln-unsel">Deselect</button></div><span style="font-size:11.5px;color:#8d8c92">Drag its label anywhere; a dotted leader links it to the line. Or press Delete. Click a line on the chart to select it.</span></div>`}
   if(sel){const R=recs.filter(r=>r[c.x]===sel.x&&(c.by==='none'||r[c.by]===sel.sv)),by=new Map();for(const r of R)(by.get(r.test)||by.set(r.test,[]).get(r.test)).push(r.v);
     const m=R.length?R.reduce((a,r)=>a+r.v,0)/R.length:null;
     h+=`<div class="fd-sum"><b>Selected · ${esc(pname(sel.x,sel.sv))}</b>${m!=null?`${m.toFixed(1)} dB, the average of ${R.length} readings from ${by.size} test${by.size>1?'s':''}:`:'No readings.'}
@@ -982,8 +984,8 @@ function vxPanel(){if(big==null&&!ovMode())return`<h3>Look, lines and notes</h3>
     h+=`<div class="fd-sum"><b>Selected line</b>${esc(pname(l.a))} → ${esc(pname(l.b))}
       <div class="fd-form" style="margin-top:6px"><label>Label<input id="ln-text" value="${esc(l.text||'')}" placeholder="Optional; Δ is added" maxlength="40"></label></div>
       <div class="fd-chips"><small>Colour</small><button data-lnc="" aria-pressed="${!l.color}">Auto</button>${PCOLS.map(cl=>`<button data-lnc="${cl}" aria-pressed="${l.color===cl}" aria-label="Line colour ${cl}" class="sw-b" style="--c:${cl}"></button>`).join('')}</div>
-      <div class="fd-chips">${tog('ln-dv','Show Δ',l.show!==false,'Show the difference on the line.')}${l.dx!=null?'<button id="ln-pos">Straighten</button>':''}</div>
-      <div class="row"><button id="ln-del" style="border:1px solid #ff3b30;color:#ff6b62">Delete this line</button><button id="ln-unsel">Deselect</button></div><span style="font-size:11.5px;color:#8d8c92">Drag its label anywhere: the line bends through it from one point to the other. Or press Delete. Click a line on the plot to select it.</span></div>`}
+      <div class="fd-chips">${tog('ln-dv','Show Δ',l.show!==false,'Show the difference on the line.')}${l.dx!=null?'<button id="ln-pos">Label back on the line</button>':''}</div>
+      <div class="row"><button id="ln-del" style="border:1px solid #ff3b30;color:#ff6b62">Delete this line</button><button id="ln-unsel">Deselect</button></div><span style="font-size:11.5px;color:#8d8c92">Drag its label anywhere; a dotted leader links it to the line. Or press Delete. Click a line on the plot to select it.</span></div>`}
   if(st.vsel)h+=`<div class="fd-sum"><b>Selected · ${esc(pname(st.vsel))}</b></div>${lookBox(st.vsel)}`;
   if((ed.links||[]).length)h+=`<div class="fd-chips"><small>Comparison lines · click one on the plot to select it</small></div><ul class="fd-marks">${ed.links.map((l,i)=>`<li><b>⇢</b><div><span>${esc(pname(l.a))} → ${esc(pname(l.b))}</span><input data-lt="${i}" value="${esc(l.text||'')}" placeholder="Label (optional; Δ is added)" maxlength="40"></div><button data-lx="${i}" aria-label="Delete line">✕</button></li>`).join('')}</ul>`;
   h+=`<div class="fd-chips"><small>Your points</small><button id="vx-addpt" ${armPin?'aria-pressed="true"':''} style="border:1px solid #55545a;color:#fff">${armPin?'Now click a line… (Esc to stop)':'Add a point'}</button></div>`;
