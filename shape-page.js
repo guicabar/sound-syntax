@@ -790,12 +790,14 @@ function addBeside(ui,fv){const host=st.net[ui],n=withUnit(host,()=>normalOf(fv)
     const W=withUnit({...u,pos:[0,0,0]},()=>st.V),A=withUnit(host,()=>st.V),maxA=Math.max(...A.map(q=>dot(n,q))),minB=Math.min(...W.map(q=>dot(n,q))),cB=W.reduce((a,q)=>add(a,mul(q,1/W.length)),[0,0,0]);
     let o=add(mul(n,maxA+st.gap-minB),sub(c,mul(n,dot(n,c))));o=sub(o,sub(cB,mul(n,dot(n,cB))));if(Math.abs(n[2])<.5)o[2]=Math.max(0,c[2]-(Math.max(...W.map(q=>q[2]))/2));
     o[2]=Math.max(0,o[2]);u.pos=o.map(r4);
-    for(let k=0;k<200&&clashes(u,host);k++)u.pos=add(u.pos,mul(n,.5)).map(r4)}
+    for(let k=0;k<200&&clashes(u,host)&&unitOk(u);k++)u.pos=add(u.pos,mul(n,.5)).map(r4)}
   if(clashes(u,host))return`Too close to another unit (gap ${st.gap} m).`;
+  if(!unitOk(u))return'That would go past the edge of the plot. Units must stay inside it.';
   keep();st.net.push(u);flyTo(u);return null}
 function addAt(p){if(st.net.length)return'Add next to a unit: click one of its faces.';const u=sourceUnit(null);if(!u)return st.netSrc==='copy'?'Copy needs a unit to copy.':'Pick something to add first.';u.pos=[r4(p[0]),r4(p[1]),0];
+  if(!unitOk(u))return'That would go past the edge of the plot. Click further inside it.';
   keep();st.net.push(u);flyTo(u);return null}
-const unitOk=u=>footprint(u).every(inPlot);
+const unitOk=u=>footprint(u).every(inPlot);   /* the plot is convex, so the footprint's corners inside means all of it is */
 /* fly the camera: to one unit (unit scale) or out to the whole plot; in the flat views it pans and zooms */
 let fly=null;
 function flyGoal(lo,hi){const c=[(lo[0]+hi[0])/2,(lo[1]+hi[1])/2,(lo[2]+hi[2])/2],R=Math.max(hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2],4)*K,t=new THREE.Vector3(c[0]*K,c[2]*K,-c[1]*K);
