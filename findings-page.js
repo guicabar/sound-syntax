@@ -437,6 +437,8 @@ function drawIcon(ctx,v,k,x,y,s,o,ink,one){if(v==='setup'){v='facade';k=String(k
   else{ctx.restore();return false}
   ctx.restore();return true}
 
+/* text broken into lines no wider than maxW (whole words; a single long word stays on its own line) */
+function wrapText(ctx,t,maxW){if(!maxW)return[t];const out=[];let line='';for(const w of String(t).split(' ')){const tr=line?line+' '+w:w;if(line&&ctx.measureText(tr).width>maxW){out.push(line);line=w}else line=tr}if(line)out.push(line);return out}
 /* backgrounds: black, white, or one of the palette's colours (text and icons go white on those) */
 const BGC={black:'#000',white:'#fff',blue:'#19398E',lightblue:'#7A90C4',orange:'#D97B42'};
 
@@ -622,12 +624,14 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
       for(const L2 of LK){const a=proj(L2.A),c2=proj(L2.B),col=L2.l.color||INK,on=o.full&&selLink===L2.i;const moved=L2.l.dx!=null,bx=(a[0]+c2[0])/2+(L2.l.dx||0)*fs,by=(a[1]+c2[1])/2+(L2.l.dy||0)*fs;if(o.out)o.out.links.push({i:L2.i,a,b:c2});
         ctx.save();ctx.globalAlpha=on?1:.85;ctx.strokeStyle=col;ctx.lineWidth=Math.max(1,(on?2.6:1.3)*o.pr);ctx.setLineDash(on?[]:[7*o.pr,5*o.pr]);
         ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(c2[0],c2[1]);ctx.stroke();ctx.setLineDash([]);
-        if(o.full&&L2.l.show!==false){const t2=(L2.l.text?L2.l.text+' · ':'')+(L2.l.sym===false?'':'Δ ')+(L2.dv>0?'+':'')+L2.dv.toFixed(1)+' dB',m0x=(a[0]+c2[0])/2,m0y=(a[1]+c2[1])/2,
-            mx=bx,my=by;ctx.font=`600 ${fs*.7}px "Space Grotesk",sans-serif`;
+        if(o.full&&L2.l.show!==false){const num=(L2.l.sym===false?'':'Δ ')+(L2.dv>0?'+':'')+L2.dv.toFixed(1)+' dB',t2=(L2.l.text?L2.l.text+' · ':'')+num,lf=fs*.7*(L2.l.lsize||1),m0x=(a[0]+c2[0])/2,m0y=(a[1]+c2[1])/2,
+            mx=bx,my=by;ctx.font=`600 ${lf}px "Space Grotesk",sans-serif`;
           /* a label you moved away keeps a thin dotted leader back to the middle of its line */
           if(moved){ctx.save();ctx.globalAlpha=.6;ctx.setLineDash([2*o.pr,3*o.pr]);ctx.lineWidth=Math.max(.8,o.pr);ctx.beginPath();ctx.moveTo((a[0]+c2[0])/2,(a[1]+c2[1])/2);ctx.lineTo(mx,my);ctx.stroke();ctx.restore();ctx.setLineDash([])}
-          const w=ctx.measureText(t2).width;ctx.globalAlpha=.9;ctx.fillStyle=PLATE;ctx.fillRect(mx-w/2-fs*.4,my-fs*.75,w+fs*.8,fs*1.1);ctx.fillStyle=col;ctx.textAlign='center';ctx.fillText(t2,mx,my+fs*.05);ctx.textAlign='left';
-          if(o.out)o.out.linkLabels=(o.out.linkLabels||[]).concat([{i:L2.i,x:mx-w/2-fs*.4,y:my-fs*.75,w:w+fs*.8,h:fs*1.1,a,c:c2,mx,my}])}
+          const LL=(L2.l.lnum&&L2.l.text?[L2.l.text,num]:[t2]).flatMap(q=>wrapText(ctx,q,L2.l.wrap?L2.l.wrap*lf*.58:0)),w=Math.max(...LL.map(q=>ctx.measureText(q).width)),lh2=lf*1.25,
+            bh=lf*.6+LL.length*lh2,top=my-bh/2;
+          ctx.globalAlpha=.9;ctx.fillStyle=PLATE;ctx.fillRect(mx-w/2-lf*.55,top,w+lf*1.1,bh);ctx.fillStyle=col;ctx.textAlign='center';LL.forEach((q,j)=>ctx.fillText(q,mx,top+lf*.3+lh2*(j+.78)));ctx.textAlign='left';
+          if(o.out)o.out.linkLabels=(o.out.linkLabels||[]).concat([{i:L2.i,x:mx-w/2-lf*.55,y:top,w:w+lf*1.1,h:bh,a,c:c2,mx,my}])}
         ctx.restore()}
       {const vs=st.ui!=='build'&&o.full&&st.vsel?Q.find(p=>p.key===st.vsel):null;if(vs){ctx.save();ctx.globalAlpha=1;ctx.strokeStyle=lt?'#000':'#fff';ctx.lineWidth=Math.max(1.5,2*o.pr);ctx.beginPath();ctx.arc(vs.q[0],vs.q[1],h*1.5,0,7);ctx.stroke();ctx.restore()}}
       if(b.sel&&o.full){const q=proj(b.sel);ctx.globalAlpha=1;ctx.strokeStyle=lt?'#000':'#fff';ctx.lineWidth=Math.max(1.5,2*o.pr);ctx.beginPath();ctx.arc(q[0],q[1],h*1.5,0,7);ctx.stroke()}
@@ -647,9 +651,12 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
         else{ctx.beginPath();ctx.arc(x,y,Math.max(1.6,1.7*o.pr),0,7);ctx.fill();
         ctx.beginPath();for(const[sx,sy]of[[-1,-1],[1,-1],[1,1],[-1,1]]){const cx2=x+sx*h,cy2=y+sy*h;ctx.moveTo(cx2-sx*c,cy2);ctx.lineTo(cx2,cy2);ctx.lineTo(cx2,cy2-sy*c)}ctx.stroke()}
         const ptxt=p.look&&lk.text?(lk.addv?lk.text+' · '+p.txt:lk.text):p.txt,pw=em==='strong'||(p.look&&lk.lbold)?700:p.kind==='note'?700:400,fl=fsz*(p.look&&lk.lsize||1),lcol=p.look&&lk.lcolor||lk.color||(sel?(lt?'#000':'#fff'):INK);
-        const L=p.look&&lk.label===false?[]:o.full?(p.note?[[p.num+'  '+p.note,600],[p.txt,400]]:[[(p.nonum?'':p.num+'  ')+ptxt,pw]]):[[p.nonum?'':p.num,600]];
+        let L=p.look&&lk.label===false?[]:o.full?(p.note?[[p.num+'  '+p.note,600],[p.txt,400]]:[[(p.nonum?'':p.num+'  ')+ptxt,pw]]):[[p.nonum?'':p.num,600]];
         if(!L.length||!L[0][0])continue;
-        ctx.font=`500 ${fl}px "Space Grotesk",sans-serif`;const wMax=Math.max(...L.map(l=>ctx.measureText(l[0]).width)),lh=fl*1.3,moved=p.look&&(lk.dx!=null||lk.dy!=null);
+        ctx.font=`500 ${fl}px "Space Grotesk",sans-serif`;
+        /* your label layout: the number on its own line, and wrapping at the width you set (in characters) */
+        if(p.look&&o.full&&!p.note&&(lk.lnum||lk.lwrap)){const parts=lk.lnum?String(L[0][0]).split(' · '):[L[0][0]];ctx.font=`${pw} ${fl}px "Space Grotesk",sans-serif`;
+          L=parts.flatMap(t2=>wrapText(ctx,t2,lk.lwrap?lk.lwrap*fl*.58:0)).map(t2=>[t2,pw]);ctx.font=`500 ${fl}px "Space Grotesk",sans-serif`}const wMax=Math.max(...L.map(l=>ctx.measureText(l[0]).width)),lh=fl*1.3,moved=p.look&&(lk.dx!=null||lk.dy!=null);
         let lx,ly;
         if(moved){lx=x+lk.dx*fs;ly=y+lk.dy*fs;   /* a label you dragged: where you put it, with a thin line back to its point */
           ctx.save();ctx.globalAlpha=pa*.6;ctx.strokeStyle=pc;ctx.lineWidth=Math.max(.7,.8*o.pr);ctx.beginPath();ctx.moveTo(x,y);const tx=Math.max(lx,Math.min(x,lx+wMax)),ty=ly+(L.length-1)*lh+fl*.25<y?ly+(L.length-1)*lh+fl*.3:ly-fl*1.05;ctx.lineTo(tx,ty);ctx.stroke();ctx.restore()}
@@ -897,7 +904,8 @@ function pointsBox(recs){const c=st.chart,sel=st.selPt,xs=[...new Set(recs.map(r
     h+=`<div class="fd-sum"><b>Selected line</b>${esc(pname(ax,as))} → ${esc(pname(bx,bs))}
       <div class="fd-form" style="margin-top:6px"><label>Label<input id="ln-text" value="${esc(l.text||'')}" placeholder="Optional; Δ is added" maxlength="40"></label></div>
       <div class="fd-chips"><small>Colour</small><button data-lnc="" aria-pressed="${!l.color}">Auto</button>${PCOLS.map(cl=>`<button data-lnc="${cl}" aria-pressed="${l.color===cl}" aria-label="Line colour ${cl}" class="sw-b" style="--c:${cl}"></button>`).join('')}</div>
-      <div class="fd-chips">${tog('ln-dv','Show the difference',l.show!==false,'Show the difference (in dB) on the line.')}${tog('ln-sym','Δ symbol',l.sym!==false,'The triangle (Δ) in front of the difference. Off = just the number, e.g. −18.1 dB.')}<button id="ln-symall" ${tt('All lines','Give every connection on this plot the same Δ setting as this one.')}>Same for all lines</button>${l.dx!=null?'<button id="ln-pos">Label back on the line</button>':''}</div>
+      <div class="fd-chips">${tog('ln-dv','Show the difference',l.show!==false,'Show the difference (in dB) on the line.')}${tog('ln-sym','Δ symbol',l.sym!==false,'The triangle (Δ) in front of the difference. Off = just the number, e.g. −18.1 dB.')}<button id="ln-symall" ${tt('All lines','Give every connection on this plot the same Δ setting as this one.')}>Same for all lines</button>${tog('ln-lnum','Number on its own line',!!l.lnum,'Your label text on one line, the difference under it.')}</div>
+      ${sl('ln-size','Label size',.6,2.5,.05,l.lsize||1,'Size of this connection\'s label.',v=>(+v).toFixed(2))}${sl('ln-wrap','Wrap width',0,40,1,l.wrap||0,'Long labels wrap at about this many characters. 0 = one line.',v=>+v?v:'off')}<div class="fd-chips">${l.dx!=null?'<button id="ln-pos">Label back on the line</button>':''}</div>
       <div class="row"><button id="ln-del" style="border:1px solid #ff3b30;color:#ff6b62">Delete this line</button><button id="ln-unsel">Deselect</button></div><span style="font-size:11.5px;color:#8d8c92">Drag its label anywhere; a dotted leader links it to the line. Or press Delete. Click a line on the chart to select it.</span></div>`}
   if(sel){const R=recs.filter(r=>r[c.x]===sel.x&&(c.by==='none'||r[c.by]===sel.sv)),by=new Map();for(const r of R)(by.get(r.test)||by.set(r.test,[]).get(r.test)).push(r.v);
     const m=R.length?R.reduce((a,r)=>a+r.v,0)/R.length:null;
@@ -961,6 +969,8 @@ function lookBox(key){const c=E(),own=(c.look||{})[key]||{},lk={...(c.lookAll||{
    <div class="fd-chips"><small>Label</small>${tog('pl-on','Show label',lk.label!==false&&!(c.nolabels&&own.label!==true),'Show or hide this point\'s label.')}${tog('pl-addv','Add the value',!!lk.addv,'Put the value (and n) after your text.')}${own.dx!=null?'<button id="pl-pos">Reset position</button>':''}</div>
    <div class="fd-form"><label>Text<input id="pl-text" maxlength="60" placeholder="Default: ${st.ui==='build'?'value · n':'its label'}" value="${esc(lk.text||'')}"></label></div>
    ${sl('pl-lsize','Label size',.6,2.5,.05,lk.lsize||1,'Size of this label\'s text.',v=>(+v).toFixed(2))}
+   ${sl('pl-wrap','Wrap width',0,40,1,lk.lwrap||0,'Long labels wrap onto several lines at about this many characters. 0 = one line.',v=>+v?v:'off')}
+   <div class="fd-chips">${tog('pl-lnum','Number on its own line',!!lk.lnum,'The value (and n) goes on a line under the label text.')}</div>
    <div class="fd-chips"><small>Label colour</small><button data-lc="" aria-pressed="${!lk.lcolor}">Same as point</button>${PCOLS.map(cl=>`<button data-lc="${cl}" aria-pressed="${lk.lcolor===cl}" aria-label="Label colour ${cl}" class="sw-b" style="--c:${cl}"></button>`).join('')}</div>
    <div class="fd-chips"><small>Label style</small>${tog('pl-bold','Bold',!!lk.lbold,'Bold label text.')}${tog('pl-plate','Plate behind',!!lk.lplate,'A box behind the label so it reads over lines.')}</div>
    <div class="fd-chips"><small>Marker</small>${[['brackets','Brackets'],['dot','Dot'],['ring','Ring'],['square','Square'],['cross','Cross'],['none','None']].map(([k,l])=>chip('pm',k,l,(lk.marker||'brackets')===k,'')).join('')}</div>
@@ -978,12 +988,13 @@ function lookWire(){const c=E(),key=selKey();if(!key||!$('pl-on'))return;const o
   panel.querySelectorAll('[data-pe]').forEach(b=>b.onclick=()=>{own().emph=b.dataset.pe;up()});
   panel.querySelectorAll('[data-pc]').forEach(b=>b.onclick=()=>{own().color=b.dataset.pc;if(!b.dataset.pc)delete own().color;up()});
   const sz=$('pl-size');sz.oninput=()=>{own().size=+sz.value;$('pl-size-o').textContent=(+sz.value).toFixed(2);touched();paintBig()};
-  $('pl-all').onclick=()=>{const e=eff(),all={};const KS=['marker','size','color','emph','label','lsize','lcolor','lbold','lplate'];for(const k of KS)if(e[k]!=null)all[k]=e[k];c.lookAll=all;
+  $('pl-all').onclick=()=>{const e=eff(),all={};const KS=['marker','size','color','emph','label','lsize','lcolor','lbold','lplate','lwrap','lnum'];for(const k of KS)if(e[k]!=null)all[k]=e[k];c.lookAll=all;
     for(const k in c.look){for(const q of KS)delete c.look[k][q]}up()};
   $('pl-reset').onclick=()=>{delete c.look[key];up()};
   const ls=$('pl-lsize');ls.oninput=()=>{own().lsize=+ls.value;$('pl-lsize-o').textContent=(+ls.value).toFixed(2);touched();paintBig()};
   panel.querySelectorAll('[data-lc]').forEach(b=>b.onclick=()=>{if(b.dataset.lc)own().lcolor=b.dataset.lc;else delete own().lcolor;up()});
-  $('pl-bold').onclick=()=>{own().lbold=!eff().lbold;up()};$('pl-plate').onclick=()=>{own().lplate=!eff().lplate;up()};
+  $('pl-bold').onclick=()=>{own().lbold=!eff().lbold;up()};$('pl-lnum').onclick=()=>{own().lnum=!eff().lnum;up()};
+  const wr=$('pl-wrap');wr.oninput=()=>{own().lwrap=+wr.value;$('pl-wrap-o').textContent=+wr.value?wr.value:'off';touched();paintBig()};$('pl-plate').onclick=()=>{own().lplate=!eff().lplate;up()};
   $('pl-link').onclick=()=>{armLink=armLink?null:key;text()};if($('pl-resetall'))$('pl-resetall').onclick=()=>{delete c.lookAll;c.look={};up()}}
 function delLink(i){const c=E();if(!c.links||!c.links[i])return;c.links.splice(i,1);selLink=null;touched();paintBig();text()}
 function vxPanel(){if(big==null&&!ovMode())return`<h3>Look, lines and notes</h3><p style="font-size:12px;color:#8d8c92">Open a test (or use the overlay or a focus view) to style points, connect them and add notes.</p>`;
@@ -997,7 +1008,8 @@ function vxPanel(){if(big==null&&!ovMode())return`<h3>Look, lines and notes</h3>
     h+=`<div class="fd-sum"><b>Selected line</b>${esc(pname(l.a))} → ${esc(pname(l.b))}
       <div class="fd-form" style="margin-top:6px"><label>Label<input id="ln-text" value="${esc(l.text||'')}" placeholder="Optional; Δ is added" maxlength="40"></label></div>
       <div class="fd-chips"><small>Colour</small><button data-lnc="" aria-pressed="${!l.color}">Auto</button>${PCOLS.map(cl=>`<button data-lnc="${cl}" aria-pressed="${l.color===cl}" aria-label="Line colour ${cl}" class="sw-b" style="--c:${cl}"></button>`).join('')}</div>
-      <div class="fd-chips">${tog('ln-dv','Show the difference',l.show!==false,'Show the difference (in dB) on the line.')}${tog('ln-sym','Δ symbol',l.sym!==false,'The triangle (Δ) in front of the difference. Off = just the number, e.g. −18.1 dB.')}<button id="ln-symall" ${tt('All lines','Give every connection on this plot the same Δ setting as this one.')}>Same for all lines</button>${l.dx!=null?'<button id="ln-pos">Label back on the line</button>':''}</div>
+      <div class="fd-chips">${tog('ln-dv','Show the difference',l.show!==false,'Show the difference (in dB) on the line.')}${tog('ln-sym','Δ symbol',l.sym!==false,'The triangle (Δ) in front of the difference. Off = just the number, e.g. −18.1 dB.')}<button id="ln-symall" ${tt('All lines','Give every connection on this plot the same Δ setting as this one.')}>Same for all lines</button>${tog('ln-lnum','Number on its own line',!!l.lnum,'Your label text on one line, the difference under it.')}</div>
+      ${sl('ln-size','Label size',.6,2.5,.05,l.lsize||1,'Size of this connection\'s label.',v=>(+v).toFixed(2))}${sl('ln-wrap','Wrap width',0,40,1,l.wrap||0,'Long labels wrap at about this many characters. 0 = one line.',v=>+v?v:'off')}<div class="fd-chips">${l.dx!=null?'<button id="ln-pos">Label back on the line</button>':''}</div>
       <div class="row"><button id="ln-del" style="border:1px solid #ff3b30;color:#ff6b62">Delete this line</button><button id="ln-unsel">Deselect</button></div><span style="font-size:11.5px;color:#8d8c92">Drag its label anywhere; a dotted leader links it to the line. Or press Delete. Click a line on the plot to select it.</span></div>`}
   if(st.vsel)h+=`<div class="fd-sum"><b>Selected · ${esc(pname(st.vsel))}</b></div>${lookBox(st.vsel)}`;
   if((ed.links||[]).length)h+=`<div class="fd-chips"><small>Comparison lines · click one on the plot to select it</small></div><ul class="fd-marks">${ed.links.map((l,i)=>`<li><b>⇢</b><div><span>${esc(pname(l.a))} → ${esc(pname(l.b))}</span><input data-lt="${i}" value="${esc(l.text||'')}" placeholder="Label (optional; Δ is added)" maxlength="40"></div><button data-lx="${i}" aria-label="Delete line">✕</button></li>`).join('')}</ul>`;
@@ -1028,6 +1040,9 @@ function pointsWire(){lookWire();
     $('ln-del').onclick=()=>delLink(selLink);$('ln-unsel').onclick=()=>{selLink=null;paintBig();text()};
     $('ln-text').oninput=e=>{l.text=e.target.value;up()};if($('ln-pos'))$('ln-pos').onclick=()=>{delete l.t;delete l.dx;delete l.dy;up();text()};$('ln-dv').onclick=()=>{l.show=l.show===false;up();text()};$('ln-sym').onclick=()=>{l.sym=l.sym===false;up();text()};
     $('ln-symall').onclick=()=>{for(const q of c.links)q.sym=l.sym;up();text()};
+    $('ln-lnum').onclick=()=>{l.lnum=!l.lnum;up();text()};
+    const lsz=$('ln-size');lsz.oninput=()=>{l.lsize=+lsz.value;$('ln-size-o').textContent=(+lsz.value).toFixed(2);up()};
+    const lwr=$('ln-wrap');lwr.oninput=()=>{l.wrap=+lwr.value;$('ln-wrap-o').textContent=+lwr.value?lwr.value:'off';up()};
     panel.querySelectorAll('[data-lnc]').forEach(b=>b.onclick=()=>{if(b.dataset.lnc)l.color=b.dataset.lnc;else delete l.color;up();text()})}
   if(st.ui!=='build')return;   /* the rest is the builder's own (hidden points, left-out tests, values by hand) */
   const c=st.chart,redo=()=>{st.chartDirty=true;save();text();layout()};
