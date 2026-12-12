@@ -47,7 +47,7 @@ const zigDepth=a=>ZIG.period/2/Math.tan((a==null?ZIG.fold:a)*Math.PI/360);
 
 /* ---------------------------------------------------------------- state: joints V, cells C = [{F:[{v:[joint ids], skin}]}] */
 const KEY='sound-syntax-voronoi-v2',SKEY='sound-syntax-voronoi-saved-v1';
-const st={clu:{n:25,want:{core:1,quiet:18,collective:3,civic:1,fab:1,industrial:1},seeds:'even',gap:1,seed:1,use:{},units:[]},genMethod:'snake',genN:20,maxH:30,spacing:8,genClear:true,ctx:{streets:true,rail:true,buildings:true},mode:'unit',net:[],netSrc:'random',gap:4,netTool:'add',even:.5,jag:.4,lean:0,leanDir:0,roof:'peaked',roofAng:30,roofDir:0,W:7,D:7,H:5,vol:250,vmode:'persp',vstyle:'dark',dims:true,secAxis:'front',secPos:.5,show:{poles:true,joints:true,skins:true,floors:true,people:true,grid:true},minFloor:15,minWidth:2.5,storey:2.5,minClear:2.2,snap:true,items:[],add:'person',rot:0,nf:10,seed:1,tool:'move',h:.5,mat:'foam',shape:'flat',steep:.5,fold:90,turn:0,grow:5,vary:.5,tri:true,lock:true,jit:.4,V:[],C:[]};
+const st={clu:{fit:true,n:25,want:{core:1,quiet:18,collective:3,civic:1,fab:1,industrial:1},seeds:'even',gap:1,seed:1,use:{},units:[]},genMethod:'snake',genN:20,maxH:30,spacing:8,genClear:true,ctx:{streets:true,rail:true,buildings:true},mode:'unit',net:[],netSrc:'random',gap:4,netTool:'add',even:.5,jag:.4,lean:0,leanDir:0,roof:'peaked',roofAng:30,roofDir:0,W:7,D:7,H:5,vol:250,vmode:'persp',vstyle:'dark',dims:true,secAxis:'front',secPos:.5,show:{poles:true,joints:true,skins:true,floors:true,people:true,grid:true},minFloor:15,minWidth:2.5,storey:2.5,minClear:2.2,snap:true,items:[],add:'person',rot:0,nf:10,seed:1,tool:'move',h:.5,mat:'foam',shape:'flat',steep:.5,fold:90,turn:0,grow:5,vary:.5,tri:true,lock:true,jit:.4,V:[],C:[]};
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.V)&&Array.isArray(s.C))Object.assign(st,s);
   else{const o=JSON.parse(localStorage.getItem('sound-syntax-voronoi-v1')||'null');if(o&&Array.isArray(o.V)&&Array.isArray(o.F)){st.V=o.V;st.C=[{F:o.F.map(f=>({v:f.v,skin:f.skin?'fabric':null}))}]}}}catch(e){}
 const toFoam=C=>(C||[]).forEach(c=>c.F.forEach(f=>{if(f.skin==='fabric')f.skin='foam'}));toFoam(st.C);if(st.mat==='fabric')st.mat='foam';if(!['plastic','foam','glass','green'].includes(st.mat)){const[x,y]=st.mat.split('-');if(y){st.shape=x;st.mat=y}else st.mat='foam'}
@@ -1153,8 +1153,33 @@ function fitHeight(V,planes,x,y){let lo=-1e9,hi=1e9;for(const{n,d}of planes)for(
 /* the cluster: seeds spread in the dodecahedron (Even: relaxed; Random; Layered: in storey layers), each seed's region
    (closer to it than to any other seed, less half the gap) takes the biggest saved shape that fits inside it at one of
    8 turns. The dodecahedron is made as small as it can be while all the asked-for pieces fit */
+/* power cells: like Voronoi cells, but each seed has a weight w, so a heavier seed gets a bigger region. Region i keeps
+   2(pj-pi)·x <= |pj|²-|pi|²-wj+wi, less half the gap */
+function powerPlanes(S,w,i,r,gap){const pl=DODN.map(nn=>({n:nn,d:dot(nn,[0,0,r])+r}));S.forEach((pj,j)=>{if(j===i)return;const v=sub(pj,S[i]),L=len(v);if(L<1e-9)return;
+    pl.push({n:mul(v,1/L),d:(dot(pj,pj)-dot(S[i],S[i])-w[j]+w[i])/(2*L)-gap/2})});return pl}
+function powerCells(S,w,r,gap){const E=dodecaPolys(r);return S.map((q,i)=>{let F=E;for(const{n,d}of powerPlanes(S,w,i,r,gap)){if(!F.length)break;F=cutFaces(F,n,d)}return F})}
+/* fitted cluster (user: pods fit together with even paths): each wanted pod gets a region sized to its own volume (power
+   cells solved over a few rounds), the heaviest types in the lowest regions (zone text: fabrication and industrial at
+   the base), and is then fitted to its region (fitPod) */
+function makeClusterFit(slots,P){const C=st.clu,n=slots.length,rnd=rngOf(C.seed*7919+n*13);
+  const pick={};const chosen=slots.map(t=>{const L=P.filter(pc=>pc.type===t);pick[t]=(pick[t]||0)+1;return L[(pick[t]-1+Math.floor(rnd()*L.length))%L.length]});
+  const target=chosen.map(pc=>pc.vol),tot=target.reduce((a,b)=>a+b,0),Venv=tot/.6,a0=Math.cbrt(Venv/7.663),r=a0*PHI*PHI/(2*Math.sqrt(3-PHI));
+  let S=[];for(let t=0;t<20000&&S.length<n;t++){const q=[(rnd()*2-1)*r*1.3,(rnd()*2-1)*r*1.3,rnd()*2*r];if(insideDod(q,r))S.push(q)}
+  /* heaviest pods to the lowest seeds */
+  const bySize=chosen.map((pc,i)=>i).sort((i,j)=>target[j]-target[i]),byZ=S.map((q,i)=>i).sort((i,j)=>S[i][2]-S[j][2]),S2=[];bySize.forEach((ci,k)=>S2[ci]=S[byZ[k]]);S=S2;
+  let w=S.map(()=>0);const goal=target.map(v=>v/tot*Venv);
+  for(let it=0;it<14;it++){const cells=powerCells(S,w,r,0),vols=cells.map(volOf);
+    w=w.map((wi,i)=>wi+.9*(Math.pow(goal[i],2/3)-Math.pow(Math.max(vols[i],1),2/3)));
+    S=cells.map((F,i)=>F.length?centroidP(F):S[i])}
+  C.r=r;const out=[];
+  S.forEach((q,i)=>{const planes=powerPlanes(S,w,i,r,C.gap);let F=dodecaPolys(r);for(const{n:nn,d}of planes){if(!F.length)break;F=cutFaces(F,nn,d)}if(F.length<4)return;
+    const pc=chosen[i],k=Math.floor(rnd()*8),a=k*Math.PI/4,ca=Math.cos(a),sa=Math.sin(a),V=pc.u.V.map(p=>[p[0]*ca-p[1]*sa,p[0]*sa+p[1]*ca,p[2]]),cc=centroidP(F),zb=Math.min(...F.flat().map(p=>p[2]));
+    const u={...clone(pc.u),V,pos:[cc[0],cc[1],zb],name:pc.name,type:pc.type};u.items=(u.items||[]).map(it=>it.p?{...it,p:[it.p[0]*ca-it.p[1]*sa,it.p[0]*sa+it.p[1]*ca,it.p[2]],rot:((it.rot||0)+k*45)%360}:it);
+    const fu=fitPod(u,planes,F);if(fu)out.push(fu)});
+  return out}
 function makeCluster(){const C=st.clu,W2=cluWant(),P=cluPieces(),slots=Object.keys(PODS).flatMap(t=>Array(Math.max(0,W2[t]||0)).fill(t)).filter(t=>P.some(pc=>pc.type===t));
   const n=Math.max(1,slots.length),rnd=rngOf(C.seed*7919+n);C.n=slots.length;C.units=[];C.counts={};C.typeCounts={};if(!P.length||!slots.length){C.r=0;return}
+  if(C.fit!==false){C.units=makeClusterFit(slots,P);for(const u of C.units){C.counts[u.name]=(C.counts[u.name]||0)+1;C.typeCounts[u.type]=(C.typeCounts[u.type]||0)+1}return}
   const r1=1,seeds=[];const R2=r1*1.3;
   if(C.seeds==='layered'){const L=Math.max(1,Math.round(Math.cbrt(n)*.9)),per=Array(L).fill(0);for(let k=0;k<n;k++)per[k%L]++;
     for(let l=0;l<L;l++){const z=(l+.5)*2*r1/L;let k=0;for(let t=0;t<5000&&k<per[l];t++){const q=[(rnd()*2-1)*R2,(rnd()*2-1)*R2,z];if(insideDod(q,r1)){seeds.push(q);k++}}}}
@@ -1169,13 +1194,52 @@ function makeCluster(){const C=st.clu,W2=cluWant(),P=cluPieces(),slots=Object.ke
       for(const ri of[...free].sort((i,j)=>rv[j]-rv[i])){if(done)break;const F=regions[ri];if(!F.length)continue;
         const planes=base.slice();Sr.forEach((pj,j)=>{if(j===ri)return;const nn=unit(sub(pj,Sr[ri]));planes.push({n:nn,d:dot(nn,mul(add(Sr[ri],pj),.5))-C.gap/2})});
         const cc=centroidP(F),spots=[[cc[0],cc[1]],[Sr[ri][0],Sr[ri][1]]];
-        for(const[pc,pi]of cands){if(done)break;for(let k=0;k<8&&!done;k++)for(const[x,y]of spots){const z=fitHeight(rots[k][pi],planes,x,y);if(z===null)continue;out.push({pi,k,pos:[x,y,z]});free.delete(ri);done=true;break}}}}
+        for(const[pc,pi]of cands){if(done)break;for(let k=0;k<8&&!done;k++)for(const[x,y]of spots){const z=fitHeight(rots[k][pi],planes,x,y);if(z===null)continue;out.push({pi,k,pos:[x,y,z],planes,region:F});free.delete(ri);done=true;break}}}}
     return out};
   const tot=slots.reduce((a,t)=>a+typeSize(t),0)/n;let r0=Math.cbrt(n*tot/.3/7.663)*PHI*PHI/(2*Math.sqrt(3-PHI)),best=null;
   for(let f=.7;f<=2.6;f+=.1){const r=r0*f,o=pack(r);if(!best||o.length>best.o.length)best={r,o};if(o.length>=n){best={r,o};break}}
-  C.r=best.r;for(const{pi,k,pos}of best.o.slice(0,n)){const pc=P[pi],u={...clone(pc.u),V:rots[k][pi].map(q=>q.map(r4)),pos:pos.map(r4),name:pc.name,type:pc.type};
+  C.r=best.r;for(const{pi,k,pos,planes,region}of best.o.slice(0,n)){const pc=P[pi];let u={...clone(pc.u),V:rots[k][pi].map(q=>q.map(r4)),pos:pos.map(r4),name:pc.name,type:pc.type};
     const a=k*Math.PI/4,ca=Math.cos(a),sa=Math.sin(a);u.items=(u.items||[]).map(it=>it.p?{...it,p:[r4(it.p[0]*ca-it.p[1]*sa),r4(it.p[0]*sa+it.p[1]*ca),it.p[2]],rot:((it.rot||0)+k*45)%360}:it);
+    if(C.fit){const fu=fitPod(u,planes,region);if(fu)u=fu}
     C.units.push(u);C.counts[pc.name]=(C.counts[pc.name]||0)+1;C.typeCounts[pc.type]=(C.typeCounts[pc.type]||0)+1}}
+/* cut convex polygons (each with its face data) to n·p <= d; the new face takes capMeta */
+function cutMeta(F,M,n,d,capMeta){const out=[],om=[],cap=[],s2=p=>dot(n,p)-d,E=1e-9;
+  F.forEach((P,fi)=>{const q=[];for(let k=0;k<P.length;k++){const A=P[k],B=P[(k+1)%P.length],sa=s2(A),sb=s2(B);if(sa<=E)q.push(A);if(Math.abs(sa)<=E)cap.push(A);
+      if((sa<-E&&sb>E)||(sa>E&&sb<-E)){const t=sa/(sa-sb),X=add(A,mul(sub(B,A),t));q.push(X);cap.push(X)}}if(q.length>=3){out.push(q);om.push(M[fi])}});
+  const u=[];for(const p of cap)if(!u.some(q=>len(sub(p,q))<1e-7))u.push(p);
+  if(u.length>=3){const c=u.reduce((a,p)=>add(a,mul(p,1/u.length)),[0,0,0]),ax=sub(u[0],c),ay=cross(n,ax),ang=p=>{const v=sub(p,c);return Math.atan2(dot(v,ay),dot(v,ax))};u.sort((a,b)=>ang(a)-ang(b));out.push(u);om.push({...capMeta})}
+  return{F:out,M:om}}
+/* fit a placed pod to its region (user: even, parallel pathways): stretch it to fill the region in plan (a little in height,
+   so storeys stay true), cut it by the region's walls, which sit half the path width from the midway plane to each
+   neighbour, so neighbours face each other with parallel walls and an even path between. The new walls take the pod's
+   main wall skin; it keeps a level floor (the floor rules); people and trees left outside are dropped */
+function fitPod(u,planes,region){const o=u.pos,W=u.V.map(q=>[q[0]+o[0],q[1]+o[1],q[2]+o[2]]),RA=region.flat();
+  const ext=P=>[0,1,2].map(a=>Math.max(...P.map(q=>q[a]))-Math.min(...P.map(q=>q[a])));const er=ext(RA),ep=ext(W);
+  const sxy=clamp(Math.max(er[0]/ep[0],er[1]/ep[1]),.5,2.5),sz=clamp(er[2]/ep[2],.85,1.3),cx=o[0],cy=o[1],z0=Math.min(...W.map(q=>q[2]));
+  const S=q=>[cx+(q[0]-cx)*sxy,cy+(q[1]-cy)*sxy,z0+(q[2]-z0)*sz];
+  const skins={};for(const c of u.C)for(const f of c.F)if(f.skin)skins[f.skin]=(skins[f.skin]||0)+1;
+  const main=Object.entries(skins).sort((a,b)=>b[1]-a[1])[0];const capMeta=main?{skin:main[0],...(SKINS[main[0]]&&SKINS[main[0]].zig?{a:90,r:90}:{}),...(SKINS[main[0]]&&SKINS[main[0]].bulge?{d:.3}:{})}:{skin:null};
+  const cells=[];
+  for(const c of u.C){let F=c.F.map(f=>f.v.map(i=>S(W[i]))),M=c.F.map(f=>{const{v,...m}=f;delete m.tw;return m});
+    for(const{n,d}of planes){if(!F.length)break;const r=cutMeta(F,M,n,d,capMeta);F=r.F;M=r.M}
+    if(F.length<4)continue;const zs=F.flat().map(p=>p[2]),zb=Math.min(...zs);
+    const fc=floorCut(F,zb,true);if(fc.length&&fc.length!==F.length){const r=cutMeta(F,M,[0,0,-1],-Math.min(...fc.flat().map(p=>p[2])),{skin:null});F=r.F;M=r.M}
+    cells.push({F,M})}
+  if(!cells.length)return null;
+  const Vv=[],id=p=>{let i=Vv.findIndex(q=>len(sub(p,q))<1e-6);if(i<0){Vv.push(p);i=Vv.length-1}return i};
+  const C=cells.map(({F,M})=>({F:F.map((P,k)=>{const v=[];for(const p of P){const i=id(p);if(v[v.length-1]!==i)v.push(i)}if(v.length>1&&v[0]===v[v.length-1])v.pop();return{...M[k],v}}).filter(f=>f.v.length>=3)}));
+  const nu={V:Vv.map(p=>p.map(r4)),C,items:[],type:u.type,name:u.name};withUnit(nu,()=>st.C.forEach(c=>orient(c)));
+  const inside=p=>planes.every(({n,d})=>dot(n,p)<=d+1e-6);
+  nu.items=(u.items||[]).map(it=>{if(it.p){const q=S([it.p[0]+o[0],it.p[1]+o[1],it.p[2]+o[2]]);return{...it,p:[q[0],q[1],it.p[2]+o[2]]}}if(it.type==='floor'||it.type==='grass')return{...it,z:it.z+o[2]};return it})
+    .filter(it=>!it.p||inside([it.p[0],it.p[1],it.p[2]+.5]));
+  /* a loft that lost its headroom in the fitting goes, with what stood on it */
+  withUnit({...nu,pos:[0,0,0]},()=>{const bad=nu.items.filter(it=>it.type==='floor'&&(!st.C[it.c]||floorShape(it).P.length<3||tight(it))).map(it=>[it.c,it.z]);
+    nu.items=nu.items.filter(it=>!(it.type==='floor'||it.type==='grass')||!bad.some(([c,z])=>c===it.c&&Math.abs(z-it.z)<.01)).filter(it=>!it.p||!bad.some(([c,z])=>Math.abs(it.p[2]-z)<.05));
+    /* floors at whole storeys wherever the fitted pod has room for them (the floor and headroom rules) */
+    st.C.forEach((c,ci)=>{const zs=[...new Set(c.F.flatMap(f=>f.v))].map(i=>st.V[i][2]),zb=Math.min(...zs),zt=Math.max(...zs);
+      for(let z=zb+st.storey;z+st.minClear<=zt;z+=st.storey){if(nu.items.some(it=>it.type==='floor'&&it.c===ci&&Math.abs(it.z-z)<1))continue;const it={type:'floor',c:ci,z:r4(z),open:.3,seed:ci+3};
+        const S=floorShape(it).P;if(S.length<3||area2(S)<st.minFloor||tight(it))continue;nu.items.push(it)}})});
+  const out=normUnit(nu);out.name=u.name;return out}
 const cluMats={env:new THREE.LineBasicMaterial({color:0x77767A,transparent:true,opacity:.45})};for(const m of Object.values(cluMats))m.shared=true;
 /* the cluster drawn like the network: steel in instanced meshes, skins, floors and people, each following the layer boxes */
 function drawCluster(){const C=st.clu;if(!C.units.length)return;const poleM=[],nodeM=[],typed={},o3=new THREE.Object3D(),up=new THREE.Vector3(0,1,0);
@@ -1192,7 +1256,8 @@ function renderClu(){const box=$('vb-clu');if(!box)return;if(st.mode!=='cluster'
   const W2=cluWant(),tc=C.typeCounts||{};
   box.innerHTML=`<h3>Cluster</h3><div class="vb-types">${Object.entries(PODS).map(([t,v])=>`<div class="vb-n" style="margin:2px 0">${podDot(t)}<span style="flex:1">${v.label}</span><button data-w="${t}" data-d="-1" aria-label="Fewer ${v.label}">−</button><b>${W2[t]||0}</b><button data-w="${t}" data-d="1" aria-label="More ${v.label}">+</button><small style="width:44px;text-align:right;color:${(tc[t]||0)<(W2[t]||0)?'#FF5A5A':'#77767A'}">${tc[t]||0} in</small></div>`).join('')}</div>
     <div class="vb-seg" id="vb-cs">${[['even','Even','Seeds relaxed, so pieces spread evenly.'],['random','Random','Seeds anywhere: tight spots and open ones.'],['layered','Layered','Seeds in storey layers, so pieces stack in levels.']].map(([v,l,t])=>`<button data-v="${v}" aria-pressed="${v===C.seeds}" data-tt="${l} seeds|${t}">${l}</button>`).join('')}</div>
-    ${slider('vb-cg','Gap',0,4,.25,C.gap,' m')}
+    ${slider('vb-cg','Path width',0,4,.25,C.gap,' m')}
+    <label class="vb-chk"><input type="checkbox" id="vb-cfit" ${C.fit!==false?'checked':''}> Fit pods to each other: even, parallel paths</label>
     <div class="vb-seg"><button id="vb-cnew" style="background:#F2F1EC;color:#000;border-color:#F2F1EC;font-weight:700">New cluster</button></div>
     <div class="vb-stats"><div><b>${U.length}/${C.n}</b><span>Pods</span></div><div><b>${Math.round(vol).toLocaleString()}</b><span>m³</span></div><div><b>${(2*r).toFixed(1)}</b><span>m high</span></div><div><b>${env?Math.round(vol/env*100):0}%</b><span>filled</span></div></div>
     ${U.length<C.n?`<p class="vb-hint warn">Only ${U.length} of ${C.n} pods fit. Tick more shapes, save smaller ones, or lower the gap.</p>`:''}${Object.keys(PODS).filter(t=>(W2[t]||0)>0&&!cluPieces().some(pc=>pc.type===t)).map(t=>`<p class="vb-hint warn">No ${PODS[t].label} shapes are ticked, so none are in.</p>`).join('')}
@@ -1203,6 +1268,7 @@ function renderClu(){const box=$('vb-clu');if(!box)return;if(st.mode!=='cluster'
   $('vb-cg').oninput=()=>{C.gap=+$('vb-cg').value;$('vb-cg-v').textContent=C.gap+' m'};$('vb-cg').onchange=again;
   $('vb-cs').querySelectorAll('button').forEach(b=>b.onclick=()=>{C.seeds=b.dataset.v;again()});
   box.querySelectorAll('[data-use]').forEach(el=>el.onchange=()=>{C.use=C.use||{};C.use[el.dataset.use]=el.checked;again()});
+  $('vb-cfit').onchange=()=>{C.fit=$('vb-cfit').checked;again()};
   $('vb-cnew').onclick=()=>{C.seed++;again()}}
 /* the cluster on the plot: centred on p, every cell inside the curb, clear of the site and the network */
 function clusterAt(p,z=0){const U=st.clu.units.map(u=>({...clone(u),pos:[u.pos[0]+p[0],u.pos[1]+p[1],u.pos[2]+z]}));
