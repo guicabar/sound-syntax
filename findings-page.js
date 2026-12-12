@@ -219,6 +219,7 @@ const selKey=()=>st.ui==='build'?(st.selPt?st.selPt.x+'|'+st.selPt.sv:null):(st.
 const setSel=k=>{if(st.ui==='build'){if(k){const[x,sv]=k.split('|');st.selPt={x,sv}}else st.selPt=null}else st.vsel=k};
 function poiList(t,b){const out=[];if(b.none)return out;if(st.poiAuto)b.autos.forEach(a=>out.push({...a}));if(b.extra)b.extra.forEach(a=>out.push({...a}));
   if(st.ui!=='build'&&t){const ed=vxFor(t);   /* the visual views: every point gets a key and the look you gave it */
+    if(st.poiMine)(ed.pins||[]).forEach((q,i)=>{const v=b.polar?Math.hypot(q.at[0],q.at[1])+(b.polar.c0||0):q.at[1];out.push({kind:'pin',key:'pin|'+i,pinIdx:i,at:q.at,txt:(q.text?q.text+' · ':'')+v.toFixed(1)+' dB'})});
     for(const p of out){p.key=p.key||(p.mine?'m'+t.id+'|'+p.idx:'a'+(p.grp||'')+'|'+String(p.txt).split(' · ')[0]);
       const own=(ed.look||{})[p.key]||{},lk={...(ed.lookAll||{}),...own};if(ed.nolabels&&own.label!==true)lk.label=false;p.look=lk}
     if(ed.nopoints)out.length=0}
@@ -642,7 +643,7 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
       ctx.save();ctx.translate(fr.x-fs*1.1,fr.y+fr.h/2);ctx.rotate(-Math.PI/2);ctx.fillText(ax.y,0,0);ctx.restore();
       if(st.depth>0){ctx.font=`${fs*.72}px "Space Grotesk",sans-serif`;ctx.textAlign='right';ctx.fillStyle=lt?'#6b6a70':'#8d8c92';ctx.fillText(`Z: ${ax.z.split(' ')[0]} ${f(rg.z[0]+(st.map!=='phase'?1:0))}–${f(rg.z[1]+(st.map!=='phase'?1:0))}${ax.z.split(' ')[1]?' '+ax.z.split(' ')[1]:''}`,fr.x+fr.w-fs*.5,fr.y+fs*1.2)}}}
   if(o.axes){ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;ctx.strokeStyle=INK;ctx.lineWidth=Math.max(1,o.pr);ctx.strokeRect(fr.x,fr.y,fr.w,fr.h);
-    ctx.fillStyle=lt?'#000':'#fff';ctx.textAlign='left';ctx.font=`700 ${fs*1.15}px "Space Grotesk",sans-serif`;ctx.fillText(tag(t),fr.x+fs*.6,fr.y+fs*1.5);
+    ctx.fillStyle=lt?'#000':'#fff';ctx.textAlign='left';ctx.font=`700 ${fs*1.15}px "Space Grotesk",sans-serif`;ctx.fillText((st.ui!=='build'&&o.full&&(vxFor(t).title||'').trim())||tag(t),fr.x+fs*.6,fr.y+fs*1.5);
     ctx.font=`${fs*.72}px "Space Grotesk",sans-serif`;ctx.fillStyle=lt?'#55545a':'#c9c8c2';/* the line under the title; a description you wrote may run over several lines */
     const ved=st.ui!=='build'&&o.full?vxFor(t):null;let subN=1;
     String(ved&&ved.hideSub?'':ved&&(ved.desc||'').trim()?ved.desc:t._sub!=null?t._sub:setupTxt(t.setup)+(kindOf(t)==='sound'?' · speaker':'')).split('\n').forEach((l,i)=>{subN=i+1;const yy=fr.y+fs*2.5+i*fs*.95;if(o.bg!=='clear'){ctx.save();ctx.strokeStyle=PLATE;ctx.globalAlpha=.85;ctx.lineWidth=fs*.32;ctx.lineJoin='round';ctx.strokeText(l,fr.x+fs*.6,yy);ctx.restore()}ctx.fillText(l,fr.x+fs*.6,yy)});
@@ -737,6 +738,10 @@ function layout(){if(!on)return;
     /* the reading on the trace nearest the pointer (within lim device px) */
     const snap=(xy,lim)=>{if(!bigOut.b||bigOut.b.none)return null;let best=null,bd=lim*lim;
       for(const S of bigOut.b.strands)for(const pt of S){const q=bigOut.proj(pt),d=(q[0]-xy[0])**2+(q[1]-xy[1])**2;if(d<bd){bd=d;best=pt}}return best};
+    const snapLine=(xy,lim)=>{if(!bigOut.b||bigOut.b.none)return null;let best=null,bd=lim;
+      for(const S of bigOut.b.strands)for(let i=0;i<S.length-1;i++){const A=S[i],B=S[i+1],a=bigOut.proj(A),c=bigOut.proj(B),vx=c[0]-a[0],vy=c[1]-a[1];
+        const f=Math.max(0,Math.min(1,((xy[0]-a[0])*vx+(xy[1]-a[1])*vy)/(vx*vx+vy*vy||1))),d=Math.hypot(xy[0]-a[0]-f*vx,xy[1]-a[1]-f*vy);
+        if(d<bd){bd=d;best=[A[0]+(B[0]-A[0])*f,A[1]+(B[1]-A[1])*f,A[2]+(B[2]-A[2])*f]}}return best};
     bc.onpointerdown=e=>{bc.setPointerCapture(e.pointerId);const xy=at(e);
       {const lb=(bigOut.labels||[]).find(r=>xy[0]>=r.x-4&&xy[0]<=r.x+r.w+4&&xy[1]>=r.y-4&&xy[1]<=r.y+r.h+4);
         if(lb&&!armNote){labelDrag={key:lb.key,x0:xy[0],y0:xy[1],lb,moved:false};return}
@@ -770,7 +775,10 @@ function layout(){if(!on)return;
           const hp=(bigOut.pts||[]).find(p=>p.key&&p.kind!=='note'&&Math.hypot(p.q[0]-xy[0],p.q[1]-xy[1])<16*dpr());
           if(armLink){if(hp&&hp.key!==armLink){(ED.links=ED.links||[]).push({a:armLink,b:hp.key});touched()}armLink=null;paintBig();text();return}
           if(hp){st.vsel=hp.key;paintBig();text();return}
-          if(st.vsel){st.vsel=null;paintBig();text();return}}
+          if(st.vsel){st.vsel=null;paintBig();text();return}
+          /* overlay and focus charts: a click on a line drops your own point there */
+          if(big==null&&st.poiMine){const pt=snapLine(xy,18*dpr());if(pt){(ED.pins=ED.pins||[]).push({at:[pt[0],pt[1],pt[2]],text:''});st.vsel='pin|'+(ED.pins.length-1);touched();paintBig();text();
+            setTimeout(()=>{const el=$('pin-t'+(ED.pins.length-1));if(el){el.scrollIntoView({block:'center'});el.focus()}},60);return}}}
         else{
         const pt=snap(xy,22*dpr()),hitKey=pt&&pt[4]&&pt[4].x!=null?pt[4].x+'|'+pt[4].sv:null;
         if(armLink){if(hitKey&&hitKey!==armLink){(st.chart.links=st.chart.links||[]).push({a:armLink,b:hitKey});st.chartDirty=true;save()}armLink=null;paintBig();text();return}
@@ -922,10 +930,11 @@ function lookWire(){const c=E(),key=selKey();if(!key||!$('pl-on'))return;const o
 function delLink(i){const c=E();if(!c.links||!c.links[i])return;c.links.splice(i,1);selLink=null;touched();paintBig();text()}
 function vxPanel(){if(big==null&&!ovMode())return`<h3>Look, lines and notes</h3><p style="font-size:12px;color:#8d8c92">Open a test (or use the overlay or a focus view) to style points, connect them and add notes.</p>`;
   const ed=E(),pts=bigOut.pts||[],pname=k=>{const p=pts.find(q=>q.key===k);return p?String(p.txt):k};
-  let h=`<h3>Look, lines and notes</h3><p style="font-size:12px;color:#8d8c92">Click a labelled point to style it or connect it to another; drag a label to move it. Kept with the saved graph, for this plot.</p>
+  let h=`<h3>Look, lines and notes</h3><p style="font-size:12px;color:#8d8c92">Click a labelled point to style it or connect it to another; drag a label to move it. ${big==null?'Click a line elsewhere to add your own point. ':''}Turn off <b>Tone results</b> (under Points) to hide the automatic points. Kept with the saved graph, for this plot.</p>
   <div class="fd-chips">${tog('vx-pts','Points',!ed.nopoints,'Show the points (markers and labels). Off = only the traces.')}${tog('vx-lbl','Labels',!ed.nolabels,'Show the labels. Off = markers only; one label can be turned back on in its look.')}</div>
-  <div class="fd-form"><label>Description<textarea id="vx-desc" rows="2" maxlength="200" placeholder="Under the title; Enter for a new line">${esc(ed.desc||'')}</textarea></label>
-   <p>Leave empty for the usual line. ${tog('vx-sub','Show description',!ed.hideSub,'Show or hide the line under the title.')}</p></div>`;
+  <div class="fd-form"><label>Title<input id="vx-title" maxlength="60" placeholder="${esc(big!=null?'S'+big:st.gname||'Usual title')}" value="${esc(ed.title||'')}"></label>
+   <label>Description<textarea id="vx-desc" rows="2" maxlength="200" placeholder="Under the title; Enter for a new line">${esc(ed.desc||'')}</textarea></label>
+   <p>Both update as you type. Leave empty for the usual title and line. ${tog('vx-sub','Show description',!ed.hideSub,'Show or hide the line under the title.')}</p></div>`;
   if(selLink!=null&&(ed.links||[])[selLink]){const l=ed.links[selLink];
     h+=`<div class="fd-sum"><b>Selected line</b>${esc(pname(l.a))} → ${esc(pname(l.b))}
       <div class="fd-form" style="margin-top:6px"><label>Label<input id="ln-text" value="${esc(l.text||'')}" placeholder="Optional; Δ is added" maxlength="40"></label></div>
@@ -934,17 +943,25 @@ function vxPanel(){if(big==null&&!ovMode())return`<h3>Look, lines and notes</h3>
       <div class="row"><button id="ln-del" style="border:1px solid #ff3b30;color:#ff6b62">Delete this line</button><button id="ln-unsel">Deselect</button></div><span style="font-size:11.5px;color:#8d8c92">Or press Delete. Click a line on the plot to select it.</span></div>`}
   if(st.vsel)h+=`<div class="fd-sum"><b>Selected · ${esc(pname(st.vsel))}</b></div>${lookBox(st.vsel)}`;
   if((ed.links||[]).length)h+=`<div class="fd-chips"><small>Comparison lines · click one on the plot to select it</small></div><ul class="fd-marks">${ed.links.map((l,i)=>`<li><b>⇢</b><div><span>${esc(pname(l.a))} → ${esc(pname(l.b))}</span><input data-lt="${i}" value="${esc(l.text||'')}" placeholder="Label (optional; Δ is added)" maxlength="40"></div><button data-lx="${i}" aria-label="Delete line">✕</button></li>`).join('')}</ul>`;
+  if(big==null)h+=`<div class="fd-chips"><small>Your points · click a line to add one</small></div>${(ed.pins||[]).length?`<ul class="fd-marks">${ed.pins.map((q,i)=>`<li class="${st.vsel==='pin|'+i?'on':''}"><b>●</b><div><input id="pin-t${i}" data-pt="${i}" value="${esc(q.text||'')}" placeholder="Label (the value is added)" maxlength="50"></div><button data-ptx="${i}" aria-label="Delete point">✕</button></li>`).join('')}</ul>`:'<p style="font-size:12px;color:#8d8c92;margin:0 0 8px">None yet.'+(st.poiMine?'':' Turn on My points (above) to add them.')+'</p>'}`;
   h+=`<div class="fd-chips"><small>Notes</small><button id="cb-note" ${armNote?'aria-pressed="true"':''} style="border:1px solid #55545a;color:#fff">${armNote?'Now click the plot…':'Add a note'}</button></div>
   ${(ed.notes||[]).length?`<ul class="fd-marks">${ed.notes.map((n,i)=>`<li><b>◆</b><div><input data-nt="${i}" value="${esc(n.text||'')}" placeholder="Write the note" maxlength="80"></div><button data-ntx="${i}" aria-label="Delete note">✕</button></li>`).join('')}</ul>`:''}`;
   return h}
 function vxWire(){if(!$('vx-pts'))return;const ed=E(),redo=()=>{touched();paintBig();text()};
   $('vx-pts').onclick=()=>{ed.nopoints=!ed.nopoints;redo()};$('vx-lbl').onclick=()=>{ed.nolabels=!ed.nolabels;redo()};
+  $('vx-title').oninput=e=>{ed.title=e.target.value;touched();paintBig()};
   $('vx-desc').oninput=e=>{ed.desc=e.target.value;touched();paintBig()};$('vx-sub').onclick=()=>{ed.hideSub=!ed.hideSub;redo()};
   $('cb-note').onclick=()=>{armNote=!armNote;text()};
   panel.querySelectorAll('[data-nt]').forEach(el=>el.oninput=()=>{ed.notes[+el.dataset.nt].text=el.value;touched();paintBig()});
   panel.querySelectorAll('[data-ntx]').forEach(b=>b.onclick=()=>{ed.notes.splice(+b.dataset.ntx,1);redo()});
   panel.querySelectorAll('[data-lt]').forEach(el=>el.oninput=()=>{ed.links[+el.dataset.lt].text=el.value;touched();paintBig()});
   panel.querySelectorAll('[data-lx]').forEach(b=>b.onclick=()=>delLink(+b.dataset.lx));
+  panel.querySelectorAll('[data-pt]').forEach(el=>{const i=+el.dataset.pt;el.oninput=()=>{ed.pins[i].text=el.value;touched();paintBig()};el.onfocus=()=>{if(st.vsel!=='pin|'+i){st.vsel='pin|'+i;paintBig()}}});
+  panel.querySelectorAll('[data-ptx]').forEach(b=>b.onclick=()=>{const i=+b.dataset.ptx;ed.pins.splice(i,1);
+    /* keys follow the list order: drop this one's look and lines, shift the later ones down */
+    const re=k=>{const m=/^pin\|(\d+)$/.exec(k);if(!m)return k;const j=+m[1];return j===i?null:j>i?'pin|'+(j-1):k};
+    if(ed.look){const L={};for(const k in ed.look){const n=re(k);if(n)L[n]=ed.look[k]}ed.look=L}
+    if(ed.links)ed.links=ed.links.filter(l=>re(l.a)&&re(l.b)).map(l=>({...l,a:re(l.a),b:re(l.b)}));st.vsel=null;selLink=null;redo()});
   pointsWire()}
 function pointsWire(){lookWire();
   if($('ln-del')){const c=E(),l=c.links[selLink],up=()=>{touched();paintBig()};
