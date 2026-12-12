@@ -11,7 +11,7 @@ Everything runs in the browser. There is no build step and no backend: plain HTM
 | Section | Page | What it does |
 |---|---|---|
 | Experiment | Live grid | The nine receivers of the 3 × 3 test grid, live from the Arduino (or a clearly marked simulation), with history and CSV export |
-| Experiment | Findings | Every saved surface test drawn as a glowing 3D trace with smoke (phase portrait, frequency sweep, down the corridor or spectrum rings; one per test or all overlaid), as a sheet or one big view to turn; points of interest (tone results labelled automatically, your own points with notes), filters, look controls and PNG export (black, white or transparent, up to 4×) |
+| Experiment | Findings | A chart builder (pick one measurement, one receiver, what goes across, optional lines, filters; save and edit charts) and visual views: Every saved surface test drawn as a glowing 3D trace with smoke (phase portrait, frequency sweep, down the corridor or spectrum rings; one per test or all overlaid), as a sheet or one big view to turn; points of interest (tone results labelled automatically, your own points with notes), filters, look controls and PNG export (black, white or transparent, up to 4×) |
 | Builder | Voronoi builder | Voronoi cells as a steel pole frame. Grow new cells off faces, poke faces, add poles, drag joints, skin faces (fabric or a tested façade), remove poles and joints, mirror, jitter and save shapes; shows pole lengths, angles, face sides and cell volumes. A Network mode places units on the real Poblenou plot with a void between them |
 
 Interface sounds (twist, fill, page changes) are synthesised in the browser and can be switched off with the **Sound** button in the header.
