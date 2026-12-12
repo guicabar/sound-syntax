@@ -1,5 +1,5 @@
 "use strict";
-/* Experiment > Findings: every saved surface test drawn as a glowing trace with smoke, a sheet of small multiples
+/* Experiment > Findings: every saved surface test drawn as a glowing trace in a mist of grains, a sheet of small multiples
    (like a page of attractors), one opens big to orbit. Two ways to draw a test:
      phase   phase portrait: X = middle receiver dB, Y = far receiver dB, Z = time, from the live readings (~8 a second)
      sweep   frequency sweep: X = tone (or sound), Y = dB above background or reduction vs bare, Z = round; one line per
@@ -43,7 +43,7 @@ async function load(){try{const d=await db();tests=await new Promise((res,rej)=>
 let tests=[],loaded=false;
 
 const DEF={map:'phase',measure:'above',off:[],geo:[],mat:[],src:[],koff:[],mics:['mid','far'],bgPhase:false,
-  smooth:.85,depth:.6,glow:1,width:1,smoke:.6,colour:'white',same:false,axes:true,spin:false,cols:3,bg:'black',scale:2,yaw:.45,pitch:.2,zoom:1};
+  smooth:.85,depth:.6,glow:.45,width:.8,haze:0,mist:1,dust:.6,grain:1,drift:false,colour:'white',same:false,axes:true,spin:false,cols:3,bg:'black',scale:2,yaw:.45,pitch:.2,zoom:1};
 let st={...DEF};
 try{const o=JSON.parse(localStorage.getItem(KEY)||'null');if(o)st=Object.assign(st,o)}catch(e){}
 let saveT=0;const save=()=>{clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}},250)};
@@ -96,6 +96,8 @@ function rangesFor(b){if(!st.same)return b.rng;const all=shownTests().map(built)
 const FILTER=(()=>{try{return'filter' in document.createElement('canvas').getContext('2d')}catch(e){return false}})();
 const sprite=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),gr=g.createRadialGradient(32,32,0,32,32,32);
   gr.addColorStop(0,'rgba(255,255,255,1)');gr.addColorStop(.4,'rgba(255,255,255,.35)');gr.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=gr;g.fillRect(0,0,64,64);return c})();
+const spriteDk=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),gr=g.createRadialGradient(32,32,0,32,32,32);
+  gr.addColorStop(0,'rgba(20,20,24,1)');gr.addColorStop(.4,'rgba(20,20,24,.35)');gr.addColorStop(1,'rgba(20,20,24,0)');g.fillStyle=gr;g.fillRect(0,0,64,64);return c})();
 let offC=null;const off=(w,h)=>{if(!offC)offC=document.createElement('canvas');if(offC.width!==w||offC.height!==h){offC.width=w;offC.height=h}return offC};
 const rnd=seed=>()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
 /* a smooth curve through the points (Catmull-Rom), n steps per span */
@@ -105,45 +107,64 @@ function spline(P,n){if(P.length<3||n<2)return P;const out=[];
       out.push([f(p0[0],p1[0],p2[0],p3[0]),f(p0[1],p1[1],p2[1],p3[1]),f(p0[2],p1[2],p2[2],p3[2]),p1[3]])}}
   out.push(P[P.length-1]);return out}
 
-/* draws test t into ctx (W × H device pixels). o: {pr: pixels per css px, bg: 'black'|'clear', axes, cam} */
+/* draws test t into ctx (W × H device pixels). o: {pr: pixels per css px, bg: 'black'|'white'|'clear', axes, cam}.
+   On white the lines are ink and everything darkens (multiply) instead of adding light */
 function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;ctx.filter='none';
-  ctx.clearRect(0,0,W,H);if(o.bg==='black'){ctx.fillStyle='#000';ctx.fillRect(0,0,W,H)}
+  ctx.clearRect(0,0,W,H);const lt=o.bg==='white',ADD=lt?'multiply':'lighter',INK=lt?'#111114':'#F2F1EC';if(o.bg!=='clear'){ctx.fillStyle=lt?'#fff':'#000';ctx.fillRect(0,0,W,H)}
   const u=Math.min(W,H)/400,fs=Math.max(10*o.pr,11*u),b=built(t);
   const fr=o.axes?{x:fs*2.9,y:fs*.7,w:W-fs*2.9-fs*.7,h:H-fs*.7-fs*2.4}:{x:0,y:0,w:W,h:H};
   if(b.none){ctx.fillStyle='#77767A';ctx.font=`${fs}px "Space Grotesk",sans-serif`;ctx.textAlign='center';ctx.fillText(b.none,fr.x+fr.w/2,fr.y+fr.h/2)}
   else{const rg=rangesFor(b),nx=v=>(v-rg.x[0])/(rg.x[1]-rg.x[0])*2-1,ny=v=>(v-rg.y[0])/(rg.y[1]-rg.y[0])*2-1,nz=v=>((v-rg.z[0])/(rg.z[1]-rg.z[0])*2-1)*st.depth;
     const cyw=Math.cos(cam.yaw),syw=Math.sin(cam.yaw),cp=Math.cos(cam.pitch),sp=Math.sin(cam.pitch),R=Math.min(fr.w,fr.h)*.42*(cam.zoom||1),cx=fr.x+fr.w/2,cy=fr.y+fr.h/2;
     const P=([x,y,z,c])=>{const x1=x*cyw+z*syw,z1=-x*syw+z*cyw,y1=y*cp-z1*sp,z2=y*sp+z1*cp,k=3.4/(3.4+z2);return[cx+x1*k*R,cy-y1*k*R,Math.max(0,Math.min(1,(1.7-z2)/3.4)),c]};
-    const n=st.map==='sweep'?14:3,lines=b.strands.map(s=>spline(s.map(p=>[nx(p[0]),ny(p[1]),nz(p[2]),p[3]]),n).map(P));
+    const n=st.map==='sweep'?14:3,L3=b.strands.map(s=>spline(s.map(p=>[nx(p[0]),ny(p[1]),nz(p[2]),p[3]]),n)),lines=L3.map(L=>L.map(P));
     ctx.save();ctx.beginPath();ctx.rect(fr.x,fr.y,fr.w,fr.h);ctx.clip();ctx.lineCap=ctx.lineJoin='round';
     /* segments grouped by colour and depth band: nearer = brighter and a little wider */
     const groups=new Map();
     for(const L of lines)for(let i=0;i<L.length-1;i++){const a=L[i],c=L[i+1],band=Math.min(4,Math.floor((a[2]+c[2])/2*5)),key=a[3]+'|'+band;
       let g=groups.get(key);if(!g){g={col:a[3],band,segs:[]};groups.set(key,g)}g.segs.push(a,c)}
-    const stroke=(g2,wMul,aMul)=>{for(const g of groups.values()){const near=(g.band+.5)/5;g2.strokeStyle=g.col;g2.globalAlpha=Math.min(1,aMul*(.25+.75*near));
+    const stroke=(g2,wMul,aMul)=>{for(const g of groups.values()){const near=(g.band+.5)/5;g2.strokeStyle=lt&&g.col==='#F2F1EC'?'#111114':g.col;g2.globalAlpha=Math.min(1,aMul*(.25+.75*near));
       g2.lineWidth=Math.max(.5,st.width*u*wMul*(.6+.7*near));g2.beginPath();let lx=NaN,ly=NaN;
       for(let i=0;i<g.segs.length;i+=2){const a=g.segs[i],c=g.segs[i+1];if(a[0]!==lx||a[1]!==ly)g2.moveTo(a[0],a[1]);g2.lineTo(c[0],c[1]);lx=c[0];ly=c[1]}g2.stroke()}};
-    /* smoke: the trace blurred and drifted down-right, plus soft dust along it */
-    if(st.smoke>0){const oc=off(W,H),g2=oc.getContext('2d');g2.setTransform(1,0,0,1,0,0);g2.globalCompositeOperation='source-over';g2.globalAlpha=1;g2.clearRect(0,0,W,H);
-      g2.globalCompositeOperation='lighter';g2.lineCap=g2.lineJoin='round';stroke(g2,5,.09);ctx.globalCompositeOperation='lighter';
-      if(FILTER){ctx.filter=`blur(${Math.round(16*u)}px)`;ctx.globalAlpha=Math.min(1,st.smoke);ctx.drawImage(oc,9*u,12*u);
-        ctx.filter=`blur(${Math.round(5*u)}px)`;ctx.globalAlpha=Math.min(1,st.smoke*.6);ctx.drawImage(oc,0,0);ctx.filter='none'}
-      else{ctx.globalAlpha=Math.min(1,st.smoke*.5);ctx.drawImage(oc,4*u,6*u)}
-      const r=rnd(t.id*977+7),sz=7*u;ctx.globalAlpha=Math.min(1,.05*st.smoke);
-      for(const L of lines){const step=Math.max(1,Math.floor(L.length/160));for(let i=0;i<L.length;i+=step){const p=L[i];
-        for(let j=0;j<2;j++){const gx=(r()+r()+r()-1.5)*14*u,gy=(r()+r()+r()-1.5)*14*u,d=r()*16*u;ctx.drawImage(sprite,p[0]+gx+d*.6-sz,p[1]+gy+d*.8-sz,sz*2,sz*2)}}}}
+    /* haze: the trace blurred and drifted down-right */
+    if(st.haze>0){const oc=off(W,H),g2=oc.getContext('2d');g2.setTransform(1,0,0,1,0,0);g2.globalCompositeOperation='source-over';g2.globalAlpha=1;g2.clearRect(0,0,W,H);
+      g2.globalCompositeOperation=lt?'source-over':'lighter';g2.lineCap=g2.lineJoin='round';stroke(g2,5,.09);ctx.globalCompositeOperation=ADD;
+      if(FILTER){ctx.filter=`blur(${Math.round(16*u)}px)`;ctx.globalAlpha=Math.min(1,st.haze);ctx.drawImage(oc,9*u,12*u);
+        ctx.filter=`blur(${Math.round(5*u)}px)`;ctx.globalAlpha=Math.min(1,st.haze*.6);ctx.drawImage(oc,0,0);ctx.filter='none'}
+      else{ctx.globalAlpha=Math.min(1,st.haze*.5);ctx.drawImage(oc,4*u,6*u)}}
+    /* mist, as on the cover: thousands of one-pixel grains in 3D, packed on the trace, and dust blowing off it to the
+       right and fading. Placed in data space, so it turns with the view; o.time moves the dust along (Drift) */
+    if(st.mist>0){const r=rnd(t.id*131+3),all=L3.flat(),np=all.length,area=fr.w*fr.h/(o.pr*o.pr),N=Math.min(o.live?150000:600000,Math.round(st.mist*area*(o.live?.18:.3))),T=o.time||0;
+      /* the grains go into a pixel buffer (alpha, and colour when not one colour), then onto the picture in one go */
+      const ds=Math.max(1,Math.round(o.pr*st.grain)),x0=Math.floor(fr.x),y0=Math.floor(fr.y),bw=Math.ceil(fr.w),bh=Math.ceil(fr.h),A=new Float32Array(bw*bh);
+      const ink=c=>lt&&c==='#F2F1EC'?'#111114':c,rgbOf=new Map(),mono=new Set(all.map(p=>p[3])).size===1,C=mono?null:new Float32Array(bw*bh*3),g=()=>r()+r()+r()-1.5;
+      const rgb=c=>{let v=rgbOf.get(c);if(!v){const h=ink(c);v=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));rgbOf.set(c,v)}return v};
+      const k0=(lt?.34:.26)*(o.live?2.2:1)/(ds*ds)*Math.max(1,ds*.6);
+      for(let i=0;i<N;i++){const k=Math.floor(r()*(np-1)),a=all[k],c=all[k+1],f=r();let x=a[0]+(c[0]-a[0])*f,y=a[1]+(c[1]-a[1])*f,z=a[2]+(c[2]-a[2])*f,al;
+        if(r()<st.dust*.6){const s0=r(),s1=r(),l=((s0+T*(.03+.05*s1))%1+1)%1;   /* dust: how far along its drift, 0..1 */
+          x+=(1+s1*1.7)*.5*l*l+g()*.08*l;y+=(.3*(s0-.5)+.22*l)*.5*l*l+Math.sin(l*7+s0*30)*.06*l;z+=(s1-.5)*.45*l*l+Math.cos(l*5+s1*20)*.06*l;
+          al=(1-l)*Math.min(1,l/.07)*1.5}
+        else{const sp=.008+.06*Math.pow(r(),3);x+=g()*sp;y+=g()*sp;z+=g()*sp;al=.6}
+        const q=P([x,y,z,a[3]]),px=Math.floor(q[0])-x0,py=Math.floor(q[1])-y0;if(px<0||py<0||px+ds>bw||py+ds>bh)continue;
+        const w=al*(.35+.65*q[2])*k0,cl=C?rgb(a[3]):null;
+        for(let yy=0;yy<ds;yy++)for(let xx=0;xx<ds;xx++){const j=(py+yy)*bw+px+xx;A[j]+=w;if(C){C[3*j]+=cl[0]*w;C[3*j+1]+=cl[1]*w;C[3*j+2]+=cl[2]*w}}}
+      const img=new ImageData(bw,bh),d=img.data,one=mono?rgb(all[0][3]):null;
+      for(let j=0;j<A.length;j++){const v=A[j];if(!v)continue;const q=4*j;
+        if(C){d[q]=C[3*j]/v;d[q+1]=C[3*j+1]/v;d[q+2]=C[3*j+2]/v}else{d[q]=one[0];d[q+1]=one[1];d[q+2]=one[2]}d[q+3]=255*(1-Math.exp(-v))}
+      const oc=off(bw,bh),g2=oc.getContext('2d');g2.putImageData(img,0,0);
+      ctx.globalCompositeOperation=lt?'source-over':'lighter';ctx.globalAlpha=1;ctx.drawImage(oc,x0,y0)}
     /* lines: a wide faint glow, then the crisp trace */
-    ctx.globalCompositeOperation='lighter';stroke(ctx,3.2,.12*st.glow);stroke(ctx,1,.85*st.glow);ctx.restore();
-    if(o.axes){ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;ctx.fillStyle='#F2F1EC';ctx.font=`${fs*.82}px "Space Grotesk",sans-serif`;
+    ctx.globalCompositeOperation=ADD;stroke(ctx,3.2,.12*st.glow);stroke(ctx,1,.85*st.glow);ctx.restore();
+    if(o.axes){ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;ctx.fillStyle=INK;ctx.font=`${fs*.82}px "Space Grotesk",sans-serif`;
       const f=v=>Math.abs(v)>=100?Math.round(v):Math.round(v*10)/10,ax=b.ax,yb=fr.y+fr.h+fs*1.05;
       ctx.textAlign='left';ctx.fillText(ax.x0!=null?ax.x0:f(rg.x[0]),fr.x,yb);ctx.textAlign='right';ctx.fillText(ax.x1!=null?ax.x1:f(rg.x[1]),fr.x+fr.w,yb);
       ctx.textAlign='right';ctx.fillText(f(rg.y[1]),fr.x-fs*.35,fr.y+fs*.75);ctx.fillText(f(rg.y[0]),fr.x-fs*.35,fr.y+fr.h);
       ctx.font=`700 ${fs*.82}px "Space Grotesk",sans-serif`;ctx.textAlign='center';ctx.fillText(ax.x,fr.x+fr.w/2,yb+fs*.15);
       ctx.save();ctx.translate(fr.x-fs*1.1,fr.y+fr.h/2);ctx.rotate(-Math.PI/2);ctx.fillText(ax.y,0,0);ctx.restore();
-      if(st.depth>0){ctx.font=`${fs*.72}px "Space Grotesk",sans-serif`;ctx.textAlign='right';ctx.fillStyle='#8d8c92';ctx.fillText(`Z: ${ax.z.split(' ')[0]} ${f(rg.z[0]+(st.map==='sweep'?1:0))}–${f(rg.z[1]+(st.map==='sweep'?1:0))}${ax.z.split(' ')[1]?' '+ax.z.split(' ')[1]:''}`,fr.x+fr.w-fs*.5,fr.y+fs*1.2)}}}
-  if(o.axes){ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;ctx.strokeStyle='#F2F1EC';ctx.lineWidth=Math.max(1,o.pr);ctx.strokeRect(fr.x,fr.y,fr.w,fr.h);
-    ctx.fillStyle='#fff';ctx.textAlign='left';ctx.font=`700 ${fs*1.15}px "Space Grotesk",sans-serif`;ctx.fillText(tag(t),fr.x+fs*.6,fr.y+fs*1.5);
-    ctx.font=`${fs*.72}px "Space Grotesk",sans-serif`;ctx.fillStyle='#c9c8c2';ctx.fillText(setupTxt(t.setup)+(kindOf(t)==='sound'?' · speaker':''),fr.x+fs*.6,fr.y+fs*2.5)}
+      if(st.depth>0){ctx.font=`${fs*.72}px "Space Grotesk",sans-serif`;ctx.textAlign='right';ctx.fillStyle=lt?'#6b6a70':'#8d8c92';ctx.fillText(`Z: ${ax.z.split(' ')[0]} ${f(rg.z[0]+(st.map==='sweep'?1:0))}–${f(rg.z[1]+(st.map==='sweep'?1:0))}${ax.z.split(' ')[1]?' '+ax.z.split(' ')[1]:''}`,fr.x+fr.w-fs*.5,fr.y+fs*1.2)}}}
+  if(o.axes){ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;ctx.strokeStyle=INK;ctx.lineWidth=Math.max(1,o.pr);ctx.strokeRect(fr.x,fr.y,fr.w,fr.h);
+    ctx.fillStyle=lt?'#000':'#fff';ctx.textAlign='left';ctx.font=`700 ${fs*1.15}px "Space Grotesk",sans-serif`;ctx.fillText(tag(t),fr.x+fs*.6,fr.y+fs*1.5);
+    ctx.font=`${fs*.72}px "Space Grotesk",sans-serif`;ctx.fillStyle=lt?'#55545a':'#c9c8c2';ctx.fillText(setupTxt(t.setup)+(kindOf(t)==='sound'?' · speaker':''),fr.x+fs*.6,fr.y+fs*2.5)}
   ctx.restore()}
 
 /* ---------------------------------------------------------------- stage */
@@ -175,8 +196,9 @@ document.addEventListener('mouseover',e=>{const el=on&&e.target.closest&&e.targe
   const[a,b]=el.dataset.ft.split('|');ftip.innerHTML=`<b>${a}</b>${b||''}`;ftip.hidden=false;const r=el.getBoundingClientRect();
   ftip.style.left=Math.max(8,Math.min(innerWidth-290,r.left-60))+'px';ftip.style.top=(r.bottom+8+ftip.offsetHeight>innerHeight?r.top-ftip.offsetHeight-8:r.bottom+8)+'px'});
 
-let on=false,big=null,drag=null,dirty=true,lastSpin=0;
+let driftT=0,on=false,big=null,drag=null,dirty=true,lastSpin=0;
 const view=makeView([0,0,10],[0,0,0]);
+const scr=()=>st.bg==='white'?'white':'black';   /* on screen: white when the picture is white, otherwise black */
 const dpr=()=>Math.min(2,window.devicePixelRatio||1);
 function layout(){if(!on)return;
   if(!loaded){host.innerHTML='<div class="fd-empty">Loading the saved tests…</div>';return}
@@ -188,8 +210,8 @@ function layout(){if(!on)return;
     $('fd-back').onclick=()=>{big=null;layout();text()};$('fd-prev').onclick=()=>step(-1);$('fd-next').onclick=()=>step(1);
     const bc=host.querySelector('.fd-bc');
     bc.onpointerdown=e=>{drag={x:e.clientX,y:e.clientY,yaw:st.yaw,pitch:st.pitch};bc.setPointerCapture(e.pointerId)};
-    bc.onpointermove=e=>{if(!drag)return;st.yaw=drag.yaw+(e.clientX-drag.x)*.008;st.pitch=Math.max(-1.5,Math.min(1.5,drag.pitch+(e.clientY-drag.y)*.008));paintBig()};
-    bc.onpointerup=bc.onpointercancel=()=>{if(drag){drag=null;save();dirty=true}};
+    bc.onpointermove=e=>{if(!drag)return;st.yaw=drag.yaw+(e.clientX-drag.x)*.008;st.pitch=Math.max(-1.5,Math.min(1.5,drag.pitch+(e.clientY-drag.y)*.008));paintBig(true)};
+    bc.onpointerup=bc.onpointercancel=()=>{if(drag){drag=null;save();dirty=true;paintBig()}};
     bc.onwheel=e=>{e.preventDefault();st.zoom=Math.max(.4,Math.min(4,st.zoom*Math.exp(-e.deltaY*.0015)));paintBig();save();dirty=true};
     bc.ondblclick=()=>{st.yaw=DEF.yaw;st.pitch=DEF.pitch;st.zoom=1;paintBig();save();dirty=true};
     paintBig();return}
@@ -199,10 +221,10 @@ function layout(){if(!on)return;
   requestAnimationFrame(paintGrid)}
 function paintGrid(){if(!on||big!=null)return;const T=shownTests();
   host.querySelectorAll('.fd-cell').forEach(c=>{const t=T.find(x=>x.id===+c.dataset.id);if(!t)return;const cv=c.querySelector('canvas'),p=dpr(),w=Math.round(c.clientWidth*p),h=Math.round(c.clientHeight*p);
-    if(!w||!h)return;if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}draw(cv.getContext('2d'),w,h,t,{pr:p,bg:'black',axes:st.axes})});
+    if(!w||!h)return;if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}draw(cv.getContext('2d'),w,h,t,{pr:p,bg:scr(),axes:st.axes})});
   dirty=false}
-function paintBig(){const bc=host.querySelector('.fd-bc');if(!bc)return;const cv=bc.querySelector('canvas'),p=dpr(),w=Math.round(bc.clientWidth*p),h=Math.round(bc.clientHeight*p);
-  if(!w||!h)return;if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}draw(cv.getContext('2d'),w,h,tests.find(x=>x.id===big),{pr:p,bg:'black',axes:st.axes})}
+function paintBig(live){const bc=host.querySelector('.fd-bc');if(!bc)return;const cv=bc.querySelector('canvas'),p=dpr(),w=Math.round(bc.clientWidth*p),h=Math.round(bc.clientHeight*p);
+  if(!w||!h)return;if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}draw(cv.getContext('2d'),w,h,tests.find(x=>x.id===big),{pr:p,bg:scr(),axes:st.axes,time:driftT,live:!!live})}
 function step(d){const T=shownTests(),i=T.findIndex(t=>t.id===big);if(T[i+d]){big=T[i+d].id;layout();text()}}
 const repaint=()=>{if(big!=null)paintBig();else paintGrid()};
 new ResizeObserver(()=>{if(on)repaint()}).observe(host);
@@ -212,13 +234,13 @@ addEventListener('keydown',e=>{if(!on||big==null||e.target.tagName==='INPUT')ret
 function download(cv,file){cv.toBlob(b=>{if(!b)return;const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=file;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)},'image/png')}
 const stamp=()=>new Date().toISOString().slice(0,16).replace(/[:T]/g,'-');
 function saveOne(){const t=tests.find(x=>x.id===big);if(!t)return;const bc=host.querySelector('.fd-bc'),k=st.scale,w=Math.round(bc.clientWidth*k),h=Math.round(bc.clientHeight*k);
-  const cv=document.createElement('canvas');cv.width=w;cv.height=h;draw(cv.getContext('2d'),w,h,t,{pr:k,bg:st.bg,axes:st.axes});
+  const cv=document.createElement('canvas');cv.width=w;cv.height=h;draw(cv.getContext('2d'),w,h,t,{pr:k,bg:st.bg,axes:st.axes,time:driftT});
   download(cv,`findings-${tag(t)}-${st.map}-${st.bg}-${k}x-${stamp()}.png`)}
 function saveSheet(){const T=shownTests();if(!T.length)return;const cols=Math.min(st.cols,T.length),rows=Math.ceil(T.length/cols);
   /* each cell 400 px × size, kept under the browser's largest canvas (16,000 px a side) */
   const cell=Math.floor(Math.min(400*st.scale,15000/cols,15000/rows)),gap=Math.round(cell*.02),k=cell/400*Math.max(1,st.scale/2);
   const cv=document.createElement('canvas');cv.width=cols*cell+(cols-1)*gap;cv.height=rows*cell+(rows-1)*gap;const g=cv.getContext('2d');
-  if(st.bg==='black'){g.fillStyle='#000';g.fillRect(0,0,cv.width,cv.height)}
+  if(st.bg!=='clear'){g.fillStyle=st.bg==='white'?'#fff':'#000';g.fillRect(0,0,cv.width,cv.height)}
   const one=document.createElement('canvas');one.width=one.height=cell;
   T.forEach((t,i)=>{draw(one.getContext('2d'),cell,cell,t,{pr:k,bg:st.bg,axes:st.axes});g.drawImage(one,(i%cols)*(cell+gap),Math.floor(i/cols)*(cell+gap))});
   download(cv,`findings-sheet-${st.map}-${st.bg}-${st.scale}x-${stamp()}.png`)}
@@ -250,14 +272,17 @@ function text(){if(!on)return;const T=shownTests(),ph=st.map==='phase';
   <h3>Look</h3>
   ${ph?sl('fd-sm','Smoothing',0,.97,.01,st.smooth,'Averages each reading with the ones before it, so the trace flows in loops instead of jitter. 0 = raw readings.',v=>(+v).toFixed(2)):''}
   ${sl('fd-dp','Depth',0,1,.05,st.depth,'How far the third axis (time or round) is pulled out. 0 = flat, like a 2D plot.',v=>(+v).toFixed(2))}
-  ${sl('fd-gl','Lines',0.2,2,.05,st.glow,'How bright the lines are.',v=>(+v).toFixed(2))}
+  ${sl('fd-gl','Lines',0,2,.05,st.glow,'How bright the lines are. 0 = mist only.',v=>(+v).toFixed(2))}
   ${sl('fd-lw','Line width',0.3,3,.05,st.width,'Thickness of the lines.',v=>(+v).toFixed(2))}
-  ${sl('fd-sk','Smoke',0,1.5,.05,st.smoke,'The soft haze around the trace. 0 = clean lines only.',v=>(+v).toFixed(2))}
+  ${sl('fd-mi','Mist',0,3,.05,st.mist,'Tiny grains of light packed along the trace, like the cover. 0 = no mist.',v=>(+v).toFixed(2))}
+  ${sl('fd-du','Dust',0,1,.05,st.dust,'How much of the mist blows off the trace to the right and fades.',v=>(+v).toFixed(2))}
+  ${sl('fd-gr','Grain',.5,4,.25,st.grain,'Size of each grain, in screen pixels (saved pictures keep the same look at any size).',v=>(+v).toFixed(2))}
+  ${sl('fd-hz','Haze',0,1.5,.05,st.haze,'A soft blurred glow behind the trace (the earlier smoke). 0 = off.',v=>(+v).toFixed(2))}
   ${sl('fd-cl','Columns',1,6,1,st.cols,'Tests per row on the sheet (and in the saved sheet).')}
   <div class="fd-chips" id="fd-col"><small>Colour</small>${chip('col','white','White',st.colour==='white','White lines, like a print.')}${chip('col','tone','By tone',st.colour==='tone','Each tone or sound its own colour.')}${ph?'':chip('col','receiver','By receiver',st.colour==='receiver','Middle teal, far pink.')}${chip('col','facade','By façade',st.colour==='facade','The façade colours used on the surface page.')}</div>
-  <div class="row">${tog('fd-same','Same scale',st.same,'Every test drawn on the same axes, so sizes can be compared. Off = each test fills its own frame.')}${tog('fd-axes','Axes and labels',st.axes,'The frame, axis names, numbers and test name. Off = the trace alone, also in saved pictures.')}${tog('fd-spin','Turn slowly',st.spin,'Turns the open test slowly (in the big view only).')}<button id="fd-ang" ${tt('Reset angle','Back to the starting view. Turning the big view also turns the sheet, so saved sheets match it.')}>Reset angle</button></div>
+  <div class="row">${tog('fd-same','Same scale',st.same,'Every test drawn on the same axes, so sizes can be compared. Off = each test fills its own frame.')}${tog('fd-axes','Axes and labels',st.axes,'The frame, axis names, numbers and test name. Off = the trace alone, also in saved pictures.')}${tog('fd-spin','Turn slowly',st.spin,'Turns the open test slowly (in the big view only).')}${tog('fd-drift','Drift',st.drift,'The dust keeps blowing off the open test (big view only), like the cover.')}<button id="fd-ang" ${tt('Reset angle','Back to the starting view. Turning the big view also turns the sheet, so saved sheets match it.')}>Reset angle</button></div>
   <h3>Picture</h3>
-  <div class="fd-chips"><small>Background</small>${chip('bg','black','Black',st.bg==='black','Saved on black, like the screen.')}${chip('bg','clear','Transparent',st.bg==='clear','Saved with no background: only the lines and smoke, to lay over other images (screen or add blend mode works best).')}</div>
+  <div class="fd-chips"><small>Background</small>${chip('bg','black','Black',st.bg==='black','Saved on black, like the screen.')}${chip('bg','white','White',st.bg==='white','Dark ink lines and mist on white, for print and light layouts. The screen shows it too.')}${chip('bg','clear','Transparent',st.bg==='clear','Saved with no background: only the lines and smoke, to lay over other images (screen or add blend mode works best).')}</div>
   <div class="fd-chips"><small>Size</small>${[1,2,4].map(k=>chip('sc',k,k+'×',st.scale===k,k===1?'Same size as on screen.':k+'× the size on screen, for print. A big sheet is kept under 15,000 px a side.')).join('')}</div>
   <div class="fd-save">${big!=null?`<button class="pri" id="fd-one" ${tt('Save this view','A PNG of the open test, at the angle you turned it to.')}>Save this view</button>`:''}<button id="fd-sheet" ${T.length?'':'disabled'} ${tt('Save sheet','A PNG of every shown test side by side, in the columns above.')}>Save sheet · ${T.length}</button></div>
   <p style="font-size:11.5px;color:#77767A">Tests come from Live surface test and are kept in this browser. ${tests.length} saved. <button id="fd-reload" style="padding:2px 4px" ${tt('Reload','Read the saved tests again.')}>Reload</button></p>`;
@@ -277,9 +302,9 @@ function text(){if(!on)return;const T=shownTests(),ph=st.map==='phase';
   $('fd-all').onclick=()=>set('off',st.off.filter(id=>!tests.some(t=>t.id===id&&passes(t))));
   $('fd-none').onclick=()=>set('off',[...new Set([...st.off,...tests.filter(passes).map(t=>t.id)])]);
   if($('fd-bgp'))$('fd-bgp').onclick=()=>set('bgPhase',!st.bgPhase);
-  $('fd-ang').onclick=()=>{st.yaw=DEF.yaw;st.pitch=DEF.pitch;st.zoom=1;save();repaint()};$('fd-same').onclick=()=>set('same',!st.same);$('fd-axes').onclick=()=>set('axes',!st.axes);$('fd-spin').onclick=()=>set('spin',!st.spin);
+  if($('fd-drift'))$('fd-drift').onclick=()=>set('drift',!st.drift);$('fd-ang').onclick=()=>{st.yaw=DEF.yaw;st.pitch=DEF.pitch;st.zoom=1;save();repaint()};$('fd-same').onclick=()=>set('same',!st.same);$('fd-axes').onclick=()=>set('axes',!st.axes);$('fd-spin').onclick=()=>set('spin',!st.spin);
   /* sliders redraw as they move; smoothing also rebuilds the traces; columns re-lay the sheet */
-  for(const[id,k,re]of[['fd-sm','smooth',1],['fd-dp','depth'],['fd-gl','glow'],['fd-lw','width'],['fd-sk','smoke'],['fd-cl','cols',2]]){const el=$(id);if(!el)continue;
+  for(const[id,k,re]of[['fd-sm','smooth',1],['fd-dp','depth'],['fd-gl','glow'],['fd-lw','width'],['fd-mi','mist'],['fd-du','dust'],['fd-gr','grain'],['fd-hz','haze'],['fd-cl','cols',2]]){const el=$(id);if(!el)continue;
     el.oninput=()=>{st[k]=+el.value;$(id+'-o').textContent=k==='cols'?el.value:(+el.value).toFixed(2);save();if(re===1)cache.clear();if(re===2)layout();else repaint()}}
   if($('fd-one'))$('fd-one').onclick=saveOne;$('fd-sheet').onclick=saveSheet;$('fd-reload').onclick=()=>{loaded=false;layout();load()}}
 
@@ -287,5 +312,6 @@ PAGES.findings={view,drag:null,
   show(){on=true;host.hidden=false;document.documentElement.classList.add('pg-find');text();layout();load()},
   hide(){on=false;host.hidden=true;ftip.hidden=true;document.documentElement.classList.remove('pg-find')},
   trackers(){return[]},
-  tick(t){if(!on)return;if(st.spin&&big!=null&&!drag&&!reduceMotion){const dt=lastSpin?Math.min(.1,(t-lastSpin)/1000):0;st.yaw+=dt*.3;paintBig()}lastSpin=t}};
+  tick(t){if(!on)return;const dt=lastSpin?Math.min(.1,(t-lastSpin)/1000):0;lastSpin=t;
+    if(big!=null&&!drag&&!reduceMotion&&(st.spin||st.drift)){if(st.spin)st.yaw+=dt*.3;if(st.drift)driftT+=dt;paintBig(true)}}};
 })();
