@@ -1073,7 +1073,7 @@ const GENTIP={snake:'Starts on the ground, then grows off the last unit, turning
   greedy:'Tries several spots each step and keeps the biggest, lowest cell closest to the rest, filling the space from the bottom up.',
   spacious:'Only on open ground and roofs, always as far as possible from the other units, and never closer than Spacing.',
   random:'Each step picks a random spot (a face of a unit, open ground or a roof) and keeps the cell if it fits.',
-  clusters:'A new random cluster for each zone from its recipe (set in the Cluster tab), laid like bricks: side by side across the plot on the ground or the buildings, and each layer above sits in the dips between 2 or 3 clusters below, lowered until it is Spacing from them; lowest spot first, as high as needed (a warning above the Sagrada Família, 172.5 m). Then Fill pods single pods go into the gaps with the Greedy method.'};
+  clusters:'A new random cluster for each zone from its recipe (set in the Cluster tab), laid like bricks: side by side across the plot on the ground or the buildings, and each layer above sits in the dips between 2 or 3 clusters below, lowered until it is Spacing from them; lowest spot first, as high as needed (a warning above the Sagrada Família, 172.5 m). Then Fill pods: pods from your library (saved shapes and examples, the ones ticked in the Cluster tab) go into the gaps, lowest first.'};
 let gen=null;
 const topOf=u=>P3(u)[2]+Math.max(...u.V.map(q=>q[2])),baseOf=u=>P3(u)[2]+Math.min(...u.V.map(q=>q[2]));
 const centreOf=u=>{const F=footprint(u);return[F.reduce((a,q)=>a+q[0],0)/F.length,F.reduce((a,q)=>a+q[1],0)/F.length]};
@@ -1085,10 +1085,28 @@ function tryFace(ui,ci,fi){const f=st.net[ui].C[ci].F[fi],n=withUnit(st.net[ui],
 function tryAt(p){if(!p)return null;const k=obKind(p),base=k===1?obTop(p):0;if(k===0&&!roomy(p,0))return null;return fits(k===1?cellAt(p,base):k===0?groundCell(p):null)}
 const facesOf=ui=>st.net[ui].C.flatMap((c,ci)=>c.F.map((f,fi)=>[ci,fi]));
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+/* fill pods (user): real pods from the library (saved shapes and the program's examples, the ones ticked in the Cluster tab),
+   with their type, floors and people, at a random turn. A dozen tries a step, beside the clusters and pods already there
+   or on open ground or a roof, each lowered until it's the gap from what is below or beside it; like Greedy, the lowest
+   is kept, then the one closest to the middle */
+function libFill(){const P=cluPieces();if(!P.length)return null;const pc=P[Math.floor(Math.random()*P.length)],k=Math.floor(Math.random()*8),a=k*Math.PI/4,ca=Math.cos(a),sa=Math.sin(a);
+  const u0={...clone(pc.u),name:pc.name,type:pc.type};u0.V=u0.V.map(q=>[q[0]*ca-q[1]*sa,q[0]*sa+q[1]*ca,q[2]]);
+  u0.items=(u0.items||[]).map(it=>it.p?{...it,p:[it.p[0]*ca-it.p[1]*sa,it.p[0]*sa+it.p[1]*ca,it.p[2]],rot:((it.rot||0)+k*45)%360}:it);
+  const pr=Math.max(...u0.V.map(q=>Math.hypot(q[0],q[1]))),ph=Math.max(...u0.V.map(q=>q[2])),N=st.net;
+  const cen=N.length?N.map(centreOf).reduce((s2,q)=>[s2[0]+q[0]/N.length,s2[1]+q[1]/N.length],[0,0]):[0,0];
+  const mk=(p,z)=>({...u0,pos:[r4(p[0]),r4(p[1]),r4(z)]});let best=null;
+  for(let t=0;t<12;t++){let p,z;
+    if(N.length&&Math.random()<.75){const G=unitGeo(N[Math.floor(Math.random()*N.length)]),c=[0,1,2].map(i=>(G.lo[i]+G.hi[i])/2),R=Math.hypot(G.hi[0]-G.lo[0],G.hi[1]-G.lo[1])/2,th=Math.random()*Math.PI*2,el=Math.random()*1.3-.3,D=R+pr+st.gap;
+      p=[c[0]+Math.cos(th)*Math.cos(el)*D,c[1]+Math.sin(th)*Math.cos(el)*D];z=Math.max(0,c[2]+Math.sin(el)*D-ph/2)}
+    else{p=plotPoint(Math.random()<.5?'ground':'roof');if(!p)continue;z=obKind(p)===1?obTop(p):0}
+    const fl=obKind(p)===1?obTop(p):0;z=Math.max(z,fl);let u=mk(p,z);if(!unitOk(u)||clash3(u))continue;
+    let lo=fl,hi=z;if(!clash3(mk(p,lo)))hi=lo;else for(let it=0;it<7;it++){const mid=(lo+hi)/2;if(clash3(mk(p,mid)))lo=mid;else hi=mid}
+    u=mk(p,hi);const sc=Math.round(hi/3)*1000+Math.hypot(p[0]-cen[0],p[1]-cen[1]);if(!best||sc<best.sc)best={u,sc}}
+  return best?best.u:null}
 function genStep(){const m=st.genMethod,N=st.net.length;
   if(m==='clusters'){if(!gen.queue){const Z=Object.keys(st.zones),left=Z.map(z=>st.zones[z].n|0),q=[];while(left.some(x=>x>0))Z.forEach((z,i)=>{if(left[i]>0){q.push(z);left[i]--}});gen.queue=q;gen.placed=[];gen.k=0;gen.skipped=[];gen.madeC=0;gen.filled=0}
     /* then the gaps: single pods with the Greedy method */
-    if(gen.k>=gen.queue.length){if(gen.filled>=st.genFill){gen.fails=39;return null}const m0=st.genMethod,h0=st.maxH;st.genMethod='greedy';st.maxH=1e9;let c=null;try{c=genStep()}finally{st.genMethod=m0;st.maxH=h0}if(c)gen.filled++;return c}
+    if(gen.k>=gen.queue.length){if(gen.filled>=st.genFill){gen.fails=39;return null}const c=libFill();if(c)gen.filled++;return c}
     const zone=gen.queue[gen.k];if(!gen.next||gen.next.k!==gen.k)gen.next={zone,k:gen.k,units:zoneCluster(zone,Math.floor(Math.random()*1e6))};
     const units=gen.next.units;if(!units.length||N+units.length>MAXU){gen.k=gen.queue.length;return null}
     /* staggered like bricks (user): layer 1 is a staggered grid of spots over the plot, the biggest cluster's width plus
@@ -1185,7 +1203,7 @@ function renderNet(){const box=$('vb-net');if(!box)return;if(st.mode!=='network'
     <h3>Generate</h3>
     <div class="vb-seg" id="vb-gm">${Object.entries(GEN).map(([k,l])=>`<button data-v="${k}" aria-pressed="${k===st.genMethod}" data-tt="${l}|${esc(GENTIP[k])}">${l}</button>`).join('')}</div>
     ${st.genMethod==='clusters'?`<div class="vb-types">${Object.entries(st.zones).map(([k,z])=>`<div class="vb-n" style="margin:2px 0"><span style="flex:1">${z.label}</span><button data-zn="${k}" data-d="-1" aria-label="Fewer ${z.label} clusters">−</button><b>${z.n|0}</b><button data-zn="${k}" data-d="1" aria-label="More ${z.label} clusters">+</button><small style="width:52px;text-align:right;color:#77767A">clusters</small></div>`).join('')}</div>
-    <p class="vb-hint">${Object.values(st.zones).map(z=>`${z.label}: ${Object.entries(z.want).filter(([t,n])=>n).map(([t,n])=>n+' '+PODS[t].label.toLowerCase()).join(', ')}`).join('<br>')}<br>Edit these recipes in the Cluster tab (pick the zone at the top).</p>`:slider('vb-gn','Units',1,MAXU,1,st.genN)}${st.genMethod==='clusters'?slider('vb-gf','Fill pods',0,300,5,st.genFill)+`<p class="vb-hint">Clusters stack as high as they need; you get a warning above the Sagrada Família (${PLOT_MAXH} m).</p>`:slider('vb-gh','Max height',5,PLOT_MAXH,.5,st.maxH,' m')}${st.genMethod==='spacious'||st.genMethod==='clusters'?slider('vb-gs','Spacing',2,30,.5,st.spacing,' m'):''}
+    <p class="vb-hint">${Object.values(st.zones).map(z=>`${z.label}: ${Object.entries(z.want).filter(([t,n])=>n).map(([t,n])=>n+' '+PODS[t].label.toLowerCase()).join(', ')}`).join('<br>')}<br>Edit these recipes in the Cluster tab (pick the zone at the top).</p>`:slider('vb-gn','Units',1,MAXU,1,st.genN)}${st.genMethod==='clusters'?slider('vb-gf','Fill pods',0,300,5,st.genFill)+`<p class="vb-hint">Fill pods come from your library (the pieces ticked in the Cluster tab), with their floors and people. Clusters stack as high as they need; you get a warning above the Sagrada Família (${PLOT_MAXH} m).</p>`:slider('vb-gh','Max height',5,PLOT_MAXH,.5,st.maxH,' m')}${st.genMethod==='spacious'||st.genMethod==='clusters'?slider('vb-gs','Spacing',2,30,.5,st.spacing,' m'):''}
     <label class="vb-chk"><input type="checkbox" id="vb-gc" ${st.genClear?'checked':''}> Clear the network first</label>
     <div class="vb-seg"><button id="vb-go" class="${gen?'':''}" style="${gen?'':'background:#F2F1EC;color:#000;border-color:#F2F1EC;font-weight:700'}">${gen?'Stop':'Generate'}</button></div>
     ${gen?`<p class="vb-hint">Generating… ${gen.made} of ${gen.want}</p>`:''}
