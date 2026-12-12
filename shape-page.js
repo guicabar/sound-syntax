@@ -445,7 +445,7 @@ const TOOLS={   /* in order of use: the everyday tools first */
   poke:{name:'Poke',svg:'<path d="M2 12.5h12L8 3z"/><path d="M8 3v9.5M2 12.5l6-3 6 3"/>',tip:'Click a face: a new joint is pulled out of its centre (or pushed in) and the face becomes triangles. In / out sets how far.'},
   line:{name:'Line',svg:'<circle cx="3.5" cy="12.5" r="1.6"/><circle cx="12.5" cy="3.5" r="1.6"/><path d="M4.7 11.3l6.6-6.6"/>',tip:'Click two joints on the same face: a pole is added between them and the face splits in two.'},
   add:{name:'Add',svg:'<circle cx="8" cy="3" r="1.6"/><path d="M8 5v5M5.2 7h5.6M8 10l-2 4.5M8 10l2 4.5"/>',tip:'Click the ground or a floor to stand a 1.75 m person there, or click a wall to add a floor slab that fills the cell at a storey height.'},
-  remove:{name:'Remove',svg:'<path d="M3 4.5h10M6.3 4.5V3h3.4v1.5M4.4 4.5l.7 9h5.8l.7-9"/>',tip:'Click a pole (its two faces join into one), a joint (its poles reconnect to the nearest joint), or a person or floor to delete it.'};
+  remove:{name:'Remove',svg:'<path d="M3 4.5h10M6.3 4.5V3h3.4v1.5M4.4 4.5l.7 9h5.8l.7-9"/>',tip:'Click a pole (its two faces join into one), a joint (its poles reconnect to the nearest joint), or a person or floor to delete it.'}};
 const ticon=d=>`<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 /* panel tooltips: any element with data-tt="Title|text" */
 const ptt=document.createElement('div');ptt.className='vb-ptt';ptt.hidden=true;document.body.appendChild(ptt);
