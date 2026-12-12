@@ -138,7 +138,9 @@ function newCell(){let got=null;for(let v=0;v<40&&!got;v++)got=withFloor(rawCell
   const V=[],id=p=>{let i=V.findIndex(q=>len(sub(p,q))<1e-6);if(i<0){V.push(p);i=V.length-1}return i};
   const faces=got.F.map(P=>{const v=[];for(const p of P){const i=id(p);if(v[v.length-1]!==i)v.push(i)}if(v.length>1&&v[0]===v[v.length-1])v.pop();return v}).filter(v=>v.length>=3);
   st.V=V.map(p=>[r4(p[0]),r4(p[1]),r4(Math.max(0,p[2]))]);
-  st.C=[{F:faces.map(v=>({v,skin:null}))}];orient(st.C[0]);undo=[];return got.A>0}
+  st.C=[{F:faces.map(v=>({v,skin:null}))}];orient(st.C[0]);undo=[];
+  st.items=(st.items||[]).filter(it=>it.type!=='floor'||it.c<st.C.length);   /* floors of cells that are gone go too */
+  return got.A>0}
 
 /* ---------------------------------------------------------------- edits */
 function grow(ci,fi){if(twinOf(ci,fi))return'That face is already shared by two cells. Pick an outside face.';
@@ -321,11 +323,11 @@ function floorShape(it){const P=section(it.c,it.z);if(P.length<3||!(it.open>0))r
   const Q=cut(lo),E=Q.filter(p=>Math.abs(p[0]*n[0]+p[1]*n[1]-lo)<1e-6);return{P:Q,edge:E.length>=2?[E[0],E[E.length-1]]:null}}
 /* clear height under and over a floor in its cell: down to the floor below (or the cell's bottom), up to the floor above
    (or the cell's highest point) */
-function clear(it){const zs=[...new Set(st.C[it.c].F.flatMap(f=>f.v))].map(i=>st.V[i][2]),others=st.items.filter(o=>o!==it&&o.type==='floor'&&o.c===it.c).map(o=>o.z);
+function clear(it){if(!st.C[it.c])return{below:0,above:0};const zs=[...new Set(st.C[it.c].F.flatMap(f=>f.v))].map(i=>st.V[i][2]),others=st.items.filter(o=>o!==it&&o.type==='floor'&&o.c===it.c).map(o=>o.z);
   const below=Math.max(Math.min(...zs),...others.filter(z=>z<it.z)),above=Math.min(Math.max(...zs),...others.filter(z=>z>it.z).map(z=>z-SLAB));
   return{below:it.z-SLAB-below,above:above-it.z}}
 /* snap a height to whole storeys, staying inside the cell (lo..hi) */
-const cellZ=c=>{const zs=[...new Set(st.C[c].F.flatMap(f=>f.v))].map(i=>st.V[i][2]);return[Math.min(...zs)+.3,Math.max(...zs)-.3]};
+const cellZ=c=>{if(!st.C[c])return[0,0];const zs=[...new Set(st.C[c].F.flatMap(f=>f.v))].map(i=>st.V[i][2]);return[Math.min(...zs)+.3,Math.max(...zs)-.3]};
 const snapZ=(v,c)=>{const[lo,hi]=cellZ(c);if(!st.snap)return clamp(v,lo,hi);let z=Math.round(v/st.storey)*st.storey;if(z>hi)z-=st.storey;if(z<lo)z+=st.storey;return z<lo||z>hi?clamp(v,lo,hi):z};
 const tight=it=>{const c=clear(it);return c.below<st.minClear||c.above<st.minClear};
 function drawItems(){itemMeshes=[];
@@ -578,8 +580,9 @@ function renderStats(){const box=$('vb-stats');if(!box)return;const L=E.map(e=>l
 function saveShape(){const el=$('vb-name'),name=(el.value||'').trim()||'Shape '+(saved.length+1);
   saved.unshift({name,time:new Date().toISOString(),V:st.V,C:st.C,items:st.items});saved=saved.slice(0,40);if(!storeSaved()){saved.shift();hint('Not saved: this browser is out of space.');return}el.value='';renderSaved()}
 let armed=-1;
-function renderSaved(){const box=$('vb-list');if(!box)return;
-  box.innerHTML=saved.length?saved.map((s,i)=>`<li><button class="ld" data-i="${i}">${esc(s.name)}<small>${s.C.length} cell${s.C.length>1?'s':''} · ${new Date(s.time).toLocaleDateString()}</small></button><span></span><button class="dl${armed===i?' arm':''}" data-del="${i}" aria-label="Delete ${esc(s.name)}">${armed===i?'Delete?':'✕'}</button></li>`).join(''):'<li style="color:var(--mute);display:block">No saved shapes yet.</li>';
+function renderSaved(){const box=$('vb-list');if(!box)return;const EX=window.VB_EXAMPLES||[];
+  box.innerHTML=EX.map((s,i)=>`<li><button class="ld" data-ex="${i}" data-tt="${esc(s.name)}|${esc(s.about)}">${esc(s.name)}<small>example · ${s.C.length} cell${s.C.length>1?'s':''}</small></button><span></span><span></span></li>`).join('')+(saved.length?saved.map((s,i)=>`<li><button class="ld" data-i="${i}">${esc(s.name)}<small>${s.C.length} cell${s.C.length>1?'s':''} · ${new Date(s.time).toLocaleDateString()}</small></button><span></span><button class="dl${armed===i?' arm':''}" data-del="${i}" aria-label="Delete ${esc(s.name)}">${armed===i?'Delete?':'✕'}</button></li>`).join(''):'<li style="color:var(--mute);display:block">No saved shapes of your own yet.</li>');
+  box.querySelectorAll('[data-ex]').forEach(b=>b.onclick=()=>{const s=EX[+b.dataset.ex];keep();st.V=JSON.parse(JSON.stringify(s.V));st.C=JSON.parse(JSON.stringify(s.C));st.items=JSON.parse(JSON.stringify(s.items||[]));selA=null;selJ=null;selF=[];selI=null;hover=null;changed();if(st.vmode!=='persp')setView(st.vmode)});
   box.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{const s=saved[+b.dataset.i];keep();st.V=JSON.parse(JSON.stringify(s.V));st.C=JSON.parse(JSON.stringify(s.C));st.items=JSON.parse(JSON.stringify(s.items||[])).filter(it=>it.type==='person'||it.type==='floor');selA=null;hover=null;changed()});
   box.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{const i=+b.dataset.del;if(armed!==i){armed=i;renderSaved();return}armed=-1;saved.splice(i,1);storeSaved();renderSaved()})}
 function exportObj(){let s='# Sound Syntax Voronoi builder, metres, z up\n';st.V.forEach(p=>s+=`v ${p[0]} ${p[1]} ${p[2]}\n`);
