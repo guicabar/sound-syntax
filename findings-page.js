@@ -277,6 +277,7 @@ function buildChart(){const c=st.chart,{recs,skip}=chartRecords(c);if(!recs.leng
       const vs=recs.filter(r=>r[c.x]===x&&(c.by==='none'||r[c.by]===sv)).map(r=>r.v);if(!vs.length){cur=null;return}n+=vs.length;
       const v=mean(vs);if(!cur){cur=[];strands.push(cur)}cur.push([X(x,xi),v,si,col,{x,sv,n:vs.length}]);
       const key=x+'|'+sv,lk={...(c.lookAll||{}),...((c.look||{})[key]||{})};
+      if(c.nolabels&&((c.look||{})[key]||{}).label!==true)lk.label=false;   /* labels off for the chart, unless you turned this one back on */
       if(c.vals||(c.look||{})[key])autos.push({grp:'s'+si,nonum:true,key,look:lk,at:[X(x,xi),v,si],txt:`${v.toFixed(1)} dB · n ${vs.length}`})});
     if(c.by!=='none')legend.push([col,`${vName(c.by,sv)} · n ${n}`])});
   /* values you typed in: hollow squares, never joined to the measured lines or averaged with them */
@@ -760,7 +761,7 @@ function camWire(){const go=()=>{cache.clear();text();layout()};
     st.chart.view=keep.cv;delete keep.cv;Object.assign(st,keep);save();text();layout()}}
 function lookBox(key){const c=st.chart,own=(c.look||{})[key]||{},lk={...(c.lookAll||{}),...own};
   return`<div class="fd-sum fd-lookbox"><b>Look of this point</b><span style="font-size:11.5px;color:#8d8c92">Only how it is drawn: the value stays the same. Drag its label on the chart to move it.</span>
-   <div class="fd-chips"><small>Label</small>${tog('pl-on','Show label',lk.label!==false,'Show or hide this point\'s label.')}${tog('pl-addv','Add the value',!!lk.addv,'Put the value (and n) after your text.')}${own.dx!=null?'<button id="pl-pos">Reset position</button>':''}</div>
+   <div class="fd-chips"><small>Label</small>${tog('pl-on','Show label',lk.label!==false&&!(c.nolabels&&own.label!==true),'Show or hide this point\'s label.')}${tog('pl-addv','Add the value',!!lk.addv,'Put the value (and n) after your text.')}${own.dx!=null?'<button id="pl-pos">Reset position</button>':''}</div>
    <div class="fd-form"><label>Text<input id="pl-text" maxlength="60" placeholder="Default: value · n" value="${esc(lk.text||'')}"></label></div>
    ${sl('pl-lsize','Label size',.6,2.5,.05,lk.lsize||1,'Size of this label\'s text.',v=>(+v).toFixed(2))}
    <div class="fd-chips"><small>Label colour</small><button data-lc="" aria-pressed="${!lk.lcolor}">Same as point</button>${PCOLS.map(cl=>`<button data-lc="${cl}" aria-pressed="${lk.lcolor===cl}" aria-label="Label colour ${cl}" class="sw-b" style="--c:${cl}"></button>`).join('')}</div>
@@ -773,7 +774,7 @@ function lookBox(key){const c=st.chart,own=(c.look||{})[key]||{},lk={...(c.lookA
    <div class="row"><button id="pl-all" style="border:1px solid #55545a;color:#fff" ${tt('Apply to all points','Gives every point on this chart this marker, size, colour, emphasis and label style (not the text or position).')}>Apply to all points</button><button id="pl-reset">Reset this point</button>${c.lookAll?'<button id="pl-resetall">Reset all</button>':''}</div></div>`}
 function lookWire(){const c=st.chart,sel=st.selPt;if(!sel||!$('pl-on'))return;const key=sel.x+'|'+sel.sv,own=()=>((c.look=c.look||{})[key]=c.look[key]||{});
   const up=()=>{st.chartDirty=true;save();paintBig();text()},eff=()=>({...(c.lookAll||{}),...own()});
-  $('pl-on').onclick=()=>{own().label=eff().label===false;up()};$('pl-addv').onclick=()=>{own().addv=!eff().addv;up()};
+  $('pl-on').onclick=()=>{const on=eff().label!==false&&!(c.nolabels&&own().label!==true);own().label=!on;up()};$('pl-addv').onclick=()=>{own().addv=!eff().addv;up()};
   if($('pl-pos'))$('pl-pos').onclick=()=>{delete own().dx;delete own().dy;up()};
   $('pl-text').oninput=e=>{own().text=e.target.value;st.chartDirty=true;save();paintBig()};
   panel.querySelectorAll('[data-pm]').forEach(b=>b.onclick=()=>{own().marker=b.dataset.pm;up()});
@@ -816,7 +817,7 @@ function builderPanel(){const c=st.chart,{recs,skip}=buildChart(),sel=(id,val,op
    <label>Receiver${sel('cb-rec',c.y==='drop'?'both':c.rec,c.y==='drop'?[['both','Both (middle minus far)']]:[['far','Far (41.5 cm)'],['mid','Middle (20.5 cm)']],c.y==='drop')}</label>
    <label>Across (X)${sel('cb-x',c.x,Object.entries(VARS))}</label>
    <label>A line per${sel('cb-by',c.by,[['none','Nothing (one line)'],...Object.entries(VARS).filter(([k])=>k!==c.x)])}</label>
-   <div class="fd-chips"><small>View</small>${chip('cv','flat','Flat chart',c.view!=='3d','A plain 2D chart, front on.')}${chip('cv','3d','3D',c.view==='3d','Lines set apart in depth, one layer per line; drag to turn.')}${tog('cb-vals','Values on points',!!c.vals,'Each point labelled with its average and n (how many readings it averages).')}</div>
+   <div class="fd-chips"><small>View</small>${chip('cv','flat','Flat chart',c.view!=='3d','A plain 2D chart, front on.')}${chip('cv','3d','3D',c.view==='3d','Lines set apart in depth, one layer per line; drag to turn.')}${tog('cb-vals','Points',!!c.vals,'Show the points (markers and labels). Off = only the lines.')}${tog('cb-lbl','Labels',!c.nolabels,'Show the labels above the points. Off = markers only. A single label can still be turned back on in Look of this point.')}</div>
   </div>
   ${pointsBox(recs)}
   <h3>Filters · none picked = all</h3>
@@ -841,7 +842,7 @@ function builderPanel(){const c=st.chart,{recs,skip}=buildChart(),sel=(id,val,op
   $('cb-y').onchange=e=>{C.y=e.target.value;redo()};if(!$('cb-rec').disabled)$('cb-rec').onchange=e=>{C.rec=e.target.value;redo()};
   $('cb-x').onchange=e=>{C.x=e.target.value;if(C.by===C.x)C.by='none';redo()};$('cb-by').onchange=e=>{C.by=e.target.value;redo()};
   panel.querySelectorAll('[data-cv]').forEach(b=>b.onclick=()=>{C.view=b.dataset.cv;chartView();redo()});
-  $('cb-vals').onclick=()=>{C.vals=!C.vals;redo()};
+  $('cb-vals').onclick=()=>{C.vals=!C.vals;redo()};$('cb-lbl').onclick=()=>{C.nolabels=!C.nolabels;redo()};
   panel.querySelectorAll('[data-cf]').forEach(b=>b.onclick=()=>{const[v,x]=b.dataset.cf.split('|');C.f=C.f||CHF();const a=C.f[v]||[];C.f[v]=a.includes(x)?a.filter(y=>y!==x):[...a,x];redo()});
   panel.querySelectorAll('[data-ch]').forEach(b=>b.onclick=()=>{const id=b.dataset.ch,g=id[0]==='e'?CH_EX[+id.slice(1)]:charts[+id.slice(1)];
     st.chart={...CH_DEF0,...JSON.parse(JSON.stringify(g.spec)),f:{...CHF(),...((g.spec.f)||{})}};st.selPt=null;st.chartName=g.name;st.chartDirty=id[0]==='e';chartView();save();text();layout()});
