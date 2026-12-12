@@ -282,7 +282,7 @@ const YHELP={above:'What the receiver heard minus the room with the speaker sile
 /* a chart can carry its look (saved with it, applied when it is opened) */
 const CH_STYLE=['mist','dust','haze','glow','width','grain','grid','axes','bg','xlab','colors','theme'];
 const PRES={mist:0,dust:0,haze:0,glow:1.25,width:2.4,grain:1,grid:true,axes:true,bg:'white'};
-const pres=(name,spec,desc)=>({group:'pres',name,spec:{vals:true,nolabels:true,lookAll:{marker:'dot',size:.8},view:'flat',desc,...spec,style:PRES}});
+const pres=(name,spec,desc)=>({group:'pres',name,spec:{vals:true,nolabels:true,lookAll:{marker:'dot',size:.8},view:'flat',desc,...spec,f:{src:['tone'],...(spec.f||{})},style:PRES}});   /* buzzer tones only; tick Source to add the sounds */
 const CH_PRES=[
  pres('Spectrum · far end, per façade',{y:'above',rec:'far',x:'tone',by:'facade'},'How loud each tone was at the far end of the corridor (41.5 cm ≈ 7.2 m), one line per façade.\nLower = quieter.'),
  pres('Spectrum · façade effect',{y:'red',rec:'far',x:'tone',by:'facade'},'How much quieter each façade made the far end than bare pods, tone by tone.\nHigher = more sound blocked.'),
@@ -434,6 +434,9 @@ function drawIcon(ctx,v,k,x,y,s,o,ink,one){if(v==='setup'){v='facade';k=String(k
   else{ctx.restore();return false}
   ctx.restore();return true}
 
+/* backgrounds: black, white, or one of the palette's colours (text and icons go white on those) */
+const BGC={black:'#000',white:'#fff',blue:'#19398E',lightblue:'#7A90C4',orange:'#D97B42'};
+
 /* ---------------------------------------------------------------- drawing */
 const FILTER=(()=>{try{return'filter' in document.createElement('canvas').getContext('2d')}catch(e){return false}})();
 const sprite=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),gr=g.createRadialGradient(32,32,0,32,32,32);
@@ -457,7 +460,10 @@ function spline(P,n){if(P.length<3||n<2)return P;const out=[];
 /* draws test t into ctx (W × H device pixels). o: {pr: pixels per css px, bg: 'black'|'white'|'clear', axes, cam}.
    On white the lines are ink and everything darkens (multiply) instead of adding light */
 function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;ctx.filter='none';
-  ctx.clearRect(0,0,W,H);const lt=o.bg==='white',ADD=lt?'multiply':'lighter',INK=lt?'#111114':'#F2F1EC';if(o.bg!=='clear'){ctx.fillStyle=lt?'#fff':'#000';ctx.fillRect(0,0,W,H)}
+  ctx.clearRect(0,0,W,H);const lt=o.bg==='white',BG=BGC[o.bg]||'#000',CB=!!BGC[o.bg]&&o.bg!=='black'&&o.bg!=='white',PLATE=BG,
+    ADD=lt?'multiply':CB?'source-over':'lighter',INK=lt?'#111114':CB?'#FFFFFF':'#F2F1EC';if(o.bg!=='clear'){ctx.fillStyle=BG;ctx.fillRect(0,0,W,H)}
+  /* on a coloured background, a colour too close to it is drawn white so it never disappears */
+  const vis=c=>{if(!CB||!c||c[0]!=='#')return c;const q=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),A=q(c),B=q(BG);return Math.hypot(A[0]-B[0],A[1]-B[1],A[2]-B[2])<95?'#FFFFFF':c};
   const u=Math.min(W,H)/400,fs=Math.max(10*o.pr,11*u),b=t._merged||built(t);
   const fr=o.axes?{x:fs*2.9,y:fs*.7,w:W-fs*2.9-fs*.7,h:H-fs*.7-fs*2.4}:{x:0,y:0,w:W,h:H};
   if(b.none){ctx.fillStyle='#77767A';ctx.font=`${fs}px "Space Grotesk",sans-serif`;ctx.textAlign='center';ctx.fillText(b.none,fr.x+fr.w/2,fr.y+fr.h/2)}
@@ -475,7 +481,7 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
     const groups=new Map();
     for(const L of lines)for(let i=0;i<L.length-1;i++){const a=L[i],c=L[i+1],band=Math.min(4,Math.floor((a[2]+c[2])/2*5)),key=a[3]+'|'+band;
       let g=groups.get(key);if(!g){g={col:a[3],band,segs:[]};groups.set(key,g)}g.segs.push(a,c)}
-    const stroke=(g2,wMul,aMul)=>{for(const g of groups.values()){const near=(g.band+.5)/5;g2.strokeStyle=lt&&g.col==='#F2F1EC'?'#111114':g.col;g2.globalAlpha=Math.min(1,aMul*(.25+.75*near));
+    const stroke=(g2,wMul,aMul)=>{for(const g of groups.values()){const near=(g.band+.5)/5;g2.strokeStyle=lt&&g.col==='#F2F1EC'?'#111114':vis(g.col);g2.globalAlpha=Math.min(1,aMul*(.25+.75*near));
       g2.lineWidth=Math.max(.5,st.width*u*wMul*(.6+.7*near));g2.beginPath();let lx=NaN,ly=NaN;
       for(let i=0;i<g.segs.length;i+=2){const a=g.segs[i],c=g.segs[i+1];if(a[0]!==lx||a[1]!==ly)g2.moveTo(a[0],a[1]);g2.lineTo(c[0],c[1]);lx=c[0];ly=c[1]}g2.stroke()}};
     /* metric grid: the three back walls of the plot's box (whichever face away from you), with lines at round values and
@@ -529,7 +535,7 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
         TX.forEach((v,ti)=>{const tx=LX(v);if(xm==='text')return lab([nx(v),yb,zo],tx,.6,D>0?.5:1.3);
           const q=P([nx(v),yb,zo]),i=b.xt?b.xt.findIndex(x=>x[0]===v):v,key=b.xk?b.xk[i]:null;
           if(xm==='slant'){ctx.save();ctx.globalAlpha=.75;ctx.translate(q[0],q[1]+fz*1.1);ctx.rotate(-Math.PI/5);ctx.textAlign='right';ctx.textBaseline='middle';ctx.fillText(tx,0,0);ctx.restore();return}
-          const ic=st.theme==='site'?INK:lt?'#19398E':'#7A90C4',drew=key!=null&&drawIcon(ctx,b.xvar,key,q[0],q[1]+fz*2.3,fz*4.4,o,ic,ic);   /* icon, with the name small under it */
+          const ic=CB?'#FFFFFF':st.theme==='site'?INK:lt?'#19398E':'#7A90C4',drew=key!=null&&drawIcon(ctx,b.xvar,key,q[0],q[1]+fz*2.3,fz*4.4,o,ic,ic);   /* icon, with the name small under it */
           const ids=b.xvar==='tone'&&key!=null?String(key).split('+'):[],sh=drew&&ids.length&&SND_SHORT[ids[0]]?[SND_SHORT[ids[0]]+(ids.length>1?' +':''),hzTag(key).replace(' · ','')]:[tx];
           ctx.save();ctx.globalAlpha=.65;ctx.font=`${fz*(drew?.78:1)}px "Space Grotesk",sans-serif`;sh.forEach((l,j)=>ctx.fillText(l,q[0],q[1]+fz*(drew?4.3+j*.95:1.3)));ctx.restore()});TY.forEach(v=>lab([xb,ny(v),D>0?zf:0],fmt(v),.6,1.6));if(D>0)TZ.forEach(v=>lab([-xb*1.12,yb,nz(v)],LZ(v),.6,.5));
         if(BL.length){ctx.textAlign='left';ctx.globalAlpha=.85;for(const v of BL){const q=P([-1,ny(v),zb]);ctx.fillText(v?`${v/20} layer${v>20?'s':''} quieter (${v} dB)`:'bare (0 dB)',q[0]+fz*.6,q[1]-fz*.7)}ctx.textAlign='center'}
@@ -546,7 +552,7 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
     if(st.mist>0){const r=rnd(t.id*131+3),all=L3.flat(),segs=[];L3.forEach(L=>{for(let i=0;i<L.length-1;i++)segs.push(L[i],L[i+1])});const np=segs.length/2,area=fr.w*fr.h/(o.pr*o.pr),N=Math.min(o.live?150000:600000,Math.round(st.mist*area*(o.live?.18:.3))),T=o.time||0;
       /* the grains go into a pixel buffer (alpha, and colour when not one colour), then onto the picture in one go */
       const ds=Math.max(1,Math.round(o.pr*st.grain)),x0=Math.floor(fr.x),y0=Math.floor(fr.y),bw=Math.ceil(fr.w),bh=Math.ceil(fr.h),A=new Float32Array(bw*bh),A0=A;
-      const ink=c=>lt&&c==='#F2F1EC'?'#111114':c,rgbOf=new Map(),mono=new Set(all.map(p=>p[3])).size===1,C=mono?null:new Float32Array(bw*bh*3),g=()=>r()+r()+r()-1.5;
+      const ink=c=>lt&&c==='#F2F1EC'?'#111114':vis(c),rgbOf=new Map(),mono=new Set(all.map(p=>p[3])).size===1,C=mono?null:new Float32Array(bw*bh*3),g=()=>r()+r()+r()-1.5;
       const rgb=c=>{let v=rgbOf.get(c);if(!v){const h=ink(c);v=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));rgbOf.set(c,v)}return v};
       const k0=(lt?.34:.26)*(o.live?2.2:1)/(ds*ds)*Math.max(1,ds*.6);
       for(let i=0;i<N;i++){const k=Math.floor(r()*np)*2,a=segs[k],c=segs[k+1],f=r();let x=a[0]+(c[0]-a[0])*f,y=a[1]+(c[1]-a[1])*f,z=a[2]+(c[2]-a[2])*f,al;
@@ -568,7 +574,7 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
       for(let j=0;j<A.length;j++){const v=A[j];if(!v)continue;const q=4*j;
         if(C){d[q]=C[3*j]/v;d[q+1]=C[3*j+1]/v;d[q+2]=C[3*j+2]/v}else{d[q]=one[0];d[q+1]=one[1];d[q+2]=one[2]}d[q+3]=255*(1-Math.exp(-v))}
       const oc=off(bw,bh),g2=oc.getContext('2d');g2.putImageData(img,0,0);
-      ctx.globalCompositeOperation=lt?'source-over':'lighter';ctx.globalAlpha=1;ctx.drawImage(oc,x0,y0)}
+      ctx.globalCompositeOperation=lt||CB?'source-over':'lighter';ctx.globalAlpha=1;ctx.drawImage(oc,x0,y0)}
     /* lines: a wide faint glow, then the crisp trace */
     ctx.globalCompositeOperation=ADD;stroke(ctx,3.2,.12*st.glow);stroke(ctx,1,.85*st.glow);ctx.restore();
     if(gridLabels){ctx.globalCompositeOperation='source-over';gridLabels()}
@@ -580,7 +586,7 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
       o.out.zmid=(rg.z[0]+rg.z[1])/2;const zn=nz(o.out.zmid);o.out.inv=(sx,sy)=>{let x=0,y=0;for(let i=0;i<14;i++){const X1=x*XS,z1=-X1*syw+zn*cyw,z2=y*sp+z1*cp,k=3.4/(3.4+z2),tx=(sx-cx)/(k*R),ty=(cy-sy)/(k*R);
         const X2=Math.abs(cyw)>.05?(tx-zn*syw)/cyw:X1;x=X2/XS;const z1b=-X2*syw+zn*cyw;if(Math.abs(cp)>.05)y=(ty+z1b*sp)/cp}
         return[rg.x[0]+(x+1)/2*(rg.x[1]-rg.x[0]),rg.y[0]+(y+1)/2*(rg.y[1]-rg.y[0])]}}
-    if(Q.length){ctx.save();ctx.globalCompositeOperation='source-over';const h=Math.max(5*o.pr,7*u),used=[],halo=o.bg==='clear'?null:lt?'#fff':'#000';
+    if(Q.length){ctx.save();ctx.globalCompositeOperation='source-over';const h=Math.max(5*o.pr,7*u),used=[],halo=o.bg==='clear'?null:PLATE;
       if(st.poiLinks&&Q.length>1){ctx.strokeStyle=INK;ctx.globalAlpha=.6;ctx.lineWidth=Math.max(.7,.8*o.pr);ctx.beginPath();Q.forEach((p,i)=>i&&Q[i-1].grp===p.grp?ctx.lineTo(p.q[0],p.q[1]):ctx.moveTo(p.q[0],p.q[1]));ctx.stroke()}
       const fsz=fs*(o.full?.66:.64);if('letterSpacing' in ctx)ctx.letterSpacing=(fsz*.16).toFixed(1)+'px';ctx.textAlign='left';
       /* your comparison lines: dashed, with the difference at the middle */
@@ -592,13 +598,13 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
         ctx.save();ctx.globalAlpha=on?1:.85;ctx.strokeStyle=col;ctx.lineWidth=Math.max(1,(on?2.6:1.3)*o.pr);ctx.setLineDash(on?[]:[7*o.pr,5*o.pr]);
         ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(c2[0],c2[1]);ctx.stroke();ctx.setLineDash([]);
         if(o.full&&L2.l.show!==false){const t2=(L2.l.text?L2.l.text+' · ':'')+'Δ '+(L2.dv>0?'+':'')+L2.dv.toFixed(1)+' dB',mx=(a[0]+c2[0])/2,my=(a[1]+c2[1])/2;ctx.font=`600 ${fs*.7}px "Space Grotesk",sans-serif`;
-          const w=ctx.measureText(t2).width;ctx.globalAlpha=.9;ctx.fillStyle=lt?'#fff':'#000';ctx.fillRect(mx-w/2-fs*.4,my-fs*.75,w+fs*.8,fs*1.1);ctx.fillStyle=col;ctx.textAlign='center';ctx.fillText(t2,mx,my+fs*.05);ctx.textAlign='left'}
+          const w=ctx.measureText(t2).width;ctx.globalAlpha=.9;ctx.fillStyle=PLATE;ctx.fillRect(mx-w/2-fs*.4,my-fs*.75,w+fs*.8,fs*1.1);ctx.fillStyle=col;ctx.textAlign='center';ctx.fillText(t2,mx,my+fs*.05);ctx.textAlign='left'}
         ctx.restore()}
       {const vs=st.ui!=='build'&&o.full&&st.vsel?Q.find(p=>p.key===st.vsel):null;if(vs){ctx.save();ctx.globalAlpha=1;ctx.strokeStyle=lt?'#000':'#fff';ctx.lineWidth=Math.max(1.5,2*o.pr);ctx.beginPath();ctx.arc(vs.q[0],vs.q[1],h*1.5,0,7);ctx.stroke();ctx.restore()}}
       if(b.sel&&o.full){const q=proj(b.sel);ctx.globalAlpha=1;ctx.strokeStyle=lt?'#000':'#fff';ctx.lineWidth=Math.max(1.5,2*o.pr);ctx.beginPath();ctx.arc(q[0],q[1],h*1.5,0,7);ctx.stroke()}
       if(o.out)o.out.labels=[];if(o.out)o.out.fs=fs;
       for(const p of Q){const[x,y]=p.q,sel=p.mine&&p.idx===selMark&&o.full,lk=p.look||{},em=lk.emph||'normal',hh=h*(lk.size||1)*(em==='strong'?1.3:1),c=hh*.45,
-          pc=lk.color||p.col||(sel?(lt?'#000':'#fff'):INK),pa=em==='dim'?.35:em==='strong'||sel?1:.92;
+          pc=vis(lk.color||p.col)||(sel?(lt?'#000':'#fff'):INK),pa=em==='dim'?.35:em==='strong'||sel?1:.92;
         ctx.globalAlpha=pa;ctx.strokeStyle=ctx.fillStyle=pc;ctx.lineWidth=Math.max(1,o.pr*(sel?1.5:.9)*(em==='strong'?1.8:1));
         if(p.look){const mk=lk.marker||'brackets';   /* a chart point, drawn the way you set it */
           if(em==='strong'){ctx.save();ctx.globalAlpha=.25;ctx.beginPath();ctx.arc(x,y,hh*1.4,0,7);ctx.fill();ctx.restore()}
@@ -621,7 +627,7 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
         else{lx=Math.max(fr.x+4,Math.min(x-h,fr.x+fr.w-wMax-6));ly=Math.max(fr.y+fl*1.2,y-h-fl*.6-(L.length-1)*lh);
           while(used.some(r=>lx<r[0]+r[2]&&lx+wMax>r[0]&&ly-fl<r[1]+r[3]&&ly+(L.length-1)*lh>r[1]-fl))ly-=lh}
         used.push([lx,ly,wMax,(L.length-1)*lh]);if(o.out&&p.key)o.out.labels.push({key:p.key,x:lx,y:ly-fl,w:wMax,h:L.length*lh,px:x,py:y,lx,ly});
-        if(p.look&&lk.lplate&&o.bg!=='clear'){ctx.save();ctx.globalAlpha=.85;ctx.fillStyle=lt?'#fff':'#000';ctx.fillRect(lx-fl*.4,ly-fl*1.05,wMax+fl*.8,(L.length-1)*lh+fl*1.5);ctx.strokeStyle=lcol;ctx.globalAlpha=.5;ctx.lineWidth=Math.max(.7,.8*o.pr);ctx.strokeRect(lx-fl*.4,ly-fl*1.05,wMax+fl*.8,(L.length-1)*lh+fl*1.5);ctx.restore()}
+        if(p.look&&lk.lplate&&o.bg!=='clear'){ctx.save();ctx.globalAlpha=.85;ctx.fillStyle=PLATE;ctx.fillRect(lx-fl*.4,ly-fl*1.05,wMax+fl*.8,(L.length-1)*lh+fl*1.5);ctx.strokeStyle=lcol;ctx.globalAlpha=.5;ctx.lineWidth=Math.max(.7,.8*o.pr);ctx.strokeRect(lx-fl*.4,ly-fl*1.05,wMax+fl*.8,(L.length-1)*lh+fl*1.5);ctx.restore()}
         L.forEach(([s2,wt],i)=>{ctx.font=`${wt} ${fl}px "Space Grotesk",sans-serif`;const yy=ly+i*lh;
           if(halo){ctx.strokeStyle=halo;ctx.globalAlpha=.8;ctx.lineWidth=fl*.3;ctx.lineJoin='round';ctx.strokeText(s2,lx,yy)}
           ctx.globalAlpha=em==='dim'?.35:sel||em==='strong'?1:(wt===400?.8:.95);ctx.fillStyle=lcol;ctx.fillText(s2,lx,yy)})}
@@ -637,21 +643,21 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
     ctx.fillStyle=lt?'#000':'#fff';ctx.textAlign='left';ctx.font=`700 ${fs*1.15}px "Space Grotesk",sans-serif`;ctx.fillText(tag(t),fr.x+fs*.6,fr.y+fs*1.5);
     ctx.font=`${fs*.72}px "Space Grotesk",sans-serif`;ctx.fillStyle=lt?'#55545a':'#c9c8c2';/* the line under the title; a description you wrote may run over several lines */
     const ved=st.ui!=='build'&&o.full?vxFor(t):null;let subN=1;
-    String(ved&&ved.hideSub?'':ved&&(ved.desc||'').trim()?ved.desc:t._sub!=null?t._sub:setupTxt(t.setup)+(kindOf(t)==='sound'?' · speaker':'')).split('\n').forEach((l,i)=>{subN=i+1;const yy=fr.y+fs*2.5+i*fs*.95;if(o.bg!=='clear'){ctx.save();ctx.strokeStyle=lt?'#fff':'#000';ctx.globalAlpha=.85;ctx.lineWidth=fs*.32;ctx.lineJoin='round';ctx.strokeText(l,fr.x+fs*.6,yy);ctx.restore()}ctx.fillText(l,fr.x+fs*.6,yy)});
+    String(ved&&ved.hideSub?'':ved&&(ved.desc||'').trim()?ved.desc:t._sub!=null?t._sub:setupTxt(t.setup)+(kindOf(t)==='sound'?' · speaker':'')).split('\n').forEach((l,i)=>{subN=i+1;const yy=fr.y+fs*2.5+i*fs*.95;if(o.bg!=='clear'){ctx.save();ctx.strokeStyle=PLATE;ctx.globalAlpha=.85;ctx.lineWidth=fs*.32;ctx.lineJoin='round';ctx.strokeText(l,fr.x+fs*.6,yy);ctx.restore()}ctx.fillText(l,fr.x+fs*.6,yy)});
     if(t._desc&&o.full){ctx.font=`${fs*.72}px "Space Grotesk",sans-serif`;ctx.fillStyle=lt?'#333':'#d8d7d2';const words=t._desc.split(' '),mw=fr.w*.42;let line='',y=fr.y+fs*3.6+(subN-1)*fs*.95;   /* below however many lines the description has */
-      const put=(l,yy)=>{if(o.bg!=='clear'){ctx.save();ctx.strokeStyle=lt?'#fff':'#000';ctx.globalAlpha=.85;ctx.lineWidth=fs*.35;ctx.lineJoin='round';ctx.strokeText(l,fr.x+fs*.6,yy);ctx.restore()}ctx.fillText(l,fr.x+fs*.6,yy)};
+      const put=(l,yy)=>{if(o.bg!=='clear'){ctx.save();ctx.strokeStyle=PLATE;ctx.globalAlpha=.85;ctx.lineWidth=fs*.35;ctx.lineJoin='round';ctx.strokeText(l,fr.x+fs*.6,yy);ctx.restore()}ctx.fillText(l,fr.x+fs*.6,yy)};
       for(const w of words){const tr=line?line+' '+w:w;if(ctx.measureText(tr).width>mw&&line){put(line,y);y+=fs*1.05;line=w}else line=tr}if(line)put(line,y)}
     /* the façade plan in the bottom-right corner, on a plate */
     if(st.plan&&!t._merged&&t.setup){const iw=Math.max(fr.w*.3,110*o.pr),ih=iw*.42,ix=fr.x+fr.w-iw-fs*.6,iy=fr.y+fr.h-ih-(o.full?fs*1.9:fs*.6);
-      if(o.bg!=='clear'){ctx.globalAlpha=.8;ctx.fillStyle=lt?'#fff':'#000';ctx.fillRect(ix-fs*.4,iy-fs*.4,iw+fs*.8,ih+(o.full?fs*2.1:fs*.8))}
+      if(o.bg!=='clear'){ctx.globalAlpha=.8;ctx.fillStyle=PLATE;ctx.fillRect(ix-fs*.4,iy-fs*.4,iw+fs*.8,ih+(o.full?fs*2.1:fs*.8))}
       ctx.globalAlpha=.55;ctx.strokeStyle=INK;ctx.lineWidth=Math.max(1,o.pr*.8);const c=fs*.6;ctx.beginPath();
       for(const[a,bb]of[[ix,iy],[ix+iw,iy],[ix+iw,iy+ih],[ix,iy+ih]]){const sx=a===ix?1:-1,sy2=bb===iy?1:-1;ctx.moveTo(a,bb+sy2*c);ctx.lineTo(a,bb);ctx.lineTo(a+sx*c,bb)}ctx.stroke();
       drawPlan(ctx,ix+fs*.3,iy+fs*.2,iw-fs*.6,ih-fs*.4,t.setup,o,gcol(t.setup.geometry),!o.full);
       if(o.full){ctx.globalAlpha=.8;ctx.fillStyle=INK;ctx.font=`${fs*.62}px "Space Grotesk",sans-serif`;ctx.textAlign='left';ctx.fillText('FAÇADE · '+setupTxt(t.setup),ix,iy+ih+fs*1.05)}}
     /* legend in the top-right corner, on a dark (or light) plate so lines under it don't confuse it */
     if(b.legend&&o.full){ctx.font=`${fs*.7}px "Space Grotesk",sans-serif`;const pl=st.plan,pw=pl?fs*6.4:0,lh=pl?fs*2.3:fs*1.15,lw=Math.max(...b.legend.map(([,l])=>ctx.measureText(l).width))+fs*2.4+pw,lx=fr.x+fr.w-lw-fs*.8;let y=fr.y+fs*(pl?1.9:1.4);
-      if(o.bg!=='clear'){ctx.globalAlpha=.75;ctx.fillStyle=lt?'#fff':'#000';ctx.fillRect(lx-fs*.5,y-fs*.9,lw+fs*.9,b.legend.length*lh+fs*.5)}
-      for(const[c,l,su]of b.legend){ctx.globalAlpha=1;ctx.strokeStyle=c;ctx.lineWidth=Math.max(1.5,2*o.pr);ctx.beginPath();ctx.moveTo(lx,y);ctx.lineTo(lx+fs*1.4,y);ctx.stroke();
+      if(o.bg!=='clear'){ctx.globalAlpha=.75;ctx.fillStyle=PLATE;ctx.fillRect(lx-fs*.5,y-fs*.9,lw+fs*.9,b.legend.length*lh+fs*.5)}
+      for(const[c0,l,su]of b.legend){const c=vis(c0);ctx.globalAlpha=1;ctx.strokeStyle=c;ctx.lineWidth=Math.max(1.5,2*o.pr);ctx.beginPath();ctx.moveTo(lx,y);ctx.lineTo(lx+fs*1.4,y);ctx.stroke();
         if(pl&&su)drawPlan(ctx,lx+fs*1.8,y-fs*1,pw-fs*.6,fs*2,su,o,c,true);
         ctx.fillStyle=lt?'#222':'#e6e5e0';ctx.globalAlpha=1;ctx.textAlign='left';ctx.fillText(l,lx+fs*1.9+pw,y+fs*.25);y+=lh}}}
   ctx.restore()}
@@ -687,6 +693,7 @@ style.textContent=`html.pg-find #frame{display:none}
 .fd-hand label{grid-template-columns:90px minmax(0,1fr)}
 .fd-cls{display:flex;flex-wrap:wrap;gap:4px 10px;margin:4px 0 8px}.fd-cls small{width:100%;color:#77767A;font-size:11px;letter-spacing:.1em;text-transform:uppercase}
 .fd-cl{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#c9c8c2;cursor:pointer}.fd-cl input{width:22px;height:22px;padding:0;border:1px solid #3a3a3f;background:none;cursor:pointer}
+.fd-bgc{border-left:10px solid var(--c)!important;padding-left:6px!important}
 .fd-pal{display:inline-flex;gap:2px;margin-left:6px;align-self:center}.fd-pal i{width:12px;height:12px;display:block}
 .fd-vw{display:inline-flex}.fd-vw button[data-vwx]{color:#77767A;padding:5px 4px}
 .sw-b{width:20px;height:20px;padding:0;border:1px solid #3a3a3f!important;background:var(--c)!important}.sw-b[aria-pressed="true"]{outline:2px solid #fff;outline-offset:1px}
@@ -711,7 +718,7 @@ document.addEventListener('mouseover',e=>{const el=on&&e.target.closest&&e.targe
 
 let bigOut={},markDrag=null,noteDrag=null,labelDrag=null,armLink=null,selLink=null,armNote=false,driftT=0,on=false,big=null,drag=null,dirty=true,lastSpin=0;
 const view=makeView([0,0,10],[0,0,0]);
-const scr=()=>st.bg==='white'?'white':'black';   /* on screen: white when the picture is white, otherwise black */
+const scr=()=>st.bg==='clear'?'black':st.bg;   /* on screen: the picture's background (black stands in for transparent) */
 const dpr=()=>Math.min(2,window.devicePixelRatio||1);
 function layout(){if(!on)return;
   if(!loaded){host.innerHTML='<div class="fd-empty">Loading the saved tests…</div>';return}
@@ -801,7 +808,7 @@ function saveSheet(){const T=shownTests();if(!T.length)return;const cols=Math.mi
   /* each cell 400 px × size, kept under the browser's largest canvas (16,000 px a side) */
   const cell=Math.floor(Math.min(400*st.scale,15000/cols,15000/rows)),gap=Math.round(cell*.02),k=cell/400*Math.max(1,st.scale/2);
   const cv=document.createElement('canvas');cv.width=cols*cell+(cols-1)*gap;cv.height=rows*cell+(rows-1)*gap;const g=cv.getContext('2d');
-  if(st.bg!=='clear'){g.fillStyle=st.bg==='white'?'#fff':'#000';g.fillRect(0,0,cv.width,cv.height)}
+  if(st.bg!=='clear'){g.fillStyle=BGC[st.bg]||'#000';g.fillRect(0,0,cv.width,cv.height)}
   const one=document.createElement('canvas');one.width=one.height=cell;
   T.forEach((t,i)=>{draw(one.getContext('2d'),cell,cell,t,{pr:k,bg:st.bg,axes:st.axes});g.drawImage(one,(i%cols)*(cell+gap),Math.floor(i/cols)*(cell+gap))});
   download(cv,`findings-sheet-${st.map}-${st.bg}-${st.scale}x-${stamp()}.png`)}
@@ -987,7 +994,7 @@ function builderPanel(){const c=st.chart,{recs,skip}=buildChart(),sel=(id,val,op
   <h3>Picture</h3>
   <div class="fd-chips"><small>Colours</small>${chip('th','brand','Export palette',st.theme!=='site','Blue #19398E, light blue #7A90C4 and orange #D97B42, with accents made from them: tones run blue → orange, middle receiver light blue, far receiver orange.')}${chip('th','site','Site colours',st.theme==='site','The colours used on the rest of the site.')}<span class="fd-pal">${['#0E2463','#19398E','#4A64A9','#7A90C4','#B9C6E3','#F0B48C','#D97B42','#A85524'].map(c=>`<i style="background:${c}"></i>`).join('')}</span></div>
   ${colourEditor()}
-  <div class="fd-chips"><small>Background</small>${chip('bg','black','Black',st.bg==='black','')}${chip('bg','white','White',st.bg==='white','')}${chip('bg','clear','Transparent',st.bg==='clear','For laying over other images.')}</div>
+  <div class="fd-chips"><small>Background</small>${chip('bg','black','Black',st.bg==='black','')}${chip('bg','white','White',st.bg==='white','')}${chip('bg','clear','Transparent',st.bg==='clear','For laying over other images.')}${[['blue','Blue','#19398E'],['lightblue','Light blue','#7A90C4'],['orange','Orange','#D97B42']].map(([k,l,c])=>`<button data-bg="${k}" aria-pressed="${st.bg===k}" class="fd-bgc" style="--c:${c}" ${tt(l+' background','The palette colour behind the picture; text, grid and icons turn white, and a line too close to it is drawn white.')}>${l}</button>`).join('')}</div>
   <div class="fd-chips"><small>Size</small>${[1,2,4].map(k=>chip('sc',k,k+'×',st.scale===k,'')).join('')}</div>
   <div class="fd-save"><button class="pri" id="fd-one">Save picture (PNG)</button></div>
   <details class="fd-look"><summary>Look (optional)</summary>
@@ -1077,7 +1084,7 @@ function text0(){if(st.ui==='build'){builderPanel();return}const T=shownTests(),
   <h3>Picture</h3>
   <div class="fd-chips"><small>Colours</small>${chip('th','brand','Export palette',st.theme!=='site','Blue #19398E, light blue #7A90C4 and orange #D97B42, with accents made from them: tones run blue → orange, middle receiver light blue, far receiver orange.')}${chip('th','site','Site colours',st.theme==='site','The colours used on the rest of the site.')}<span class="fd-pal">${['#0E2463','#19398E','#4A64A9','#7A90C4','#B9C6E3','#F0B48C','#D97B42','#A85524'].map(c=>`<i style="background:${c}"></i>`).join('')}</span></div>
   ${colourEditor()}
-  <div class="fd-chips"><small>Background</small>${chip('bg','black','Black',st.bg==='black','Saved on black, like the screen.')}${chip('bg','white','White',st.bg==='white','Dark ink lines and mist on white, for print and light layouts. The screen shows it too.')}${chip('bg','clear','Transparent',st.bg==='clear','Saved with no background: only the lines and smoke, to lay over other images (screen or add blend mode works best).')}</div>
+  <div class="fd-chips"><small>Background</small>${chip('bg','black','Black',st.bg==='black','Saved on black, like the screen.')}${chip('bg','white','White',st.bg==='white','Dark ink lines and mist on white, for print and light layouts. The screen shows it too.')}${chip('bg','clear','Transparent',st.bg==='clear','Saved with no background: only the lines and smoke, to lay over other images (screen or add blend mode works best).')}${[['blue','Blue','#19398E'],['lightblue','Light blue','#7A90C4'],['orange','Orange','#D97B42']].map(([k,l,c])=>`<button data-bg="${k}" aria-pressed="${st.bg===k}" class="fd-bgc" style="--c:${c}" ${tt(l+' background','The palette colour behind the picture; text, grid and icons turn white, and a line too close to it is drawn white.')}>${l}</button>`).join('')}</div>
   <div class="fd-chips"><small>Size</small>${[1,2,4].map(k=>chip('sc',k,k+'×',st.scale===k,k===1?'Same size as on screen.':k+'× the size on screen, for print. A big sheet is kept under 15,000 px a side.')).join('')}</div>
   <div class="fd-save">${big!=null||st.layout==='overlay'||isAgg()?`<button class="pri" id="fd-one" ${tt('Save this view','A PNG of the open test (or the overlay), at the angle you turned it to.')}>Save this view</button>`:''}<button id="fd-sheet" ${T.length?'':'disabled'} ${tt('Save sheet','A PNG of every shown test side by side, in the columns above.')}>Save sheet · ${T.length}</button></div>
   <p style="font-size:11.5px;color:#77767A">Tests come from Live surface test and are kept in this browser. ${tests.length} saved. <button id="fd-reload" style="padding:2px 4px" ${tt('Reload','Read the saved tests again.')}>Reload</button></p>`;
