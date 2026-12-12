@@ -189,7 +189,7 @@ function buildSweep(t){const ks=keysOf(t).filter(k=>keyOn(k)&&t.rows.some(r=>rk(
   return{strands:strands.filter(a=>a.length>1),rng,autos,xl:ks.map(k=>kindOf(t)==='sound'?sndName(k,t):k+''),zl:rounds,find:m=>byKey.get(m.key),markOf:p=>({map:'sweep',key:kk(p)}),
     markTxt:p=>`${keyName(t,p[4].k)} · ${p[1].toFixed(1)} dB`,ax:{x:kindOf(t)==='sound'?'SOUND':'TONE Hz',y:base?'REDUCTION dB':'dB ABOVE BG',z:'ROUND',
     x0:kindOf(t)==='sound'?sndName(ks[0],t):ks[0],x1:kindOf(t)==='sound'?sndName(ks[ks.length-1],t):ks[ks.length-1]}}}
-function poiList(t,b){const out=[];if(b.none)return out;if(st.poiAuto)b.autos.forEach(a=>out.push({...a}));
+function poiList(t,b){const out=[];if(b.none)return out;if(st.poiAuto)b.autos.forEach(a=>out.push({...a}));if(b.extra)b.extra.forEach(a=>out.push({...a}));
   if(st.poiMine)(marks[t.id]||[]).forEach((m,idx)=>{if(m.map!==st.map)return;const pt=b.find(m);if(pt)out.push({grp:'mine',at:pt,txt:b.markTxt(pt),note:m.note||'',mine:true,idx})});
   out.forEach((p,i)=>p.num=String(i+1).padStart(2,'0'));return out}
 function ranges(pts){const r={};['x','y','z'].forEach((a,i)=>{let lo=Infinity,hi=-Infinity;for(const p of pts){if(p[i]<lo)lo=p[i];if(p[i]>hi)hi=p[i]}if(hi-lo<1e-6){lo-=1;hi+=1}r[a]=[lo,hi]});return r}
@@ -259,8 +259,9 @@ const vCol=(v,x,i)=>v==='tone'?keyCol(x):v==='facade'?gcol(x):v==='material'?(MA
 /* every value a filter can take, from the saved tests */
 function chartValues(v){const out=new Set();for(const t of tests)for(const k of(v==='tone'?keysOf(t):[null]))out.add(vOf(t,v,k));return[...out].sort((a,b)=>vSort(v,a,b))}
 /* one record per reading that passes: {tone, facade, material, gap, angle, test, v}; plus what was left out and why */
-function chartRecords(c){const out=[],skip={bare:0,nobare:0},f=c.f||CHF(),ok=(v,x)=>!(f[v]&&f[v].length)||f[v].includes(x);
+function chartRecords(c){const out=[],skip={bare:0,nobare:0,ex:0},f=c.f||CHF(),ok=(v,x)=>!(f[v]&&f[v].length)||f[v].includes(x);
   for(const t of tests){if(!['facade','material','gap','angle','src'].every(v=>ok(v,vOf(t,v))))continue;
+    if((c.ex||[]).includes(t.id)){skip.ex++;continue}   /* tests you left out */
     let base=null;if(c.y==='red'){if(t.setup.geometry==='bare'){skip.bare++;continue}const b=bareFor(t);if(!b){skip.nobare++;continue}base={};
       for(const r of b.rows)(base[rk(r)+'/'+r.mic]=base[rk(r)+'/'+r.mic]||[]).push(r.level);for(const k in base)base[k]=base[k].reduce((a,v)=>a+v,0)/base[k].length}
     const R=t.rows.filter(r=>ok('tone',String(rk(r))));
@@ -272,13 +273,21 @@ function buildChart(){const c=st.chart,{recs,skip}=chartRecords(c);if(!recs.leng
   const xs=[...new Set(recs.map(r=>r[c.x]))].sort((a,b)=>vSort(c.x,a,b)),ser=c.by==='none'?['all']:[...new Set(recs.map(r=>r[c.by]))].sort((a,b)=>vSort(c.by,a,b));
   const X=(x,i)=>c.x==='gap'?+x/10:i,mean=a=>a.reduce((s,v)=>s+v,0)/a.length,strands=[],autos=[],legend=[];
   ser.forEach((sv,si)=>{const col=c.by==='none'?'#F2F1EC':vCol(c.by,sv,si);let cur=null,n=0;
-    xs.forEach((x,xi)=>{const vs=recs.filter(r=>r[c.x]===x&&(c.by==='none'||r[c.by]===sv)).map(r=>r.v);if(!vs.length){cur=null;return}n+=vs.length;
+    xs.forEach((x,xi)=>{if((c.hide||[]).includes(x+'|'+sv))return;   /* a hidden point: the line runs past it */
+      const vs=recs.filter(r=>r[c.x]===x&&(c.by==='none'||r[c.by]===sv)).map(r=>r.v);if(!vs.length){cur=null;return}n+=vs.length;
       const v=mean(vs);if(!cur){cur=[];strands.push(cur)}cur.push([X(x,xi),v,si,col,{x,sv,n:vs.length}]);
       if(c.vals)autos.push({grp:'s'+si,nonum:true,at:[X(x,xi),v,si],txt:`${v.toFixed(1)} dB · n ${vs.length}`})});
     if(c.by!=='none')legend.push([col,`${vName(c.by,sv)} · n ${n}`])});
-  const rng=ranges(strands.flat());rng.x=c.x==='gap'?[X(xs[0]),X(xs[xs.length-1])]:[0,Math.max(1,xs.length-1)];if(xs.length===1)rng.x=[-1,1];
+  /* values you typed in: hollow squares, never joined to the measured lines or averaged with them */
+  const hand=(c.manual||[]).map((m,i)=>({m,i})).filter(({m})=>m.xv===c.x&&xs.includes(m.x)&&(c.by==='none'||m.bv===c.by));
+  const pts0=strands.flat().concat(hand.map(({m})=>[X(m.x,xs.indexOf(m.x)),m.v,0]));if(!pts0.length)return{b:{none:'Every point is hidden: bring some back in the panel'},recs,skip};
+  const rng=ranges(pts0);rng.x=c.x==='gap'?[X(xs[0]),X(xs[xs.length-1])]:[0,Math.max(1,xs.length-1)];if(xs.length===1)rng.x=[-1,1];
   if(c.y==='red'||c.y==='drop'){rng.y[0]=Math.min(0,rng.y[0])}rng.y[1]+=(rng.y[1]-rng.y[0])*.3;rng.z=ser.length>1?[0,ser.length-1]:[-1,1];
-  const b={merged:true,cat:true,strands,rng,autos,find:()=>null,markTxt:()=>'',xl:xs.map(x=>vName(c.x,x)),xt:c.x==='gap'?xs.map(x=>[X(x),vName('gap',x)]):null,
+  const zm=(rng.z[0]+rng.z[1])/2,extra=[];
+  (c.notes||[]).forEach((n,i)=>extra.push({kind:'note',nonum:true,noteIdx:i,at:[n.x,n.y,zm],txt:n.text||'Note'}));
+  hand.forEach(({m,i})=>{const si=c.by==='none'?0:ser.indexOf(m.sv);extra.push({kind:'hand',nonum:true,handIdx:i,at:[X(m.x,xs.indexOf(m.x)),m.v,si>=0?si:zm],txt:`${m.label?m.label+' · ':''}${(+m.v).toFixed(1)} dB · by hand`})});
+  let sel=null;if(st.selPt){const S=strands.flat().find(p=>p[4]&&p[4].x===st.selPt.x&&p[4].sv===st.selPt.sv);if(S)sel=S}
+  const b={merged:true,cat:true,strands,rng,autos,extra,sel,find:()=>null,markTxt:()=>'',xl:xs.map(x=>vName(c.x,x)),xt:c.x==='gap'?xs.map(x=>[X(x),vName('gap',x)]):null,
     zlab:ser.length>1?ser.map(sv=>vName(c.by,sv)):['','',''],legend:legend.length?legend:null,
     ax:{x:VARS[c.x].toUpperCase(),y:YS[c.y].toUpperCase()+(c.y==='drop'?'':' · '+(c.rec==='mid'?'MIDDLE':'FAR'))+' dB',z:c.by==='none'?'':VARS[c.by].toUpperCase()}};
   return{b,recs,skip}}
@@ -472,14 +481,22 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
     /* points of interest, as in DAO's Gather: a dot in corner brackets, its number and what it means, joined by thin lines.
        On the sheet (o.full off) only the numbers */
     const proj=p=>P([nx(p[0]),ny(p[1]),nz(p[2])]),Q=poiList(t,b).map(p=>({...p,q:proj(p.at)}));
-    if(o.out){o.out.pts=Q;o.out.proj=proj;o.out.b=b}
+    if(o.out){o.out.pts=Q;o.out.proj=proj;o.out.b=b;
+      /* screen → chart units, on the middle layer: undo the turn and the perspective by a few rounds of refinement */
+      const zn=nz((rg.z[0]+rg.z[1])/2);o.out.inv=(sx,sy)=>{let x=0,y=0;for(let i=0;i<14;i++){const X1=x*XS,z1=-X1*syw+zn*cyw,z2=y*sp+z1*cp,k=3.4/(3.4+z2),tx=(sx-cx)/(k*R),ty=(cy-sy)/(k*R);
+        const X2=Math.abs(cyw)>.05?(tx-zn*syw)/cyw:X1;x=X2/XS;const z1b=-X2*syw+zn*cyw;if(Math.abs(cp)>.05)y=(ty+z1b*sp)/cp}
+        return[rg.x[0]+(x+1)/2*(rg.x[1]-rg.x[0]),rg.y[0]+(y+1)/2*(rg.y[1]-rg.y[0])]}}
     if(Q.length){ctx.save();ctx.globalCompositeOperation='source-over';const h=Math.max(5*o.pr,7*u),used=[],halo=o.bg==='clear'?null:lt?'#fff':'#000';
       if(st.poiLinks&&Q.length>1){ctx.strokeStyle=INK;ctx.globalAlpha=.6;ctx.lineWidth=Math.max(.7,.8*o.pr);ctx.beginPath();Q.forEach((p,i)=>i&&Q[i-1].grp===p.grp?ctx.lineTo(p.q[0],p.q[1]):ctx.moveTo(p.q[0],p.q[1]));ctx.stroke()}
       const fsz=fs*(o.full?.66:.64);if('letterSpacing' in ctx)ctx.letterSpacing=(fsz*.16).toFixed(1)+'px';ctx.textAlign='left';
+      if(b.sel&&o.full){const q=proj(b.sel);ctx.globalAlpha=1;ctx.strokeStyle=lt?'#000':'#fff';ctx.lineWidth=Math.max(1.5,2*o.pr);ctx.beginPath();ctx.arc(q[0],q[1],h*1.5,0,7);ctx.stroke()}
       for(const p of Q){const[x,y]=p.q,sel=p.mine&&p.idx===selMark&&o.full,c=h*.45;ctx.globalAlpha=sel?1:.92;ctx.strokeStyle=ctx.fillStyle=sel?(lt?'#000':'#fff'):INK;
-        ctx.lineWidth=Math.max(1,o.pr*(sel?1.5:.9));ctx.beginPath();ctx.arc(x,y,Math.max(1.6,1.7*o.pr),0,7);ctx.fill();
-        ctx.beginPath();for(const[sx,sy]of[[-1,-1],[1,-1],[1,1],[-1,1]]){const cx2=x+sx*h,cy2=y+sy*h;ctx.moveTo(cx2-sx*c,cy2);ctx.lineTo(cx2,cy2);ctx.lineTo(cx2,cy2-sy*c)}ctx.stroke();
-        const L=o.full?(p.note?[[p.num+'  '+p.note,600],[p.txt,400]]:[[(p.nonum?'':p.num+'  ')+p.txt,400]]):[[p.nonum?'':p.num,600]];
+        ctx.lineWidth=Math.max(1,o.pr*(sel?1.5:.9));
+        if(p.kind==='note'){ctx.beginPath();ctx.moveTo(x,y-h*.6);ctx.lineTo(x+h*.6,y);ctx.lineTo(x,y+h*.6);ctx.lineTo(x-h*.6,y);ctx.closePath();ctx.fill()}
+        else if(p.kind==='hand'){ctx.lineWidth=Math.max(1.4,1.6*o.pr);ctx.strokeRect(x-h*.55,y-h*.55,h*1.1,h*1.1)}
+        else{ctx.beginPath();ctx.arc(x,y,Math.max(1.6,1.7*o.pr),0,7);ctx.fill();
+        ctx.beginPath();for(const[sx,sy]of[[-1,-1],[1,-1],[1,1],[-1,1]]){const cx2=x+sx*h,cy2=y+sy*h;ctx.moveTo(cx2-sx*c,cy2);ctx.lineTo(cx2,cy2);ctx.lineTo(cx2,cy2-sy*c)}ctx.stroke()}
+        const L=o.full?(p.note?[[p.num+'  '+p.note,600],[p.txt,400]]:[[(p.nonum?'':p.num+'  ')+p.txt,p.kind==='note'?700:400]]):[[p.nonum?'':p.num,600]];
         ctx.font=`500 ${fsz}px "Space Grotesk",sans-serif`;const wMax=Math.max(...L.map(l=>ctx.measureText(l[0]).width)),lh=fsz*1.3;
         let lx=Math.max(fr.x+4,Math.min(x-h,fr.x+fr.w-wMax-6)),ly=Math.max(fr.y+fsz*1.2,y-h-fsz*.6-(L.length-1)*lh);
         while(used.some(r=>lx<r[0]+r[2]&&lx+wMax>r[0]&&ly-fsz<r[1]+r[3]&&ly+(L.length-1)*lh>r[1]-fsz))ly-=lh;used.push([lx,ly,wMax,(L.length-1)*lh]);
@@ -542,6 +559,7 @@ style.textContent=`html.pg-find #frame{display:none}
 .fd-form{display:grid;gap:8px;margin-bottom:6px}.fd-form label{display:grid;grid-template-columns:110px minmax(0,1fr);align-items:center;gap:8px;font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:#a9a8ad}
 .fd-form select,.fd-form input{background:#000;color:#fff;border:1px solid #3a3a3f;padding:5px 7px;font:inherit;font-size:13px;text-transform:none;letter-spacing:0}
 .fd-form select:disabled{opacity:.5}.fd-form p{margin:-4px 0 2px 118px;font-size:11.5px;color:#8d8c92;line-height:1.4}
+.fd-hand label{grid-template-columns:90px minmax(0,1fr)}
 .fd-sum{border:1px solid #2c2c31;padding:8px 10px;font-size:12.5px;line-height:1.5;color:#c9c8c2;margin:8px 0}.fd-sum b{display:block;color:#fff;font-size:11px;letter-spacing:.14em;text-transform:uppercase;margin-bottom:3px}
 .fd-look summary{cursor:pointer;font:700 10px/1.4 var(--wide);letter-spacing:.2em;text-transform:uppercase;border-top:1px solid var(--line);padding-top:14px;margin:14px 0 8px}
 .fd-marks{list-style:none;margin:4px 0 8px;padding:0}.fd-marks li{display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-top:1px solid #1f1f23}
@@ -560,7 +578,7 @@ document.addEventListener('mouseover',e=>{const el=on&&e.target.closest&&e.targe
   const[a,b]=el.dataset.ft.split('|');ftip.innerHTML=`<b>${a}</b>${b||''}`;ftip.hidden=false;const r=el.getBoundingClientRect();
   ftip.style.left=Math.max(8,Math.min(innerWidth-290,r.left-60))+'px';ftip.style.top=(r.bottom+8+ftip.offsetHeight>innerHeight?r.top-ftip.offsetHeight-8:r.bottom+8)+'px'});
 
-let bigOut={},markDrag=null,driftT=0,on=false,big=null,drag=null,dirty=true,lastSpin=0;
+let bigOut={},markDrag=null,noteDrag=null,armNote=false,driftT=0,on=false,big=null,drag=null,dirty=true,lastSpin=0;
 const view=makeView([0,0,10],[0,0,0]);
 const scr=()=>st.bg==='white'?'white':'black';   /* on screen: white when the picture is white, otherwise black */
 const dpr=()=>Math.min(2,window.devicePixelRatio||1);
@@ -579,16 +597,24 @@ function layout(){if(!on)return;
     /* the reading on the trace nearest the pointer (within lim device px) */
     const snap=(xy,lim)=>{if(!bigOut.b||bigOut.b.none)return null;let best=null,bd=lim*lim;
       for(const S of bigOut.b.strands)for(const pt of S){const q=bigOut.proj(pt),d=(q[0]-xy[0])**2+(q[1]-xy[1])**2;if(d<bd){bd=d;best=pt}}return best};
-    bc.onpointerdown=e=>{bc.setPointerCapture(e.pointerId);const xy=at(e),hit=(bigOut.pts||[]).find(p=>p.mine&&Math.hypot(p.q[0]-xy[0],p.q[1]-xy[1])<14*dpr());
+    bc.onpointerdown=e=>{bc.setPointerCapture(e.pointerId);const xy=at(e);
+      if(st.ui==='build'){const nh=(bigOut.pts||[]).find(p=>p.kind==='note'&&Math.hypot(p.q[0]-xy[0],p.q[1]-xy[1])<14*dpr());if(nh&&!armNote){noteDrag={i:nh.noteIdx,moved:false};return}}
+      const hit=(bigOut.pts||[]).find(p=>p.mine&&Math.hypot(p.q[0]-xy[0],p.q[1]-xy[1])<14*dpr());
       if(hit){markDrag={idx:hit.idx,moved:false};selMark=hit.idx;paintBig();return}
       drag={x:e.clientX,y:e.clientY,yaw:st.yaw,pitch:st.pitch,moved:false}};
-    bc.onpointermove=e=>{if(markDrag){const pt=snap(at(e),1e9);if(pt){Object.assign(marks[big][markDrag.idx],bigOut.b.markOf(pt));markDrag.moved=true;paintBig()}return}
+    bc.onpointermove=e=>{if(noteDrag){const d=bigOut.inv(...at(e));Object.assign(st.chart.notes[noteDrag.i],{x:d[0],y:d[1]});noteDrag.moved=true;paintBig();return}
+      if(markDrag){const pt=snap(at(e),1e9);if(pt){Object.assign(marks[big][markDrag.idx],bigOut.b.markOf(pt));markDrag.moved=true;paintBig()}return}
       if(!drag)return;if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>4)drag.moved=true;if(!drag.moved)return;
       st.yaw=drag.yaw+(e.clientX-drag.x)*.008;st.pitch=Math.max(-1.5,Math.min(1.5,drag.pitch+(e.clientY-drag.y)*.008));paintBig(true)};
     bc.onpointerup=bc.onpointercancel=e=>{
+      if(noteDrag){const m=noteDrag.moved;noteDrag=null;if(m){st.chartDirty=true;save();text()}return}
       if(markDrag){markDrag=null;saveMarks();text();focusMark();return}
       if(!drag)return;const moved=drag.moved;drag=null;
       if(moved){save();dirty=true;paintBig();return}
+      if(st.ui==='build'&&e.type==='pointerup'){const xy=at(e);
+        if(armNote){const d=bigOut.inv(...xy);(st.chart.notes=st.chart.notes||[]).push({x:d[0],y:d[1],text:''});armNote=false;st.chartDirty=true;save();paintBig();text();
+          const el=panel.querySelector(`[data-nt="${st.chart.notes.length-1}"]`);if(el){el.scrollIntoView({block:'nearest'});el.focus()}return}
+        const pt=snap(xy,22*dpr());st.selPt=pt&&pt[4]&&pt[4].x!=null?{x:pt[4].x,sv:pt[4].sv}:null;paintBig();text();return}
       const pt=e.type==='pointerup'&&st.poiMine&&big!=null?snap(at(e),28*dpr()):null;
       if(pt){(marks[big]=marks[big]||[]).push({...bigOut.b.markOf(pt),note:''});selMark=marks[big].length-1;saveMarks();paintBig();text();focusMark()}
       else if(selMark!=null){selMark=null;paintBig();text()}};
@@ -644,6 +670,39 @@ const tog=(id,label,v,help)=>`<button id="${id}" aria-pressed="${v}" ${tt(label,
 function text(){if(!on)return;const top=panel.scrollTop,lst=panel.querySelector('.fd-list'),ltop=lst?lst.scrollTop:0;text0();
   const keep=()=>{panel.scrollTop=top;const l=panel.querySelector('.fd-list');if(l)l.scrollTop=ltop};keep();requestAnimationFrame(keep)}
 const MODES=()=>`<div class="fd-chips fd-modes">${chip('ui','build','Chart builder',st.ui==='build','Build your own chart from a form: one measurement, one variable across, optional lines, filters. Nothing hidden.')}${chip('ui','views','Visual views',st.ui==='views','The traces, rings, overlays and the starter graphs.')}</div>`;
+/* the builder's Points section: the selected point and the tests behind it, hidden points, left-out tests, notes, values by hand */
+function pointsBox(recs){const c=st.chart,sel=st.selPt,xs=[...new Set(recs.map(r=>r[c.x]))].sort((a,b)=>vSort(c.x,a,b)),ser=c.by==='none'?[]:[...new Set(recs.map(r=>r[c.by]))].sort((a,b)=>vSort(c.by,a,b));
+  const pname=(x,sv)=>vName(c.x,x)+(c.by==='none'||sv==null||sv==='all'?'':' · '+vName(c.by,sv));
+  let h=`<h3>Points</h3><p style="font-size:12px;color:#8d8c92">Click a point on the chart to see what is behind it, hide it, or leave out a test. Notes and values by hand are saved with the chart.</p>`;
+  if(sel){const R=recs.filter(r=>r[c.x]===sel.x&&(c.by==='none'||r[c.by]===sel.sv)),by=new Map();for(const r of R)(by.get(r.test)||by.set(r.test,[]).get(r.test)).push(r.v);
+    const m=R.length?R.reduce((a,r)=>a+r.v,0)/R.length:null;
+    h+=`<div class="fd-sum"><b>Selected · ${esc(pname(sel.x,sel.sv))}</b>${m!=null?`${m.toFixed(1)} dB, the average of ${R.length} readings from ${by.size} test${by.size>1?'s':''}:`:'No readings.'}
+      <ul class="fd-list" style="max-height:160px">${[...by].map(([id,vs])=>`<li><input type="checkbox" checked data-exs="${id}" aria-label="Use S${id}"><span>S${id} · ${esc(setupTxt(tests.find(t=>t.id===+id).setup))} · ${(vs.reduce((a,v)=>a+v,0)/vs.length).toFixed(1)} dB · n ${vs.length}</span></li>`).join('')}</ul>
+      <div class="row"><button id="cb-hide" style="border:1px solid #55545a;color:#fff">Hide this point</button><button id="cb-unsel">Deselect</button></div><span style="font-size:11.5px;color:#8d8c92">Unticking a test leaves it out of the whole chart.</span></div>`}
+  const hid=c.hide||[],ex=c.ex||[];
+  if(hid.length)h+=`<div class="fd-chips"><small>Hidden points</small>${hid.map((k,i)=>{const[x,sv]=k.split('|');return`<button data-unh="${i}" ${tt('Bring back','Show this point again.')}>${esc(pname(x,sv))} ↺</button>`}).join('')}</div>`;
+  if(ex.length)h+=`<div class="fd-chips"><small>Tests left out</small>${ex.map((id,i)=>`<button data-unx="${i}" ${tt('Bring back','Use this test again.')}>S${id} ↺</button>`).join('')}</div>`;
+  h+=`<div class="fd-chips"><small>Notes</small><button id="cb-note" ${armNote?'aria-pressed="true"':''} style="border:1px solid #55545a;color:#fff">${armNote?'Now click the chart…':'Add a note'}</button></div>
+  ${(c.notes||[]).length?`<ul class="fd-marks">${c.notes.map((n,i)=>`<li><b>◆</b><div><input data-nt="${i}" value="${esc(n.text||'')}" placeholder="Write the note" maxlength="80"></div><button data-ntx="${i}" aria-label="Delete note">✕</button></li>`).join('')}</ul>`:''}
+  <div class="fd-chips"><small>Values by hand</small></div>
+  ${(c.manual||[]).length?`<ul class="fd-marks">${c.manual.map((m,i)=>`<li><b>□</b><div><span>${esc((m.label?m.label+' · ':'')+vName(m.xv,m.x)+(m.bv&&m.sv?' · '+vName(m.bv,m.sv):'')+' · '+(+m.v).toFixed(1)+' dB')}${m.xv!==c.x?' (shown when Across = '+VARS[m.xv]+')':''}</span></div><button data-mnx="${i}" aria-label="Delete value">✕</button></li>`).join('')}</ul>`:''}
+  <div class="fd-form fd-hand"><label>At${`<select id="cb-hx">${xs.map(x=>`<option value="${esc(x)}">${esc(vName(c.x,x))}</option>`).join('')}</select>`}</label>
+   ${ser.length?`<label>Line<select id="cb-hs">${ser.map(x=>`<option value="${esc(x)}">${esc(vName(c.by,x))}</option>`).join('')}</select></label>`:''}
+   <label>Value (dB)<input id="cb-hv" type="number" step="0.1" placeholder="e.g. 12.5"></label><label>Label<input id="cb-hl" maxlength="40" placeholder="e.g. sound meter, real site"></label>
+   <button id="cb-hadd" style="justify-self:start;border:1px solid #55545a;color:#fff">Add value</button></div>`;
+  return h}
+function pointsWire(){const c=st.chart,redo=()=>{st.chartDirty=true;save();text();layout()};
+  panel.querySelectorAll('[data-exs]').forEach(b=>b.onchange=()=>{if(!b.checked){c.ex=[...(c.ex||[]),+b.dataset.exs];redo()}});
+  if($('cb-hide'))$('cb-hide').onclick=()=>{c.hide=[...(c.hide||[]),st.selPt.x+'|'+st.selPt.sv];st.selPt=null;redo()};
+  if($('cb-unsel'))$('cb-unsel').onclick=()=>{st.selPt=null;text();paintBig()};
+  panel.querySelectorAll('[data-unh]').forEach(b=>b.onclick=()=>{c.hide.splice(+b.dataset.unh,1);redo()});
+  panel.querySelectorAll('[data-unx]').forEach(b=>b.onclick=()=>{c.ex.splice(+b.dataset.unx,1);redo()});
+  $('cb-note').onclick=()=>{armNote=!armNote;text()};
+  panel.querySelectorAll('[data-nt]').forEach(el=>el.oninput=()=>{c.notes[+el.dataset.nt].text=el.value;st.chartDirty=true;save();paintBig()});
+  panel.querySelectorAll('[data-ntx]').forEach(b=>b.onclick=()=>{c.notes.splice(+b.dataset.ntx,1);redo()});
+  panel.querySelectorAll('[data-mnx]').forEach(b=>b.onclick=()=>{c.manual.splice(+b.dataset.mnx,1);redo()});
+  $('cb-hadd').onclick=()=>{const v=parseFloat($('cb-hv').value);if(!isFinite(v)){$('cb-hv').focus();return}
+    (c.manual=c.manual||[]).push({xv:c.x,x:$('cb-hx').value,bv:c.by==='none'?null:c.by,sv:$('cb-hs')?$('cb-hs').value:null,v,label:$('cb-hl').value.trim()});redo()}}
 function builderPanel(){const c=st.chart,{recs,skip}=buildChart(),sel=(id,val,opts,dis)=>`<select id="${id}" ${dis?'disabled':''}>${opts.map(([k,l])=>`<option value="${k}"${k===val?' selected':''}>${esc(l)}</option>`).join('')}</select>`;
   const used=new Set(recs.map(r=>r.test)).size,f=c.f||CHF();
   const frow=v=>{const vals=chartValues(v);if(vals.length<2&&!(f[v]||[]).length)return'';return`<div class="fd-chips"><small>${v==='src'?'Source':VARS[v]}</small>${vals.map(x=>`<button data-cf="${v}|${esc(x)}" aria-pressed="${(f[v]||[]).includes(x)}">${esc(vName(v,x))}</button>`).join('')}</div>`};
@@ -661,9 +720,10 @@ function builderPanel(){const c=st.chart,{recs,skip}=buildChart(),sel=(id,val,op
    <label>A line per${sel('cb-by',c.by,[['none','Nothing (one line)'],...Object.entries(VARS).filter(([k])=>k!==c.x)])}</label>
    <div class="fd-chips"><small>View</small>${chip('cv','flat','Flat chart',c.view!=='3d','A plain 2D chart, front on.')}${chip('cv','3d','3D',c.view==='3d','Lines set apart in depth, one layer per line; drag to turn.')}${tog('cb-vals','Values on points',!!c.vals,'Each point labelled with its average and n (how many readings it averages).')}</div>
   </div>
+  ${pointsBox(recs)}
   <h3>Filters · none picked = all</h3>
   ${['tone','facade','material','gap','angle','src'].map(frow).join('')}
-  <div class="fd-sum"><b>This chart</b>${esc(chartSub(c))}.<br>Uses ${recs.length} readings from ${used} test${used===1?'':'s'}.${skip.bare?` ${skip.bare} bare test${skip.bare>1?'s':''} left out (they are the reference).`:''}${skip.nobare?` ${skip.nobare} test${skip.nobare>1?'s':''} left out: no bare test with the same spacers.`:''}</div>
+  <div class="fd-sum"><b>This chart</b>${esc(chartSub(c))}.<br>Uses ${recs.length} readings from ${used} test${used===1?'':'s'}.${skip.bare?` ${skip.bare} bare test${skip.bare>1?'s':''} left out (they are the reference).`:''}${skip.nobare?` ${skip.nobare} test${skip.nobare>1?'s':''} left out: no bare test with the same spacers.`:''}${skip.ex?` ${skip.ex} test${skip.ex>1?'s':''} left out by you.`:''}${(c.hide||[]).length?` ${c.hide.length} point${c.hide.length>1?'s':''} hidden.`:''}${(c.manual||[]).length?` ${c.manual.length} value${c.manual.length>1?'s':''} added by hand (not averaged in).`:''}</div>
   <div class="fd-save"><button class="pri" id="cb-save">Save</button><button id="cb-saveas">Save as new</button><button id="cb-new">New chart</button><span id="cb-msg" style="font-size:12px;color:#8d8c92"></span></div>
   <h3>Picture</h3>
   <div class="fd-chips"><small>Background</small>${chip('bg','black','Black',st.bg==='black','')}${chip('bg','white','White',st.bg==='white','')}${chip('bg','clear','Transparent',st.bg==='clear','For laying over other images.')}</div>
@@ -677,7 +737,7 @@ function builderPanel(){const c=st.chart,{recs,skip}=buildChart(),sel=(id,val,op
   <div class="row">${tog('fd-grid','Grid',st.grid,'Grid lines and numbers.')}${tog('fd-axes','Axes and labels',st.axes,'Frame, axis names, title.')}</div></details>
   <p style="font-size:11.5px;color:#77767A">Tests come from Live surface test. ${tests.length} saved.</p>`;
   const redo=()=>{st.chartDirty=true;save();text();layout()},C=st.chart;
-  panel.querySelectorAll('[data-ui]').forEach(b=>b.onclick=()=>setUi(b.dataset.ui));
+  panel.querySelectorAll('[data-ui]').forEach(b=>b.onclick=()=>setUi(b.dataset.ui));pointsWire();
   $('cb-name').oninput=e=>{st.chartName=e.target.value;st.chartDirty=true;save()};
   $('cb-y').onchange=e=>{C.y=e.target.value;redo()};if(!$('cb-rec').disabled)$('cb-rec').onchange=e=>{C.rec=e.target.value;redo()};
   $('cb-x').onchange=e=>{C.x=e.target.value;if(C.by===C.x)C.by='none';redo()};$('cb-by').onchange=e=>{C.by=e.target.value;redo()};
@@ -685,13 +745,13 @@ function builderPanel(){const c=st.chart,{recs,skip}=buildChart(),sel=(id,val,op
   $('cb-vals').onclick=()=>{C.vals=!C.vals;redo()};
   panel.querySelectorAll('[data-cf]').forEach(b=>b.onclick=()=>{const[v,x]=b.dataset.cf.split('|');C.f=C.f||CHF();const a=C.f[v]||[];C.f[v]=a.includes(x)?a.filter(y=>y!==x):[...a,x];redo()});
   panel.querySelectorAll('[data-ch]').forEach(b=>b.onclick=()=>{const id=b.dataset.ch,g=id[0]==='e'?CH_EX[+id.slice(1)]:charts[+id.slice(1)];
-    st.chart={...CH_DEF0,...JSON.parse(JSON.stringify(g.spec)),f:{...CHF(),...((g.spec.f)||{})}};st.chartName=g.name;st.chartDirty=id[0]==='e';chartView();save();text();layout()});
+    st.chart={...CH_DEF0,...JSON.parse(JSON.stringify(g.spec)),f:{...CHF(),...((g.spec.f)||{})}};st.selPt=null;st.chartName=g.name;st.chartDirty=id[0]==='e';chartView();save();text();layout()});
   let armed=null;panel.querySelectorAll('[data-chx]').forEach(b=>b.onclick=()=>{const i=+b.dataset.chx;if(armed!==i){armed=i;b.textContent='Delete?';return}charts.splice(i,1);saveCharts();text()});
   const keep=asNew=>{const nm=($('cb-name').value||'').trim();if(!nm){$('cb-msg').textContent='Give it a name first.';$('cb-name').focus();return}
     const i=charts.findIndex(g=>g.name===nm);if(asNew&&i>=0){$('cb-msg').textContent='That name is taken: change it.';return}
     const g={name:nm,spec:JSON.parse(JSON.stringify(st.chart))};if(i>=0)charts[i]=g;else charts.push(g);saveCharts();st.chartName=nm;st.chartDirty=false;save();text();$('cb-msg').textContent=i>=0?'Updated.':'Saved.'};
   $('cb-save').onclick=()=>keep(false);$('cb-saveas').onclick=()=>keep(true);
-  $('cb-new').onclick=()=>{st.chart={...CH_DEF0,f:CHF()};st.chartName='';st.chartDirty=false;chartView();save();text();layout()};
+  $('cb-new').onclick=()=>{st.chart={...CH_DEF0,f:CHF()};st.selPt=null;st.chartName='';st.chartDirty=false;chartView();save();text();layout()};
   panel.querySelectorAll('[data-bg]').forEach(b=>b.onclick=()=>{st.bg=b.dataset.bg;save();text();layout()});
   panel.querySelectorAll('[data-sc]').forEach(b=>b.onclick=()=>{st.scale=+b.dataset.sc;save();text()});
   $('fd-one').onclick=saveOne;
@@ -786,6 +846,8 @@ function text0(){if(st.ui==='build'){builderPanel();return}const T=shownTests(),
   if($('fd-one'))$('fd-one').onclick=saveOne;$('fd-sheet').onclick=saveSheet;$('fd-reload').onclick=()=>{loaded=false;layout();load()}}
 
 PAGES.findings={view,drag:null,
+  /* where the labelled points sit on screen (css px, relative to the plot), for scripted checks */
+  api:{points:()=>(bigOut.pts||[]).map(p=>({x:p.q[0]/dpr(),y:p.q[1]/dpr(),kind:p.kind||'value',txt:p.txt}))},
   show(){on=true;if(st.ui==='build')chartView();host.hidden=false;document.documentElement.classList.add('pg-find');text();layout();load()},
   hide(){on=false;host.hidden=true;ftip.hidden=true;document.documentElement.classList.remove('pg-find')},
   trackers(){return[]},
