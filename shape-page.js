@@ -35,7 +35,9 @@ const SKINS={
   'convex-plastic':{label:'Convex plastic',col:0xEFEDE8,fx:'convex-plastic',kind:'plastic',bulge:1},
   'convex-foam':{label:'Convex foam',col:0xE6E0D0,fx:'convex-foam',kind:'cloth',bulge:1},
   'concave-plastic':{label:'Concave plastic',col:0xEFEDE8,fx:null,kind:'plastic',bulge:-1},
-  'concave-foam':{label:'Concave foam',col:0xE6E0D0,fx:'concave-foam',kind:'cloth',bulge:-1}};
+  'concave-foam':{label:'Concave foam',col:0xE6E0D0,fx:'concave-foam',kind:'cloth',bulge:-1},
+  glass:{label:'Glass',col:0xA9D8FF,fx:null,kind:'glass'},'zigzag-glass':{label:'Zigzag glass',col:0xA9D8FF,fx:null,kind:'glass',zig:true},
+  'convex-glass':{label:'Convex glass',col:0xA9D8FF,fx:null,kind:'glass',bulge:1},'concave-glass':{label:'Concave glass',col:0xA9D8FF,fx:null,kind:'glass',bulge:-1}};   /* glass: not tested */
 /* the skin picker is material x shape; flat skins keep their old keys */
 const skinKey=(shape,mat)=>shape==='flat'?mat:shape+'-'+mat;
 const ZIG={period:.6,fold:90};   /* zigzag skins fold every 0.3 m; 90° between folds, like the tested zigzag. Each face keeps its own fold angle (a) and direction (r) */
@@ -43,14 +45,14 @@ const zigDepth=a=>ZIG.period/2/Math.tan((a==null?ZIG.fold:a)*Math.PI/360);
 
 /* ---------------------------------------------------------------- state: joints V, cells C = [{F:[{v:[joint ids], skin}]}] */
 const KEY='sound-syntax-voronoi-v2',SKEY='sound-syntax-voronoi-saved-v1';
-const st={nf:10,seed:1,tool:'grow',h:.5,mat:'foam',shape:'flat',steep:.5,fold:90,turn:0,grow:5,vary:.5,tri:true,lock:true,jit:.4,V:[],C:[]};
+const st={items:[],add:'person',rot:0,rise:3,nf:10,seed:1,tool:'grow',h:.5,mat:'foam',shape:'flat',steep:.5,fold:90,turn:0,grow:5,vary:.5,tri:true,lock:true,jit:.4,V:[],C:[]};
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.V)&&Array.isArray(s.C))Object.assign(st,s);
   else{const o=JSON.parse(localStorage.getItem('sound-syntax-voronoi-v1')||'null');if(o&&Array.isArray(o.V)&&Array.isArray(o.F)){st.V=o.V;st.C=[{F:o.F.map(f=>({v:f.v,skin:f.skin?'fabric':null}))}]}}}catch(e){}
 const toFoam=C=>(C||[]).forEach(c=>c.F.forEach(f=>{if(f.skin==='fabric')f.skin='foam'}));toFoam(st.C);if(st.mat==='fabric')st.mat='foam';if(!['plastic','foam'].includes(st.mat)){st.shape=st.mat.split('-')[0];st.mat=st.mat.split('-')[1]||'foam'}   /* fabric was merged into foam */
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
 let saved=[];try{saved=JSON.parse(localStorage.getItem(SKEY)||'[]')||[]}catch(e){saved=[]}saved.forEach(x=>toFoam(x.C));
 const storeSaved=()=>{try{localStorage.setItem(SKEY,JSON.stringify(saved));return true}catch(e){return false}};
-let undo=[];const keep=()=>{undo.push(JSON.stringify({V:st.V,C:st.C}));if(undo.length>60)undo.shift()};
+let undo=[];const keep=()=>{undo.push(JSON.stringify({V:st.V,C:st.C,items:st.items}));if(undo.length>60)undo.shift()};
 
 /* ---------------------------------------------------------------- face helpers */
 const centroidOf=v=>v.reduce((a,i)=>add(a,mul(st.V[i],1/v.length)),[0,0,0]);
@@ -88,12 +90,14 @@ function cutFaces(F,n,d){const out=[],cap=[],s=p=>dot(n,p)-d,E=1e-9;
   if(u.length>=3){const c=u.reduce((a,p)=>add(a,mul(p,1/u.length)),[0,0,0]),ax=sub(u[0],c),ay=cross(n,ax),ang=p=>{const v=sub(p,c);return Math.atan2(dot(v,ay),dot(v,ax))};
     u.sort((a,b)=>ang(a)-ang(b));out.push(u)}
   return out}
-function newCell(){const rnd=rngOf(st.seed*7919+st.nf*131),B=1.8,c=[[-B,-B,-B],[B,-B,-B],[B,B,-B],[-B,B,-B],[-B,-B,B],[B,-B,B],[B,B,B],[-B,B,B]];
+function newCell(){const rnd=rngOf(st.seed*7919),B=1.8,c=[[-B,-B,-B],[B,-B,-B],[B,B,-B],[-B,B,-B],[-B,-B,B],[B,-B,B],[B,B,B],[-B,B,B]];
   let F=[[0,3,2,1],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]].map(f=>f.map(i=>c[i]));
-  const ga=Math.PI*(3-Math.sqrt(5)),off=rnd()*6.28;
-  for(let k=0;k<st.nf;k++){const y=1-2*(k+.5)/st.nf,r=Math.sqrt(1-y*y),a=k*ga+off;
-    let d=unit([r*Math.cos(a)+(rnd()-.5)*.55,y+(rnd()-.5)*.55,r*Math.sin(a)+(rnd()-.5)*.55]);d=mul(d,2*(.85+rnd()*.45));
-    F=cutFaces(F,d,dot(d,d)/2)}
+  /* the cuts come from one fixed sequence for this seed, so one more face adds one cut and keeps the rest of the cell.
+     Each cut is the best spread of 8 random directions, and only counts if it actually makes a face */
+  const used=[];for(let tries=0;used.length<st.nf&&tries<400;tries++){
+    let best=null,bs=-1;for(let k=0;k<8;k++){const z=rnd()*2-1,a=rnd()*6.283,r=Math.sqrt(1-z*z),dd=[r*Math.cos(a),r*Math.sin(a),z],sp=used.length?Math.min(...used.map(u=>1-dot(u,dd))):1;if(sp>bs){bs=sp;best=dd}}
+    const d=mul(best,2*(.85+rnd()*.45)),n0=F.length,G=cutFaces(F,d,dot(d,d)/2),cap=G.length&&G[G.length-1].every(p=>Math.abs(dot(d,p)-dot(d,d)/2)<1e-6);
+    if(cap&&G.length>=n0-2){F=G;used.push(best)}}
   /* weld into joints and faces, stretch to 7 x 7 x 5 m, stand it on the ground */
   const V=[],id=p=>{let i=V.findIndex(q=>len(sub(p,q))<1e-6);if(i<0){V.push(p);i=V.length-1}return i};
   const faces=F.map(P=>{const v=[];for(const p of P){const i=id(p);if(v[v.length-1]!==i)v.push(i)}if(v.length>1&&v[0]===v[v.length-1])v.pop();return v}).filter(v=>v.length>=3);
@@ -130,14 +134,16 @@ function setSkin(f,g,k){const sk=k&&SKINS[k];f.skin=k;f.d=sk&&sk.bulge?st.steep:
   if(g){g.skin=k;g.d=f.d;g.a=f.a;g.r=f.r;if(k)g.tw=true;else delete g.tw}}
 /* tidy after a removal: drop repeated joints and spikes (x, y, x), faces under 3 joints, faces that cover each other,
    cells with under 4 faces, then joints nothing uses */
-function clean(){selJ=null;selF=[];for(const c of st.C){const out=[];
+function clean(){selJ=null;selF=[];selI=null;for(const c of st.C){const out=[];
     for(const f of c.F){let v=f.v.slice(),ch=true;
       while(ch&&v.length>=3){ch=false;
         for(let k=0;k<v.length;k++){if(v[k]===v[(k+1)%v.length]){v.splice(k,1);ch=true;break}}
         if(!ch)for(let k=0;k<v.length&&v.length>=3;k++){const m=v.length;if(v[(k-1+m)%m]===v[(k+1)%m]){v.splice(Math.max(k,(k+1)%m),1);v.splice(Math.min(k,(k+1)%m),1);ch=true;break}}}
       if(v.length>=3&&new Set(v).size===v.length)out.push({...f,v})}
     const n=new Map();for(const f of out)n.set(sig(f.v),(n.get(sig(f.v))||0)+1);c.F=out.filter(f=>n.get(sig(f.v))===1)}
-  st.C=st.C.filter(c=>c.F.length>=4);
+  const ok=st.C.map(c=>c.F.length>=4),re=[];let n=0;ok.forEach((k,i)=>re[i]=k?n++:-1);
+  st.items=(st.items||[]).filter(it=>it.type!=='floor'||re[it.c]>=0).map(it=>it.type==='floor'?{...it,c:re[it.c]}:it);
+  st.C=st.C.filter((c,i)=>ok[i]);
   const used=new Set();st.C.forEach(c=>c.F.forEach(f=>f.v.forEach(i=>used.add(i))));const map=new Map(),V=[];
   st.V.forEach((p,i)=>{if(used.has(i)){map.set(i,V.length);V.push(p)}});st.V=V;st.C.forEach(c=>c.F.forEach(f=>f.v=f.v.map(i=>map.get(i))))}
 /* remove a pole: in each cell that has it, its two faces become one */
@@ -154,10 +160,12 @@ function removeJoint(v){const nb=[...new Set(E.filter(e=>e.a===v||e.b===v).map(e
   st.C.forEach(c=>c.F.forEach(f=>f.v=f.v.map(i=>i===v?w:i)));clean();return true}
 /* mirror: a copy of the whole frame reflected across the vertical plane at its +x edge, joined where they touch */
 function mirror(){keep();const X=Math.max(...st.V.map(p=>p[0])),map=st.V.map((p,i)=>{if(Math.abs(p[0]-X)<1e-3)return i;st.V.push([r4(2*X-p[0]),p[1],p[2]]);return st.V.length-1});
-  const copy=st.C.map(c=>({F:c.F.map(f=>({...f,v:f.v.map(i=>map[i]).reverse()}))}));st.C=st.C.concat(copy);clean();recentre()}
+  const copy=st.C.map(c=>({F:c.F.map(f=>({...f,v:f.v.map(i=>map[i]).reverse()}))})),n0=st.C.length;st.C=st.C.concat(copy);
+  const fl=p=>[r4(2*X-p[0]),p[1],p[2]],fv=v=>v&&[-v[0],v[1],v[2]];
+  st.items=st.items.concat(st.items.map(it=>it.type==='floor'?{...it,c:it.c+n0}:{...it,p:fl(it.p),u:fv(it.u),n:fv(it.n),rot:it.rot!=null?(180-it.rot+360)%360:it.rot}));clean();recentre()}
 function jitter(){keep();const r=Math.random,a=st.jit;st.V=st.V.map((p,i)=>{const g=onGround(i)&&st.lock;return[r4(p[0]+(r()-.5)*2*a),r4(p[1]+(r()-.5)*2*a),g?p[2]:r4(Math.max(0,p[2]+(r()-.5)*2*a))]})}
 /* keep the frame in the middle of the view */
-function recentre(){const n=st.V.length,cx=st.V.reduce((s,p)=>s+p[0],0)/n,cy=st.V.reduce((s,p)=>s+p[1],0)/n;st.V=st.V.map(p=>[r4(p[0]-cx),r4(p[1]-cy),p[2]])}
+function recentre(){const n=st.V.length,cx=st.V.reduce((s,p)=>s+p[0],0)/n,cy=st.V.reduce((s,p)=>s+p[1],0)/n;st.V=st.V.map(p=>[r4(p[0]-cx),r4(p[1]-cy),p[2]]);st.items.forEach(it=>{if(it.p)it.p=[r4(it.p[0]-cx),r4(it.p[1]-cy),it.p[2]]})}
 
 /* ---------------------------------------------------------------- 3D: steel poles, nodes, base plates, skins */
 const K=1/3,T=p=>new THREE.Vector3(p[0]*K,p[1]*K,p[2]*K);
@@ -178,6 +186,7 @@ const glass=tex(x=>{x.fillStyle='#ece7da';x.fillRect(0,0,128,128);
     x.fillStyle='rgba(110,100,80,.35)';x.fillRect(X,Y,8,1);x.fillRect(X,Y,1,8)}},.3);
 const skinMat={
   plastic:new THREE.MeshStandardMaterial({color:0xEFEDE8,side:THREE.DoubleSide,roughness:.32,metalness:0}),
+  glass:new THREE.MeshStandardMaterial({color:0xA9D8FF,transparent:true,opacity:.28,side:THREE.DoubleSide,depthWrite:false,roughness:.05,metalness:.2}),
   cloth:new THREE.MeshStandardMaterial({color:0xffffff,map:glass,bumpMap:glass,bumpScale:.6,transparent:true,opacity:.86,side:THREE.DoubleSide,roughness:.55,metalness:.05})};
 for(const m of Object.values(skinMat))m.shared=true;
 const pickMat=new THREE.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false,side:THREE.DoubleSide});pickMat.shared=true;
@@ -225,12 +234,69 @@ function draw(){disposeGroup(g);E=edges();const up=new THREE.Vector3(0,1,0),del=
   /* skins: each shared face once */
   const by={},seen=new Set();
   st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>{if(!f.skin||!SKINS[f.skin]||f.tw)return;const s=sig(f.v);if(seen.has(s))return;seen.add(s);(by[SKINS[f.skin].kind]=by[SKINS[f.skin].kind]||[]).push([ci,fi])}));
-  const REP={plastic:1,cloth:glass.userData.rep};
+  const REP={plastic:1,glass:1,cloth:glass.userData.rep};
   for(const[k,list]of Object.entries(by))g.add(new THREE.Mesh(skinGeo(list,REP[k]),skinMat[k]));
   const all=[];st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>all.push([ci,fi])));pick=new THREE.Mesh(fan(all,true),pickMat);g.add(pick);
   const sf=selF.filter(([c,i])=>st.C[c]&&st.C[c].F[i]);if(sf.length){g.add(new THREE.Mesh(fan(sf,false),selMat));
     const L=[];for(const[c,i]of sf){const v=st.C[c].F[i].v;v.forEach((a,k)=>L.push(T(st.V[a]),T(st.V[v[(k+1)%v.length]])))}g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(L),selLine))}
+  drawItems();
   if(hover&&hover.type==='face'&&st.C[hover.c]&&st.C[hover.c].F[hover.i])g.add(new THREE.Mesh(fan([[hover.c,hover.i]],false),hiMat))}
+
+/* ---------------------------------------------------------------- building pieces, low poly, in metres: a 1.75 m person, floor slabs
+   (a cell cut level at a height), doors (1.0 x 2.1 m) and windows (1.2 x 1.2 m) on a wall, straight stairs */
+const ITEMS={person:'Person',floor:'Floor',door:'Door',window:'Window',stairs:'Stairs'};
+const RISER=.175,TREAD=.28,SLAB=.2;
+const im=o=>{const m=new THREE.MeshStandardMaterial(Object.assign({roughness:.8,metalness:0},o));m.shared=true;return m};
+const personMat=im({color:0xE4E4E4}),slabMat=im({color:0x9C9A96}),doorMat=im({color:0x5A5E66,roughness:.5,metalness:.3}),frameMat=im({color:0x2E3136,roughness:.5,metalness:.4}),
+  paneMat=im({color:0xA9D8FF,transparent:true,opacity:.35,roughness:.05,depthWrite:false}),stairMat=im({color:0xB0ADA6});
+/* a level cut through a cell: where its poles cross height z, wrapped in a convex outline */
+function section(c,z){const C=st.C[c];if(!C)return[];const pts=[],seen=new Set();
+  for(const f of C.F)f.v.forEach((a,k)=>{const b=f.v[(k+1)%f.v.length],key=a<b?a+'|'+b:b+'|'+a;if(seen.has(key))return;seen.add(key);
+    const A=st.V[a],B=st.V[b];if((A[2]-z)*(B[2]-z)<0||Math.abs(A[2]-z)<1e-6){const t=Math.abs(B[2]-A[2])<1e-9?0:(z-A[2])/(B[2]-A[2]);pts.push([A[0]+(B[0]-A[0])*t,A[1]+(B[1]-A[1])*t])}});
+  if(pts.length<3)return[];pts.sort((p,q)=>p[0]-q[0]||p[1]-q[1]);const cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]),lo=[],hi=[];
+  for(const p of pts){while(lo.length>1&&cr(lo[lo.length-2],lo[lo.length-1],p)<=0)lo.pop();lo.push(p)}
+  for(const p of pts.slice().reverse()){while(hi.length>1&&cr(hi[hi.length-2],hi[hi.length-1],p)<=0)hi.pop();hi.push(p)}
+  return lo.slice(0,-1).concat(hi.slice(0,-1))}
+const area2=P=>{let a=0;P.forEach((p,k)=>{const q=P[(k+1)%P.length];a+=p[0]*q[1]-q[0]*p[1]});return Math.abs(a/2)};
+const box=(w,d,h,m,x,y,z)=>{const b=new THREE.Mesh(new THREE.BoxGeometry(w,d,h),m);b.position.set(x,y,z);return b};
+/* a group in metres, placed and turned in the frame's space */
+const placed=(p,rot)=>{const g2=new THREE.Group();g2.position.copy(T(p));g2.scale.setScalar(K);if(rot)g2.rotation.z=rot*Math.PI/180;return g2};
+const basisGroup=(p,u,n)=>{const g2=new THREE.Group(),m=new THREE.Matrix4().makeBasis(new THREE.Vector3(...u),new THREE.Vector3(...n),new THREE.Vector3(0,0,1));g2.quaternion.setFromRotationMatrix(m);g2.position.copy(T(p));g2.scale.setScalar(K);return g2};
+let itemMeshes=[],selI=null;   /* selI: floor picked with Shift + click in Add */
+const slabSel=im({color:0xFF9A4D,emissive:0x552200});
+function drawItems(){itemMeshes=[];
+  st.items.forEach((it,idx)=>{let g2;
+    if(it.type==='person'){g2=placed(it.p,it.rot);   /* 1.75 m */
+      g2.add(box(.13,.14,.86,personMat,-.09,0,.43),box(.13,.14,.86,personMat,.09,0,.43),box(.4,.22,.6,personMat,0,0,1.16),box(.09,.11,.6,personMat,-.255,0,1.13),box(.09,.11,.6,personMat,.255,0,1.13));
+      const hd=new THREE.Mesh(new THREE.IcosahedronGeometry(.11,0),personMat);hd.position.set(0,0,1.62);g2.add(hd)}
+    else if(it.type==='floor'){const P=section(it.c,it.z);if(P.length<3)return;const sh=new THREE.Shape(P.map(q=>new THREE.Vector2(q[0],q[1])));
+      g2=new THREE.Group();g2.scale.setScalar(K);const m=new THREE.Mesh(new THREE.ExtrudeGeometry(sh,{depth:SLAB,bevelEnabled:false}),idx===selI?slabSel:slabMat);m.position.z=it.z-SLAB;g2.add(m);g2.position.set(0,0,0)}
+    else if(it.type==='door'){g2=basisGroup(it.p,it.u,it.n);g2.add(box(1.0,.05,2.1,doorMat,0,0,1.05),box(.06,.09,2.16,frameMat,-.53,0,1.08),box(.06,.09,2.16,frameMat,.53,0,1.08),box(1.12,.09,.06,frameMat,0,0,2.13),box(.04,.08,.04,frameMat,.38,.05,1.05))}
+    else if(it.type==='window'){g2=basisGroup(it.p,it.u,it.n);g2.add(box(1.2,.02,1.2,paneMat,0,0,0),box(1.3,.08,.06,frameMat,0,0,.63),box(1.3,.08,.06,frameMat,0,0,-.63),box(.06,.08,1.3,frameMat,-.63,0,0),box(.06,.08,1.3,frameMat,.63,0,0),box(.04,.06,1.2,frameMat,0,0,0))}
+    else if(it.type==='stairs'){g2=placed(it.p,it.rot);const n=Math.max(1,Math.round((it.rise||3)/RISER)),r=(it.rise||3)/n;
+      for(let k=0;k<n;k++)g2.add(box(TREAD,1.0,(k+1)*r,stairMat,(k+.5)*TREAD,0,(k+1)*r/2))}
+    if(!g2)return;g2.traverse(o=>{if(o.isMesh){o.userData.item=idx;itemMeshes.push(o)}});g.add(g2)})}
+/* heights you can stand on in a cell: the ground and its floors */
+const levelsIn=c=>[0,...st.items.filter(it=>it.type==='floor'&&it.c===c).map(it=>it.z)];
+function placeItem(e){const t=st.add;
+  if(t==='person'||t==='stairs'){const hit=ray.intersectObjects(itemMeshes.filter(m=>st.items[m.userData.item].type==='floor'));let p;
+    if(hit.length){const q=view.root.worldToLocal(hit[0].point.clone());p=[r4(q.x/K),r4(q.y/K),st.items[hit[0].object.userData.item].z]}
+    else{const w=new THREE.Vector3();if(!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),0),w))return null;const q=view.root.worldToLocal(w);p=[r4(q.x/K),r4(q.y/K),0]}
+    keep();st.items.push(t==='person'?{type:t,p,rot:st.rot}:{type:t,p,rot:st.rot,rise:st.rise});return true}
+  const h=find(e,['face']);if(!h)return null;const hit=ray.intersectObject(pick);if(!hit.length)return null;
+  const q=view.root.worldToLocal(hit[0].point.clone()),P=[q.x/K,q.y/K,q.z/K],v=st.C[h.c].F[h.i].v,n=normalOf(v);
+  if(t==='floor'){const z=Math.round(P[2]*2)/2;if(z<=0)return'Floors go above the ground: click higher up a wall.';if(section(h.c,z).length<3)return'That cell has no level there.';keep();st.items.push({type:'floor',c:h.c,z});return true}
+  if(Math.abs(n[2])>.7)return'Doors and windows go on walls, not on floors or roofs.';
+  const u=unit(cross([0,0,1],n)),nn=unit(cross(u,[0,0,1]));
+  if(t==='door'){const lv=levelsIn(h.c).filter(z=>z<=P[2]+.01),z=lv.length?Math.max(...lv):0,base=P[2]-z<2.3?z:P[2]-1.05;
+    keep();st.items.push({type:'door',p:[r4(P[0]+n[0]*.03),r4(P[1]+n[1]*.03),r4(base)],u:u.map(r4),n:nn.map(r4)});return true}
+  keep();st.items.push({type:'window',p:[r4(P[0]+n[0]*.03),r4(P[1]+n[1]*.03),r4(P[2])],u:u.map(r4),n:nn.map(r4)});return true}
+function itemTip(i){const it=st.items[i];if(!it)return'';
+  if(it.type==='person')return'<b>Person</b>1.75 m tall';
+  if(it.type==='floor'){const P=section(it.c,it.z);return`<b>Floor in cell ${it.c+1}</b>${it.z.toFixed(1)} m up · ${area2(P).toFixed(1)} m² · 20 cm slab`}
+  if(it.type==='door')return'<b>Door</b>1.0 × 2.1 m';
+  if(it.type==='window')return'<b>Window</b>1.2 × 1.2 m glass';
+  const n=Math.max(1,Math.round((it.rise||3)/RISER));return`<b>Stairs</b>${n} risers of ${((it.rise||3)/n*100).toFixed(1)} cm · ${(n*TREAD).toFixed(2)} m long · rises ${(it.rise||3).toFixed(1)} m`}
 
 /* ---------------------------------------------------------------- pointer */
 const tip=document.createElement('div');tip.className='vb-tip';tip.hidden=true;stage.appendChild(tip);
@@ -238,12 +304,13 @@ const ray=new THREE.Raycaster(),mv=new THREE.Vector2();let downAt=null,dragging=
 const aim=e=>{const r=canvas.getBoundingClientRect();mv.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(mv,view.camera);return r};
 const screen=(p,r)=>{const w=view.root.localToWorld(T(p)).project(view.camera);return[(w.x+1)/2*r.width,(1-w.y)/2*r.height]};
 function find(e,want){const r=aim(e),m=[e.clientX-r.left,e.clientY-r.top];
+  if(want.includes('item')&&itemMeshes.length){const h=ray.intersectObjects(itemMeshes);if(h.length)return{type:'item',i:h[0].object.userData.item}}
   if(want.includes('joint')){let best=-1,bd=14;st.V.forEach((p,i)=>{const s=screen(p,r),d=Math.hypot(s[0]-m[0],s[1]-m[1]);if(d<bd){bd=d;best=i}});if(best>=0)return{type:'joint',i:best}}
   if(want.includes('edge')){let best=-1,bd=6;E.forEach((ed,i)=>{const a=screen(st.V[ed.a],r),b=screen(st.V[ed.b],r),dx=b[0]-a[0],dy=b[1]-a[1],L=dx*dx+dy*dy,u=L?clamp(((m[0]-a[0])*dx+(m[1]-a[1])*dy)/L,0,1):0,d=Math.hypot(m[0]-a[0]-u*dx,m[1]-a[1]-u*dy);if(d<bd){bd=d;best=i}});if(best>=0)return{type:'edge',i:best}}
   if(want.includes('face')&&pick){const h=ray.intersectObject(pick);if(h.length){const[c,i]=pick.geometry.userData.face[h[0].faceIndex];return{type:'face',c,i}}}
   return null}
 const fmt=v=>(v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(1);
-function tipHtml(h){if(!h)return'';
+function tipHtml(h){if(!h)return'';if(h.type==='item')return itemTip(h.i);
   if(h.type==='joint'){const n=E.filter(e=>e.a===h.i||e.b===h.i).length;return`<b>Joint ${h.i+1}</b>${n} poles meet here · ${onGround(h.i)?'on the ground (base plate)':st.V[h.i][2].toFixed(2)+' m above ground'}`}
   if(h.type==='edge'){const e=E[h.i],L=len(sub(st.V[e.a],st.V[e.b])),d=dihedral(e);return`<b>Pole ${e.a+1}–${e.b+1}</b>${L.toFixed(2)} m${d==null?'':`<br>${d.toFixed(0)}° between its two faces${d>180?' (folds in)':''}`}`}
   const f=st.C[h.c].F[h.i],tw=twinOf(h.c,h.i),sk=f.skin&&SKINS[f.skin],fx=sk&&sk.fx&&FX[sk.fx];
@@ -251,7 +318,7 @@ function tipHtml(h){if(!h)return'';
     (sk?`<br>Skin: ${esc(sk.label)}${sk.zig?` · folds ${f.a==null?ZIG.fold:f.a}°, ${zigDepth(f.a).toFixed(2)} m deep${f.r?`, turned ${f.r}°`:''}`:''}${sk.bulge?` · steepness ${(f.d==null?.5:f.d).toFixed(2)}, ${sk.bulge>0?'bulges out':'dips in'} ${((f.d==null?.5:f.d)*.45*Math.sqrt(areaOf(f.v))).toFixed(2)} m`:''}${sk.kind==='cloth'?' (drawn as fiberglass cloth)':''}`+(fx?`<br>In the surface tests: high ${fmt(fx.high)} · mid ${fmt(fx.mid)} · low ${fmt(fx.low)} dB<br><small>far mic vs bare corridor, about 7 m of wall · ${fx.runs} run${fx.runs>1?'s':''}</small>`:sk.bulge?'<br>No clean test runs for this one.':' (not tested)'):'')}
 function showTip(e,h){if(!h){tip.hidden=true;return}tip.innerHTML=tipHtml(h);const r=stage.getBoundingClientRect();tip.hidden=false;
   let x=e.clientX-r.left+14,y=e.clientY-r.top+14;if(x+tip.offsetWidth>r.width-panelWidth())x=e.clientX-r.left-tip.offsetWidth-14;tip.style.left=x+'px';tip.style.top=y+'px'}
-const WANT={grow:['face'],poke:['face'],line:['joint'],move:['joint'],skin:['face'],remove:['joint','edge']};
+const WANT={grow:['face'],poke:['face'],line:['joint'],move:['joint'],skin:['face'],add:['face'],remove:['item','joint','edge']};
 const drag={
   down(e){downAt=[e.clientX,e.clientY];if(st.tool!=='move'||e.shiftKey)return false;const h=find(e,['joint']);if(!h)return false;
     keep();const w=view.root.localToWorld(T(st.V[h.i])),n=new THREE.Vector3();view.camera.getWorldDirection(n);
@@ -261,15 +328,19 @@ const drag={
   move(e){if(!shown)return;
     if(dragging){if(!dragging.moved&&Math.hypot(e.clientX-downAt[0],e.clientY-downAt[1])<4)return;dragging.moved=true;aim(e);const hit=new THREE.Vector3();if(ray.ray.intersectPlane(dragging.plane,hit)){const p=view.root.worldToLocal(hit);
       st.V[dragging.i]=[r4(p.x/K),r4(p.y/K),dragging.flat?0:r4(Math.max(0,p.z/K))];hover={type:'joint',i:dragging.i};draw()}return}
-    const h=find(e,['joint','edge','face'].filter(t=>WANT[st.tool].includes(t)||t==='edge'));
+    const h=find(e,['item','joint','edge','face'].filter(t=>WANT[st.tool].includes(t)||t==='edge'||t==='item'));
     if(JSON.stringify(h)!==JSON.stringify(hover)){hover=h;draw()}showTip(e,h)},
   up(e){if(dragging){if(!dragging.moved)undo.pop();selJ=dragging.i;dragging=null;downAt=null;view.controls.enabled=true;changed();return}
     if(!e||!downAt||Math.hypot(e.clientX-downAt[0],e.clientY-downAt[1])>5){downAt=null;return}downAt=null;
-    if(e.shiftKey){if(st.tool==='skin'){const h=find(e,['face']);if(h)toggleSel(h.c,h.i)}return}   /* Shift + drag pans; Shift + click selects */
-    const h=find(e,WANT[st.tool]);if(!h){if(st.tool==='move'&&selJ!=null){selJ=null;draw();hint()}return}
+    if(e.shiftKey){if(st.tool==='skin'){const h=find(e,['face']);if(h)toggleSel(h.c,h.i)}
+      if(st.tool==='add'){const h=find(e,['item']);selI=h&&st.items[h.i].type==='floor'?(selI===h.i?null:h.i):null;draw();renderOpts();hint()}return}   /* Shift + drag pans; Shift + click selects */
+    if(st.tool==='add'&&selI!=null){selI=null;draw();renderOpts();hint();return}   /* clicking away lets go of the floor */
+    if(st.tool==='add'){const r=placeItem(e);if(typeof r==='string'){hint(r);return}if(r){hover=null;changed()}return}
+    const h=find(e,WANT[st.tool]);if(!h){if(st.tool==='move'&&selJ!=null){selJ=null;draw();hint()}if(st.tool==='skin'&&selF.length){selF=[];draw();renderOpts();hint()}return}   /* clicking empty space lets go */
     if(st.tool==='grow'){const msg=grow(h.c,h.i);if(msg){hint(msg);return}}
     else if(st.tool==='poke')poke(h.c,h.i);
     else if(st.tool==='skin')skinFace(h.c,h.i);
+    else if(st.tool==='remove'&&h.type==='item'){keep();st.items.splice(h.i,1)}
     else if(st.tool==='remove'){const ok=h.type==='edge'?removeEdge(E[h.i]):removeJoint(h.i);if(!ok){hint('That one can\'t be removed.');return}}
     else if(st.tool==='line'){if(selA==null||selA===h.i){selA=selA===h.i?null:h.i;draw();hint();return}
       const ok=split(selA,h.i);selA=null;if(!ok){draw();hint('Those two joints are not on the same face, or a pole already joins them.');return}}
@@ -279,13 +350,13 @@ const drag={
 let sliding=false;
 function toggleSel(c,i){const tw=twinOf(c,i),same=s=>(s[0]===c&&s[1]===i)||(tw&&s[0]===tw[0]&&s[1]===tw[1]),k=selF.findIndex(same);
   if(k>=0)selF.splice(k,1);else{selF.push([c,i]);const f=st.C[c].F[i],sk=f.skin&&SKINS[f.skin];   /* the panel takes this face's skin */
-    if(sk){st.mat=sk.kind==='cloth'?'foam':'plastic';st.shape=sk.bulge?(sk.bulge>0?'convex':'concave'):sk.zig?'zigzag':'flat';if(f.d!=null)st.steep=f.d;if(f.a!=null)st.fold=f.a;if(f.r!=null)st.turn=f.r}}
+    if(sk){st.mat=sk.kind==='cloth'?'foam':sk.kind;st.shape=sk.bulge?(sk.bulge>0?'convex':'concave'):sk.zig?'zigzag':'flat';if(f.d!=null)st.steep=f.d;if(f.a!=null)st.fold=f.a;if(f.r!=null)st.turn=f.r}}
   draw();renderOpts();hint()}
 function applySel(off){const k=skinKey(st.shape,st.mat);
   for(const[c,i]of selF){const f=st.C[c]&&st.C[c].F[i];if(!f)continue;const tw=twinOf(c,i);
     setSkin(f,tw&&st.C[tw[0]].F[tw[1]],off?null:k)}
   draw();renderStats();save()}
-addEventListener('keydown',e=>{if(shown&&st.tool==='skin'&&selF.length&&e.key==='Escape'){selF=[];draw();renderOpts();hint()}});
+addEventListener('keydown',e=>{if(!shown||e.key!=='Escape')return;if(st.tool==='skin'&&selF.length){selF=[];draw();renderOpts();hint()}if(st.tool==='add'&&selI!=null){selI=null;draw();renderOpts();hint()}});
 
 /* ---------------------------------------------------------------- panel */
 const style=document.createElement('style');
@@ -305,9 +376,11 @@ style.textContent=`.vb-tip{position:absolute;z-index:5;max-width:300px;backgroun
 .vb-list .ld{text-align:left;text-transform:none;letter-spacing:.02em;color:#F2F1EC;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.vb-list small{color:#77767A;margin-left:6px}
 .vb-list .dl{color:#77767A;padding:2px 6px}.vb-list .dl:hover,.vb-list .dl.arm{color:#FF5A5A}`;
 document.head.appendChild(style);
-const HINT={grow:'Click an outside face to grow a new cell from it. The two cells share that face.',poke:'Click a face to pull a joint out of it. It turns into triangles.',line:'Click two joints on the same face to add a pole between them.',
+const HINT={add:'',grow:'Click an outside face to grow a new cell from it. The two cells share that face.',poke:'Click a face to pull a joint out of it. It turns into triangles.',line:'Click two joints on the same face to add a pole between them.',
   move:'Click a joint to select it and move it with the arrow keys, or drag it. Joints on the ground slide along it.',skin:'Click a face to put this skin on it (again to take it off). Shift + click faces to select them, then change their skin and steepness live. Esc clears.',remove:'Click a pole to remove it: its two faces become one. Click a joint to remove it: its poles reconnect to the nearest joint.'};
-function hint(warn){if(!warn&&st.tool==='skin'&&selF.length){const el=$('vb-hint');if(el){el.className='vb-hint';el.innerHTML=`<b style="color:#FF9A4D">${selF.length} face${selF.length>1?'s':''} selected</b>. Material, shape and steepness change ${selF.length>1?'them':'it'} live. Shift + click to add or drop a face, Esc to clear.`}return}
+const ADDHINT={person:'Click the ground or a floor to stand a 1.75 m person there.',floor:'Click a wall of a cell at the height you want a floor. It fills the cell, level, at that height (to 0.5 m). Shift + click a floor to set its height exactly.',door:'Click a wall to put a door there. It sits on the ground or the floor below.',window:'Click a wall to put a window centred where you click.',stairs:'Click the ground or a floor to start a stair. It climbs in the Turn direction.'};
+function hint(warn){if(!warn&&st.tool==='add'&&selI!=null&&st.items[selI]){const el=$('vb-hint');if(el){el.className='vb-hint';el.innerHTML=`<b style="color:#FF9A4D">Floor selected</b>. Height moves it live; it keeps filling the cell. Click away or Esc to let go.`}return}
+  if(!warn&&st.tool==='add'){const el=$('vb-hint');if(el){el.className='vb-hint';el.textContent=ADDHINT[st.add]+' Remove takes pieces away.'}return}if(!warn&&st.tool==='skin'&&selF.length){const el=$('vb-hint');if(el){el.className='vb-hint';el.innerHTML=`<b style="color:#FF9A4D">${selF.length} face${selF.length>1?'s':''} selected</b>. Material, shape and steepness change ${selF.length>1?'them':'it'} live. Shift + click to add or drop a face, Esc to clear.`}return}
 if(!warn&&st.tool==='move'&&selJ!=null&&st.V[selJ]){const p=st.V[selJ],el=$('vb-hint');if(el){el.className='vb-hint';el.innerHTML=`<b style="color:#FF9A4D">Joint ${selJ+1}</b> · x ${p[0].toFixed(2)} · y ${p[1].toFixed(2)} · z ${p[2].toFixed(2)} m<br>← → ↑ ↓ move it across, Shift + ↑ ↓ moves it up or down. 10 cm a press, hold Alt for 1 cm. Esc lets go.`}return}
 const el=$('vb-hint');if(!el)return;el.className='vb-hint'+(warn?' warn':'');el.textContent=warn||(st.tool==='line'&&selA!=null?`Joint ${selA+1} picked. Now click another joint on the same face.`:HINT[st.tool])}
 const slider=(id,label,min,max,step,val,unit)=>`<label class="vb-row"><span>${label}</span><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${val}"><b id="${id}-v">${val}${unit||''}</b></label>`;
@@ -320,7 +393,7 @@ function text(){
   <div class="vb-n"><span>Faces</span><button data-n="-1" aria-label="Fewer faces">−</button><b>${st.nf}</b><button data-n="1" aria-label="More faces">+</button>
     <span style="flex:1"></span><button id="vb-new" style="font-size:11px;letter-spacing:.08em;padding:6px 10px">New cell</button></div>
   <h3>Tool</h3>
-  <div class="vb-seg" id="vb-tools">${[['grow','Grow'],['poke','Poke'],['line','Line'],['move','Move'],['skin','Skin'],['remove','Remove']].map(([v,l])=>`<button data-v="${v}" aria-pressed="${v===st.tool}">${l}</button>`).join('')}</div>
+  <div class="vb-seg" id="vb-tools">${[['grow','Grow'],['poke','Poke'],['line','Line'],['move','Move'],['skin','Skin'],['add','Add'],['remove','Remove']].map(([v,l])=>`<button data-v="${v}" aria-pressed="${v===st.tool}">${l}</button>`).join('')}</div>
   <p class="vb-hint" id="vb-hint"></p>
   <div id="vb-opts"></div>
   <div class="vb-seg"><button id="vb-undo">Undo</button><button id="vb-mirror" title="Copy the whole frame across a vertical plane and join it">Mirror</button><button id="vb-jit" title="Move every joint a little at random">Jitter</button><button id="vb-obj" title="Joints, poles and faces as an .obj file for Rhino">Export OBJ</button></div>
@@ -329,10 +402,10 @@ function text(){
   <h3>Shape</h3><div id="vb-stats"></div>
   <h3>Saved shapes</h3>
   <div class="vb-save"><input id="vb-name" placeholder="Name this shape" maxlength="40"><button id="vb-save">Save</button></div><ul class="vb-list" id="vb-list"></ul>`;
-  panel.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{st.nf=clamp(st.nf+ +b.dataset.n,4,24);st.seed++;fresh()});
+  panel.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{const n=clamp(st.nf+ +b.dataset.n,4,24);if(n===st.nf)return;st.nf=n;const u=undo.slice();keep();const last=undo.pop();fresh();undo=u.concat([last]);text()});   /* same seed: one cut more or less; Undo brings back what was there */
   $('vb-new').onclick=()=>{st.seed++;fresh()};
-  $('vb-tools').querySelectorAll('button').forEach(b=>b.onclick=()=>{st.tool=b.dataset.v;selA=null;selJ=null;selF=[];$('vb-tools').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));renderOpts();hint();draw();save()});
-  $('vb-undo').onclick=()=>{const s=undo.pop();if(!s)return;Object.assign(st,JSON.parse(s));selA=null;selJ=null;selF=[];hover=null;changed()};
+  $('vb-tools').querySelectorAll('button').forEach(b=>b.onclick=()=>{st.tool=b.dataset.v;selA=null;selJ=null;selF=[];selI=null;$('vb-tools').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));renderOpts();hint();draw();save()});
+  $('vb-undo').onclick=()=>{const s=undo.pop();if(!s)return;Object.assign(st,JSON.parse(s));selA=null;selJ=null;selF=[];selI=null;hover=null;changed()};
   $('vb-mirror').onclick=()=>{selF=[];mirror();hover=null;changed()};
   $('vb-jit').onclick=()=>{jitter();hover=null;changed()};
   $('vb-j').oninput=()=>{st.jit=+$('vb-j').value;$('vb-j-v').textContent=st.jit+' m';save()};
@@ -345,9 +418,18 @@ function renderOpts(){const box=$('vb-opts');if(!box)return;
     $('vb-g').oninput=()=>{st.grow=+$('vb-g').value;$('vb-g-v').textContent=st.grow+' m';save()};
     $('vb-v').oninput=()=>{st.vary=+$('vb-v').value;$('vb-v-v').textContent=st.vary;save()};
     $('vb-tri').onchange=()=>{st.tri=$('vb-tri').checked;save()};return}
+  if(st.tool==='add'&&selI!=null&&st.items[selI]){const it=st.items[selI],zs=[...new Set(st.C[it.c].F.flatMap(f=>f.v))].map(i=>st.V[i][2]),lo=Math.ceil((Math.min(...zs)+.3)*10)/10,hi=Math.floor((Math.max(...zs)-.3)*10)/10;
+    box.innerHTML=slider('vb-fz','Height',lo,hi,.1,it.z,' m')+`<p class="vb-hint" id="vb-fa">${area2(section(it.c,it.z)).toFixed(1)} m² at this height</p><div class="vb-seg"><button id="vb-fdel">Delete floor</button></div>`;
+    const el=$('vb-fz');el.oninput=()=>{if(!sliding){keep();sliding=true}it.z=+(+el.value).toFixed(2);$('vb-fz-v').textContent=it.z+' m';$('vb-fa').textContent=area2(section(it.c,it.z)).toFixed(1)+' m² at this height';draw();renderStats();save()};el.onchange=()=>{sliding=false};
+    $('vb-fdel').onclick=()=>{keep();st.items.splice(selI,1);selI=null;changed();renderOpts()};return}
+  if(st.tool==='add'){box.innerHTML=`<div class="vb-seg" id="vb-items">${Object.entries(ITEMS).map(([k,l])=>`<button data-v="${k}" aria-pressed="${k===st.add}">${l}</button>`).join('')}</div>`+
+      (st.add==='person'||st.add==='stairs'?slider('vb-rot','Turn',0,345,15,st.rot,'°'):'')+(st.add==='stairs'?slider('vb-rise','Rise',.5,6,.25,st.rise,' m'):'');
+    $('vb-items').querySelectorAll('button').forEach(b=>b.onclick=()=>{st.add=b.dataset.v;renderOpts();hint();save()});
+    if($('vb-rot'))$('vb-rot').oninput=()=>{st.rot=+$('vb-rot').value;$('vb-rot-v').textContent=st.rot+'°';save()};
+    if($('vb-rise'))$('vb-rise').oninput=()=>{st.rise=+$('vb-rise').value;$('vb-rise-v').textContent=st.rise+' m';save()};return}
   if(st.tool==='poke'){box.innerHTML=slider('vb-h','In / out',-1,1.5,.05,st.h);$('vb-h').oninput=()=>{st.h=+$('vb-h').value;$('vb-h-v').textContent=st.h;save()};return}
   if(st.tool==='skin'){const k=skinKey(st.shape,st.mat),sk=SKINS[k];
-    box.innerHTML=`<div class="vb-seg" id="vb-mats">${[['plastic','Plastic','#EFEDE8'],['foam','Foam','#E6E0D0']].map(([v,l,c])=>`<button data-v="${v}" aria-pressed="${v===st.mat}"${v==='foam'?' title="Tested as foam; drawn as fiberglass cloth"':''}><i class="vb-sw" style="background:${c}"></i>${l}</button>`).join('')}</div>
+    box.innerHTML=`<div class="vb-seg" id="vb-mats">${[['plastic','Plastic','#EFEDE8'],['foam','Foam','#E6E0D0'],['glass','Glass','#A9D8FF']].map(([v,l,c])=>`<button data-v="${v}" aria-pressed="${v===st.mat}"${v==='foam'?' title="Tested as foam; drawn as fiberglass cloth"':''}><i class="vb-sw" style="background:${c}"></i>${l}</button>`).join('')}</div>
     <div class="vb-seg" id="vb-shapes">${[['flat','Flat'],['zigzag','Zigzag'],['convex','Convex'],['concave','Concave']].map(([v,l])=>`<button data-v="${v}" aria-pressed="${v===st.shape}">${l}</button>`).join('')}</div>
     ${sk.bulge?slider('vb-st','Steepness',.1,1.5,.05,st.steep):''}${sk.zig?slider('vb-fa','Fold angle',60,170,5,st.fold,'°')+slider('vb-fr','Fold turn',0,180,15,st.turn,'°'):''}
     <p class="vb-hint" style="margin-top:4px">${sk.fx?`${esc(sk.label)} in the surface tests: high ${fmt(FX[sk.fx].high)} · mid ${fmt(FX[sk.fx].mid)} · low ${fmt(FX[sk.fx].low)} dB (${FX[sk.fx].runs} run${FX[sk.fx].runs>1?'s':''})`:`${esc(sk.label)}: no clean test runs.`}</p>`;
@@ -367,13 +449,14 @@ function renderStats(){const box=$('vb-stats');if(!box)return;const L=E.map(e=>l
   <span>Poles</span> ${L.length?`${Math.min(...L).toFixed(2)} to ${Math.max(...L).toFixed(2)} m · ${L.reduce((a,b)=>a+b,0).toFixed(1)} m of steel`:'none'}<br>
   <span>Ground</span> ${st.V.filter((p,i)=>onGround(i)).length} joints with base plates<br>
   <span>Faces</span> ${Object.keys(sides).sort((a,b)=>a-b).map(n=>`${sides[n]} × ${n} sides`).join(' · ')}<br>
+  <span>Floors</span> ${(()=>{const fl=st.items.filter(i=>i.type==='floor');return fl.length?`${fl.length} · ${fl.reduce((a,i)=>a+area2(section(i.c,i.z)),0).toFixed(0)} m²`:'none'})()} · <span>pieces</span> ${['person','door','window','stairs'].map(t=>[t,st.items.filter(i=>i.type===t).length]).filter(x=>x[1]).map(([t,n])=>`${n} ${ITEMS[t].toLowerCase()}${n>1&&t!=='stairs'?'s':''}`).join(' · ')||'none'}<br>
   <span>Skins</span> ${Object.keys(skins).length?Object.entries(skins).map(([k,n])=>`${n} ${SKINS[k].label.toLowerCase()}`).join(' · '):'none'}</p>`}
 function saveShape(){const el=$('vb-name'),name=(el.value||'').trim()||'Shape '+(saved.length+1);
-  saved.unshift({name,time:new Date().toISOString(),V:st.V,C:st.C});saved=saved.slice(0,40);if(!storeSaved()){saved.shift();hint('Not saved: this browser is out of space.');return}el.value='';renderSaved()}
+  saved.unshift({name,time:new Date().toISOString(),V:st.V,C:st.C,items:st.items});saved=saved.slice(0,40);if(!storeSaved()){saved.shift();hint('Not saved: this browser is out of space.');return}el.value='';renderSaved()}
 let armed=-1;
 function renderSaved(){const box=$('vb-list');if(!box)return;
   box.innerHTML=saved.length?saved.map((s,i)=>`<li><button class="ld" data-i="${i}">${esc(s.name)}<small>${s.C.length} cell${s.C.length>1?'s':''} · ${new Date(s.time).toLocaleDateString()}</small></button><span></span><button class="dl${armed===i?' arm':''}" data-del="${i}" aria-label="Delete ${esc(s.name)}">${armed===i?'Delete?':'✕'}</button></li>`).join(''):'<li style="color:var(--mute);display:block">No saved shapes yet.</li>';
-  box.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{const s=saved[+b.dataset.i];keep();st.V=JSON.parse(JSON.stringify(s.V));st.C=JSON.parse(JSON.stringify(s.C));selA=null;hover=null;changed()});
+  box.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{const s=saved[+b.dataset.i];keep();st.V=JSON.parse(JSON.stringify(s.V));st.C=JSON.parse(JSON.stringify(s.C));st.items=JSON.parse(JSON.stringify(s.items||[]));selA=null;hover=null;changed()});
   box.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{const i=+b.dataset.del;if(armed!==i){armed=i;renderSaved();return}armed=-1;saved.splice(i,1);storeSaved();renderSaved()})}
 function exportObj(){let s='# Sound Syntax Voronoi builder, metres, z up\n';st.V.forEach(p=>s+=`v ${p[0]} ${p[1]} ${p[2]}\n`);
   E.forEach(e=>s+=`l ${e.a+1} ${e.b+1}\n`);st.C.forEach((c,ci)=>{s+=`g cell_${ci+1}\n`;c.F.forEach(f=>s+=`f ${f.v.map(i=>i+1).join(' ')}\n`)});
