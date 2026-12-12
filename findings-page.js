@@ -542,7 +542,8 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
       if(st.depth>0){ctx.font=`${fs*.72}px "Space Grotesk",sans-serif`;ctx.textAlign='right';ctx.fillStyle=lt?'#6b6a70':'#8d8c92';ctx.fillText(`Z: ${ax.z.split(' ')[0]} ${f(rg.z[0]+(st.map!=='phase'?1:0))}–${f(rg.z[1]+(st.map!=='phase'?1:0))}${ax.z.split(' ')[1]?' '+ax.z.split(' ')[1]:''}`,fr.x+fr.w-fs*.5,fr.y+fs*1.2)}}}
   if(o.axes){ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;ctx.strokeStyle=INK;ctx.lineWidth=Math.max(1,o.pr);ctx.strokeRect(fr.x,fr.y,fr.w,fr.h);
     ctx.fillStyle=lt?'#000':'#fff';ctx.textAlign='left';ctx.font=`700 ${fs*1.15}px "Space Grotesk",sans-serif`;ctx.fillText(tag(t),fr.x+fs*.6,fr.y+fs*1.5);
-    ctx.font=`${fs*.72}px "Space Grotesk",sans-serif`;ctx.fillStyle=lt?'#55545a':'#c9c8c2';ctx.fillText(t._sub!=null?t._sub:setupTxt(t.setup)+(kindOf(t)==='sound'?' · speaker':''),fr.x+fs*.6,fr.y+fs*2.5);
+    ctx.font=`${fs*.72}px "Space Grotesk",sans-serif`;ctx.fillStyle=lt?'#55545a':'#c9c8c2';/* the line under the title; a description you wrote may run over several lines */
+    String(t._sub!=null?t._sub:setupTxt(t.setup)+(kindOf(t)==='sound'?' · speaker':'')).split('\n').forEach((l,i)=>{const yy=fr.y+fs*2.5+i*fs*.95;if(o.bg!=='clear'){ctx.save();ctx.strokeStyle=lt?'#fff':'#000';ctx.globalAlpha=.85;ctx.lineWidth=fs*.32;ctx.lineJoin='round';ctx.strokeText(l,fr.x+fs*.6,yy);ctx.restore()}ctx.fillText(l,fr.x+fs*.6,yy)});
     if(t._desc&&o.full){ctx.font=`${fs*.72}px "Space Grotesk",sans-serif`;ctx.fillStyle=lt?'#333':'#d8d7d2';const words=t._desc.split(' '),mw=fr.w*.42;let line='',y=fr.y+fs*3.6;
       const put=(l,yy)=>{if(o.bg!=='clear'){ctx.save();ctx.strokeStyle=lt?'#fff':'#000';ctx.globalAlpha=.85;ctx.lineWidth=fs*.35;ctx.lineJoin='round';ctx.strokeText(l,fr.x+fs*.6,yy);ctx.restore()}ctx.fillText(l,fr.x+fs*.6,yy)};
       for(const w of words){const tr=line?line+' '+w:w;if(ctx.measureText(tr).width>mw&&line){put(line,y);y+=fs*1.05;line=w}else line=tr}if(line)put(line,y)}
@@ -580,7 +581,7 @@ style.textContent=`html.pg-find #frame{display:none}
 .fd-list li.out{opacity:.35}.fd-list i{display:inline-block;width:8px;height:8px;border-radius:50%;flex:none}
 .fd-graphs{display:grid;gap:6px;margin:0 0 10px}.fd-g{display:flex;border:1px solid #2c2c31}.fd-g.on{border-color:#F2F1EC}
 .fd-g>button[data-g],.fd-g>button[data-ch]{flex:1;text-align:left;text-transform:none;letter-spacing:0;padding:8px 10px;color:#c9c8c2}.fd-g>button[data-g]:hover,.fd-g>button[data-ch]:hover{background:#111114}
-.fd-g b{display:block;font:700 12.5px 'Space Grotesk',sans-serif;letter-spacing:.06em;color:#fff;text-transform:uppercase}.fd-g span{display:block;font-size:12px;line-height:1.4;margin:3px 0;color:#a9a8ad}
+.fd-g b{display:block;font:700 12.5px 'Space Grotesk',sans-serif;letter-spacing:.06em;color:#fff;text-transform:uppercase}.fd-g span{white-space:pre-line;display:block;font-size:12px;line-height:1.4;margin:3px 0;color:#a9a8ad}
 .fd-g small{font-size:10.5px;letter-spacing:.08em;color:#77767A;text-transform:uppercase}.fd-g .x{color:#77767A;padding:6px 8px;text-transform:none}.fd-g .x:hover{color:#ff3b30}
 .fd-gsave{display:grid;gap:6px;margin:0 0 6px}.fd-gsave input,.fd-gsave textarea{background:#000;color:#fff;border:1px solid #3a3a3f;padding:5px 7px;font:inherit;font-size:12.5px;resize:vertical}
 .fd-gsave button{border:1px solid #55545a;color:#fff;justify-self:start}.fd-gsave span{font-size:12px;color:#8d8c92}
@@ -835,7 +836,7 @@ function builderPanel(){const c=st.chart,{recs,skip}=buildChart(),sel=(id,val,op
   <div class="fd-form">
    <label>Name<input id="cb-name" maxlength="50" placeholder="Name this chart" value="${esc(st.chartName)}"></label>
    <label>Description<textarea id="cb-desc" rows="2" maxlength="200" placeholder="${esc(chartSub(c))}">${esc(c.desc||'')}</textarea></label>
-   <p>Shown under the name on the chart. Leave empty for the automatic one (shown greyed in the box). ${tog('cb-sub','Show description',!c.hideSub,'Show or hide the line under the chart name.')}</p>
+   <p>Shown under the name on the chart; press Enter for a new line. Leave empty for the automatic one (shown greyed in the box). ${tog('cb-sub','Show description',!c.hideSub,'Show or hide the line under the chart name.')}</p>
    <label>Measure (Y)${sel('cb-y',c.y,Object.entries(YS))}</label><p>${esc(YHELP[c.y])}</p>
    <label>Receiver${sel('cb-rec',c.y==='drop'?'both':c.rec,c.y==='drop'?[['both','Both (middle minus far)']]:[['far','Far (41.5 cm)'],['mid','Middle (20.5 cm)']],c.y==='drop')}</label>
    <label>Across (X)${sel('cb-x',c.x,Object.entries(VARS))}</label>
