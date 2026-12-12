@@ -289,6 +289,7 @@ const CH_PRES=[
  pres('Spectrum · drop along the corridor',{y:'drop',rec:'far',x:'tone',by:'facade'},'How much each tone fades from the middle to the far end of the corridor, per façade.\nHigher = loses more on the way.'),
  pres('Spectrum · middle vs far',{y:'above',rec:'far',x:'tone',by:'receiver',f:{facade:['bare']}},'How loud each tone was at the middle (20.5 cm ≈ 3.5 m) and far end (41.5 cm ≈ 7.2 m), bare corridor.\nThe gap between the lines is the drop.'),
  pres('Spectrum · materials',{y:'red',rec:'far',x:'tone',by:'material'},'How much quieter each material made the far end than bare pods, tone by tone.\nHigher = more sound blocked.'),
+ pres('Frequency control · how steady each sound is',{y:'above',rec:'far',x:'tone',by:'none',stat:'sd',f:{src:[]}},'How much each sound\'s level varied across all tests (spread = standard deviation of its level at the far receiver, dB).\nLow = steady and controllable from test to test; high = changes a lot.\nOrdered by frequency, low → high.'),
  pres('Spectrum · gap between pods',{y:'above',rec:'far',x:'tone',by:'gap'},'How loud each tone was at the far end for each gap between the pods.\nLower = quieter.')];
 const CH_EX=[
  {name:'Reduction by façade',spec:{y:'red',rec:'far',x:'facade',by:'none'}},
@@ -321,16 +322,17 @@ function buildChart(){const c=st.chart,{recs,skip}=chartRecords(c);if(!recs.leng
   ser.forEach((sv,si)=>{const col=c.by==='none'?'#F2F1EC':vCol(c.by,sv,si);let cur=null,n=0;
     xs.forEach((x,xi)=>{if((c.hide||[]).includes(x+'|'+sv))return;   /* a hidden point: the line runs past it */
       const vs=recs.filter(r=>r[c.x]===x&&(c.by==='none'||r[c.by]===sv)).map(r=>r.v);if(!vs.length){cur=null;return}n+=vs.length;
-      const v=mean(vs);if(!cur){cur=[];strands.push(cur)}cur.push([X(x,xi),v,si,col,{x,sv,n:vs.length}]);
+      if(c.stat==='sd'&&vs.length<2){cur=null;return}   /* a spread needs two readings or more */
+      const v=c.stat==='sd'?Math.sqrt(vs.reduce((s2,x)=>s2+(x-mean(vs))**2,0)/(vs.length-1)):mean(vs);if(!cur){cur=[];strands.push(cur)}cur.push([X(x,xi),v,si,col,{x,sv,n:vs.length}]);
       const key=x+'|'+sv,lk={...(c.lookAll||{}),...((c.look||{})[key]||{})};
       if(c.nolabels&&((c.look||{})[key]||{}).label!==true)lk.label=false;   /* labels off for the chart, unless you turned this one back on */
-      if(c.vals||(c.look||{})[key])autos.push({grp:'s'+si,nonum:true,key,look:lk,col:c.by==='none'?null:col,at:[X(x,xi),v,si],txt:`${v.toFixed(1)} dB · n ${vs.length}`})});
+      if(c.vals||(c.look||{})[key])autos.push({grp:'s'+si,nonum:true,key,look:lk,col:c.by==='none'?null:col,at:[X(x,xi),v,si],txt:`${v.toFixed(1)} dB${c.stat==='sd'?' spread':''} · n ${vs.length}`})});
     if(c.by!=='none')legend.push([col,`${vName(c.by,sv)} · n ${n}`])});
   /* values you typed in: hollow squares, never joined to the measured lines or averaged with them */
   const hand=(c.manual||[]).map((m,i)=>({m,i})).filter(({m})=>m.xv===c.x&&xs.includes(m.x)&&(c.by==='none'||m.bv===c.by));
   const pts0=strands.flat().concat(hand.map(({m})=>[X(m.x,xs.indexOf(m.x)),m.v,0]));if(!pts0.length)return{b:{none:'Every point is hidden: bring some back in the panel'},recs,skip};
   const rng=ranges(pts0);rng.x=c.x==='gap'?[X(xs[0]),X(xs[xs.length-1])]:[0,Math.max(1,xs.length-1)];if(xs.length===1)rng.x=[-1,1];
-  if(c.y==='red'||c.y==='drop'){rng.y[0]=Math.min(0,rng.y[0])}rng.y[1]+=(rng.y[1]-rng.y[0])*.3;rng.z=ser.length>1?[0,ser.length-1]:[-1,1];
+  if(c.y==='red'||c.y==='drop'||c.stat==='sd'){rng.y[0]=Math.min(0,rng.y[0])}rng.y[1]+=(rng.y[1]-rng.y[0])*.3;rng.z=ser.length>1?[0,ser.length-1]:[-1,1];
   const zm=(rng.z[0]+rng.z[1])/2,extra=[];
   (c.notes||[]).forEach((n,i)=>extra.push({kind:'note',nonum:true,noteIdx:i,at:[n.x,n.y,zm],txt:n.text||'Note'}));
   hand.forEach(({m,i})=>{const si=c.by==='none'?0:ser.indexOf(m.sv);extra.push({kind:'hand',nonum:true,handIdx:i,at:[X(m.x,xs.indexOf(m.x)),m.v,si>=0?si:zm],txt:`${m.label?m.label+' · ':''}${(+m.v).toFixed(1)} dB · by hand`})});
@@ -340,9 +342,9 @@ function buildChart(){const c=st.chart,{recs,skip}=chartRecords(c);if(!recs.leng
   const links=(c.links||[]).map((l,i)=>{const A=byKey.get(l.a),B=byKey.get(l.b);return A&&B?{A,B,i,dv:B[1]-A[1],l}:null}).filter(Boolean);
   const b={merged:true,cat:true,xvar:c.x,xk:xs,strands,rng,autos,extra,sel,links,find:()=>null,markTxt:()=>'',xl:xs.map(x=>vName(c.x,x)),xt:c.x==='gap'?xs.map(x=>[X(x),vName('gap',x)]):null,
     zlab:ser.length>1?ser.map(sv=>vName(c.by,sv)):['','',''],legend:legend.length?legend:null,
-    ax:{x:VARS[c.x].toUpperCase(),y:YS[c.y].toUpperCase()+(c.y==='drop'||c.x==='receiver'||c.by==='receiver'?'':' · '+(c.rec==='mid'?'MIDDLE':'FAR'))+' dB',z:c.by==='none'?'':VARS[c.by].toUpperCase()}};
+    ax:{x:VARS[c.x].toUpperCase(),y:(c.stat==='sd'?'SPREAD (SD) OF ':'')+YS[c.y].toUpperCase()+(c.y==='drop'||c.x==='receiver'||c.by==='receiver'?'':' · '+(c.rec==='mid'?'MIDDLE':'FAR'))+' dB',z:c.by==='none'?'':VARS[c.by].toUpperCase()}};
   return{b,recs,skip}}
-const chartSub=c=>`${YS[c.y]}${c.y==='drop'||c.x==='receiver'||c.by==='receiver'?'':' at the '+(c.rec==='mid'?'middle':'far')+' receiver'} · across ${VARS[c.x].toLowerCase()} · ${c.by==='none'?'one line':'a line per '+VARS[c.by].toLowerCase()} · each point = average of its n readings`;
+const chartSub=c=>`${YS[c.y]}${c.y==='drop'||c.x==='receiver'||c.by==='receiver'?'':' at the '+(c.rec==='mid'?'middle':'far')+' receiver'} · across ${VARS[c.x].toLowerCase()} · ${c.by==='none'?'one line':'a line per '+VARS[c.by].toLowerCase()} · each point = ${c.stat==='sd'?'spread (standard deviation)':'average'} of its n readings`;
 const AGGNAME={byfacade:'Across façades',bysetup:'Façade ranking',bygap:'Across gaps'};
 function overlayT(){if(st.ui==='build'){const{b}=buildChart();return{id:0,_merged:b,_title:st.chartName||'New chart',_desc:'',_sub:st.chart.hideSub?'':(st.chart.desc||'').trim()||chartSub(st.chart),setup:{geometry:'bare',gap:0},rows:[],readings:[]}}
   if(isAgg()){const b=buildAgg(),T=shownTests();return{id:0,_merged:b,_title:st.gname||AGGNAME[st.map],_desc:st.gname?st.gdesc:'',_sub:T.length+' tests summed up · '+(st.measure==='red'?'reduction vs bare':'dB above background'),setup:{geometry:'bare',gap:0},rows:[],readings:[]}}
@@ -979,6 +981,7 @@ function builderPanel(){const c=st.chart,{recs,skip}=buildChart(),sel=(id,val,op
    <label>Description<textarea id="cb-desc" rows="2" maxlength="200" placeholder="${esc(chartSub(c))}">${esc(c.desc||'')}</textarea></label>
    <p>Shown under the name on the chart; press Enter for a new line. Leave empty for the automatic one (shown greyed in the box). ${tog('cb-sub','Show description',!c.hideSub,'Show or hide the line under the chart name.')}</p>
    <label>Measure (Y)${sel('cb-y',c.y,Object.entries(YS))}</label><p>${esc(YHELP[c.y])}</p>
+   <label>Show${sel('cb-stat',c.stat||'mean',[['mean','Average'],['sd','Spread (standard deviation)']])}</label><p>${c.stat==='sd'?'How much the readings behind each point vary, in dB: low = steady from test to test, high = changes a lot. Points with fewer than 2 readings are left out.':'The plain average of the readings behind each point.'}</p>
    <label>Receiver${sel('cb-rec',c.y==='drop'?'both':(c.x==='receiver'||c.by==='receiver')?'both':c.rec,c.y==='drop'?[['both','Both (middle minus far)']]:(c.x==='receiver'||c.by==='receiver')?[['both','Both (one per line / point)']]:[['far','Far (41.5 cm)'],['mid','Middle (20.5 cm)']],c.y==='drop'||c.x==='receiver'||c.by==='receiver')}</label>
    <label>Across (X)${sel('cb-x',c.x,Object.entries(VARS).filter(([k])=>!(c.y==='drop'&&k==='receiver')))}</label>
    <label>A line per${sel('cb-by',c.by,[['none','Nothing (one line)'],...Object.entries(VARS).filter(([k])=>k!==c.x&&!(c.y==='drop'&&k==='receiver'))])}</label>
@@ -1008,7 +1011,7 @@ function builderPanel(){const c=st.chart,{recs,skip}=buildChart(),sel=(id,val,op
   panel.querySelectorAll('[data-ui]').forEach(b=>b.onclick=()=>setUi(b.dataset.ui));pointsWire();camWire();themeWire();
   $('cb-name').oninput=e=>{st.chartName=e.target.value;st.chartDirty=true;save();paintBig()};
   $('cb-desc').oninput=e=>{C.desc=e.target.value;st.chartDirty=true;save();paintBig()};$('cb-sub').onclick=()=>{C.hideSub=!C.hideSub;redo()};
-  $('cb-y').onchange=e=>{C.y=e.target.value;if(C.y==='drop'){if(C.x==='receiver')C.x='tone';if(C.by==='receiver')C.by='none'}redo()};if(!$('cb-rec').disabled)$('cb-rec').onchange=e=>{C.rec=e.target.value;redo()};
+  $('cb-stat').onchange=e=>{C.stat=e.target.value;redo()};$('cb-y').onchange=e=>{C.y=e.target.value;if(C.y==='drop'){if(C.x==='receiver')C.x='tone';if(C.by==='receiver')C.by='none'}redo()};if(!$('cb-rec').disabled)$('cb-rec').onchange=e=>{C.rec=e.target.value;redo()};
   $('cb-x').onchange=e=>{C.x=e.target.value;if(C.by===C.x)C.by='none';redo()};$('cb-by').onchange=e=>{C.by=e.target.value;redo()};
   panel.querySelectorAll('[data-cv]').forEach(b=>b.onclick=()=>{C.view=b.dataset.cv;chartView();redo()});
   $('cb-vals').onclick=()=>{C.vals=!C.vals;redo()};$('cb-lbl').onclick=()=>{C.nolabels=!C.nolabels;redo()};
