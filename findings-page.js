@@ -78,10 +78,10 @@ function buildPhase(t){const R=t.readings||[];if(!R.length)return{none:'No live 
   const autos=[],mean=a=>a.reduce((x,v)=>x+v,0)/a.length;
   for(const k of keysOf(t)){if(!keyOn(k))continue;const rs=R.filter(p=>p.phase!=='background'&&p.key===k&&!p.settle&&allDb(p,'mid')!=null&&allDb(p,'far')!=null);if(!rs.length)continue;
     const m=mean(rs.map(p=>allDb(p,'mid'))),f=mean(rs.map(p=>allDb(p,'far')));
-    autos.push({at:[m,f,mean(rs.map(p=>p.ms/1000))],txt:`${keyName(t,k)} · mid ${m.toFixed(1)} · far ${f.toFixed(1)} · drop ${(m-f).toFixed(1)} dB`})}
+    autos.push({at:[m,f,mean(rs.map(p=>p.ms/1000))],txt:`${keyName(t,k)} · drop ${(m-f).toFixed(1)} dB`})}
   const byMs=new Map(pts.map(p=>[p[4],p]));
   return{strands:strands.filter(a=>a.length>1),rng:ranges(pts),ax:{x:'MID dB',y:'FAR dB',z:'TIME s'},autos,find:m=>byMs.get(m.ms),
-    markOf:p=>({map:'phase',ms:p[4]}),markTxt:pt=>{const r=R.find(q=>q.ms===pt[4]);return`${(pt[4]/1000).toFixed(1)} s · ${keyName(t,r.key)} · mid ${allDb(r,'mid').toFixed(1)} · far ${allDb(r,'far').toFixed(1)}`}}}
+    markOf:p=>({map:'phase',ms:p[4]}),markTxt:pt=>{const r=R.find(q=>q.ms===pt[4]);return`${keyName(t,r.key)} · drop ${(allDb(r,'mid')-allDb(r,'far')).toFixed(1)} dB`}}}
 function buildSweep(t){const ks=keysOf(t).filter(k=>keyOn(k)&&t.rows.some(r=>rk(r)===k));if(ks.length<2)return{none:'Pick at least two tones or sounds'};
   const rows=t.rows.filter(r=>st.mics.includes(r.mic));if(!rows.length)return{none:'Pick a receiver'};
   let base=null;
@@ -99,10 +99,10 @@ function buildSweep(t){const ks=keysOf(t).filter(k=>keyOn(k)&&t.rows.some(r=>rk(
   /* tone results: per tone and receiver, the average over the rounds */
   const autos=[],what=base?'quieter than bare':'above background',mic=m=>m==='mid'?'middle':'far';
   st.mics.forEach(m=>ks.forEach((k,i)=>{const q=pts.filter(p=>p[4].k===k&&p[4].mic===m);if(!q.length)return;const v=q.reduce((a,p)=>a+p[1],0)/q.length;
-    autos.push({grp:m,at:[i,v,q.reduce((a,p)=>a+p[2],0)/q.length],txt:`${keyName(t,k)} · ${mic(m)} · ${v.toFixed(1)} dB ${what}`})}));
+    autos.push({grp:m,at:[i,v,q.reduce((a,p)=>a+p[2],0)/q.length],txt:`${keyName(t,k)} · ${v.toFixed(1)} dB`})}));
   const kk=p=>p[4].k+'|'+p[4].mic+'|'+p[4].rd,byKey=new Map(pts.map(p=>[kk(p),p]));
   return{strands:strands.filter(a=>a.length>1),rng,autos,xl:ks.map(k=>kindOf(t)==='sound'?sndName(k,t):k+''),zl:rounds,find:m=>byKey.get(m.key),markOf:p=>({map:'sweep',key:kk(p)}),
-    markTxt:p=>`${keyName(t,p[4].k)} · ${mic(p[4].mic)} · round ${p[4].rd} · ${p[1].toFixed(1)} dB ${what}`,ax:{x:kindOf(t)==='sound'?'SOUND':'TONE Hz',y:base?'REDUCTION dB':'dB ABOVE BG',z:'ROUND',
+    markTxt:p=>`${keyName(t,p[4].k)} · ${p[1].toFixed(1)} dB`,ax:{x:kindOf(t)==='sound'?'SOUND':'TONE Hz',y:base?'REDUCTION dB':'dB ABOVE BG',z:'ROUND',
     x0:kindOf(t)==='sound'?sndName(ks[0],t):ks[0],x1:kindOf(t)==='sound'?sndName(ks[ks.length-1],t):ks[ks.length-1]}}}
 function poiList(t,b){const out=[];if(b.none)return out;if(st.poiAuto)b.autos.forEach(a=>out.push({...a}));
   if(st.poiMine)(marks[t.id]||[]).forEach((m,idx)=>{if(m.map!==st.map)return;const pt=b.find(m);if(pt)out.push({grp:'mine',at:pt,txt:b.markTxt(pt),note:m.note||'',mine:true,idx})});
@@ -365,7 +365,7 @@ function text(){if(!on)return;const T=shownTests(),ph=st.map==='phase';
   ${ph?`<div class="row">${tog('fd-bgp','Background readings',st.bgPhase,'Also draw the quiet seconds before each tone. Off = only while the tone or sound played.')}</div>`
       :`<div class="row" id="fd-mics">${chip('mic','mid','Middle receiver',st.mics.includes('mid'),'A6, 20.5 cm from the speaker.')}${chip('mic','far','Far receiver',st.mics.includes('far'),'A0, 41.5 cm from the speaker.')}</div>`}
   <h3>Points</h3>
-  <div class="row">${tog('fd-pa','Tone results',st.poiAuto,'A point at each tone\'s average result, labelled with what it means. Phase portrait: middle and far level and the drop between them. Sweep: the level per receiver, averaged over the rounds.')}${tog('fd-pm','My points',st.poiMine,'Points you add yourself, with your notes. Kept per test and per view (portrait or sweep).')}${tog('fd-pl','Connecting lines',st.poiLinks,'Thin lines joining the points in order.')}</div>
+  <div class="row">${tog('fd-pa','Tone results',st.poiAuto,'A point at each tone\'s average result, labelled with what it means. Phase portrait: the tone and its drop, how much quieter the far receiver was than the middle one. Sweep: the tone and its level per receiver, averaged over the rounds.')}${tog('fd-pm','My points',st.poiMine,'Points you add yourself, with your notes. Kept per test and per view (portrait or sweep).')}${tog('fd-pl','Connecting lines',st.poiLinks,'Thin lines joining the points in order.')}</div>
   ${pointsPanel()}
   <h3>Look</h3>
   ${ph?sl('fd-sm','Smoothing',0,.97,.01,st.smooth,'Averages each reading with the ones before it, so the trace flows in loops instead of jitter. 0 = raw readings.',v=>(+v).toFixed(2)):''}
