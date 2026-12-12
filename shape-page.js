@@ -368,7 +368,7 @@ function find(e,want){const r=aim(e),m=[e.clientX-r.left,e.clientY-r.top];
   if(want.includes('face')&&pick){const h=ray.intersectObject(pick);if(h.length){const[c,i]=pick.geometry.userData.face[h[0].faceIndex];return{type:'face',c,i}}}
   return null}
 const fmt=v=>(v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(1);
-function tipHtml(h){if(!h)return'';if(h.type==='net'){const u=st.net[h.u];return st.netTool==='remove'?`<b>Unit ${h.u+1}</b>Click to remove it`:`<b>Unit ${h.u+1}</b>${unitOk(u)?'':'<span style="color:#FF5A5A">Outside the plot</span><br>'}${st.net[h.u]&&withUnit(st.net[h.u],()=>normalOf(st.net[h.u].C[h.c].F[h.i].v))[2]<-.5?'This face points down: nothing can go below it':(st.netSrc==='random'&&st.netTool==='add'?(()=>{const pv=previewFor(h);if(!pv||!pv.cell)return pv?pv.msg:'';const n=pv.cell.C[0].F.length;return`Click to place the cell shown: ${n} faces, ${Math.round(withUnit(pv.cell,()=>volume(st.C[0])))} m³${pv.cell.full?'':' (less than the target: not more room here)'}`})():`Click to add a unit off this face, ${st.gap} m away`)}<br><small>Double-click to fly to this unit</small>`}if(h.type==='item')return itemTip(h.i);
+function tipHtml(h){if(!h)return'';if(h.type==='ground'){if(!gPrev)return'';return gPrev.cell&&!gPrev.bad?`<b>Plot</b>Click to place ${st.netSrc==='random'?`the cell shown: ${gPrev.cell.C[0].F.length} faces, ${Math.round(withUnit(gPrev.cell,()=>volume(st.C[0])))} m³`:'this unit here'}`:`<b>Plot</b><span style="color:#FF5A5A">${esc(gPrev.msg)}</span>`}if(h.type==='net'){const u=st.net[h.u];return st.netTool==='remove'?`<b>Unit ${h.u+1}</b>Click to remove it`:`<b>Unit ${h.u+1}</b>${unitOk(u)?'':'<span style="color:#FF5A5A">Outside the plot</span><br>'}${st.net[h.u]&&withUnit(st.net[h.u],()=>normalOf(st.net[h.u].C[h.c].F[h.i].v))[2]<-.5?'This face points down: nothing can go below it':(st.netSrc==='random'&&st.netTool==='add'?(()=>{const pv=previewFor(h);if(!pv||!pv.cell)return pv?pv.msg:'';const n=pv.cell.C[0].F.length;return`Click to place the cell shown: ${n} faces, ${Math.round(withUnit(pv.cell,()=>volume(st.C[0])))} m³${pv.cell.full?'':' (less than the target: not more room here)'}`})():`Click to add a unit off this face, ${st.gap} m away`)}<br><small>Double-click to fly to this unit</small>`}if(h.type==='item')return itemTip(h.i);
   if(h.type==='joint'){const n=E.filter(e=>e.a===h.i||e.b===h.i).length;return`<b>Joint ${h.i+1}</b>${n} poles meet here · ${onGround(h.i)?'on the ground (base plate)':st.V[h.i][2].toFixed(2)+' m above ground'}`}
   if(h.type==='edge'){const e=E[h.i],L=len(sub(st.V[e.a],st.V[e.b])),d=dihedral(e);return`<b>Pole ${e.a+1}–${e.b+1}</b>${L.toFixed(2)} m${d==null?'':`<br>${d.toFixed(0)}° between its two faces${d>180?' (folds in)':''}`}`}
   const f=st.C[h.c].F[h.i],tw=twinOf(h.c,h.i),sk=f.skin&&SKINS[f.skin],fx=sk&&sk.fx&&FX[sk.fx];
@@ -703,11 +703,13 @@ function exportSvg(){if(st.mode==='network'){netMsg='SVG export works on one uni
    with an empty gap between (the void), or click empty ground. Connections between units come later (user) */
 /* the plot and its surroundings come from Gui's site model (site-geometry.js, from "clean site model.3dm"): metres from the
    block centre, x toward Carrer de Zamora, y toward Carrer de Pujades, z up from street level. The plot is the block's
-   outer edge (sidewalks and buildings, the curb line). Without the model, the site.gpkg block outline is used */
+   buildings' outer edge. Without the model, the site.gpkg block outline is used */
 const MODEL=window.SITE&&window.SITE.groups?window.SITE:null;
 const mBuf=b=>Uint8Array.from(atob(b),c=>c.charCodeAt(0)).buffer;
 const mPts=k=>{const g=MODEL.groups[k],q=new Int16Array(mBuf(g.p)),o=[];for(let i=0;i<q.length;i+=3)o.push([q[i]*MODEL.unit,q[i+1]*MODEL.unit,q[i+2]*MODEL.unit]);return o};
-const SITE=MODEL?hull2(['sidewalk','industrial','office','housing','mixed'].flatMap(k=>mPts(k).map(p=>[p[0],p[1]]))).map(p=>[+p[0].toFixed(2),+p[1].toFixed(2)]):[[-55.63,-20.26],[-55.7,-8.36],[-55.65,4.44],[-55.63,16.21],[-55.69,28.48],[-55.67,36.73],[-51.11,41.3],[-41.56,50.89],[-35.75,50.91],[-22.81,51.14],[-13.55,51.3],[0.34,51.22],[5.7,51.3],[13.68,51.41],[23.32,51.55],[32.45,51.76],[32.46,50.32],[41.56,50.46],[44.68,47.46],[54.39,38.14],[54.67,20.46],[54.78,13.51],[55.05,0.28],[55.34,-18.65],[55.7,-37.43],[43.89,-49.4],[41.56,-51.76],[20.44,-51.26],[-6.09,-50.71],[-23.35,-50.29],[-41.7,-49.73],[-44.94,-46.43],[-55.64,-35.51],[-55.63,-31.95]];
+/* where units may go (user): inside the perimeter of the block's existing buildings. CURB is the block to the curb, drawn for context */
+const CURB=MODEL?hull2(['sidewalk','industrial','office','housing','mixed'].flatMap(k=>mPts(k).map(p=>[p[0],p[1]]))).map(p=>[+p[0].toFixed(2),+p[1].toFixed(2)]):null;
+const SITE=MODEL?hull2(['industrial','office','housing','mixed'].flatMap(k=>mPts(k).map(p=>[p[0],p[1]]))).map(p=>[+p[0].toFixed(2),+p[1].toFixed(2)]):[[-55.63,-20.26],[-55.7,-8.36],[-55.65,4.44],[-55.63,16.21],[-55.69,28.48],[-55.67,36.73],[-51.11,41.3],[-41.56,50.89],[-35.75,50.91],[-22.81,51.14],[-13.55,51.3],[0.34,51.22],[5.7,51.3],[13.68,51.41],[23.32,51.55],[32.45,51.76],[32.46,50.32],[41.56,50.46],[44.68,47.46],[54.39,38.14],[54.67,20.46],[54.78,13.51],[55.05,0.28],[55.34,-18.65],[55.7,-37.43],[43.89,-49.4],[41.56,-51.76],[20.44,-51.26],[-6.09,-50.71],[-23.35,-50.29],[-41.7,-49.73],[-44.94,-46.43],[-55.64,-35.51],[-55.63,-31.95]];
 const SITE_AREA=area2(SITE);
 const CTX={streets:{label:'Streets',keys:['road','sidewalk']},rail:{label:'Rail',keys:['rail','train']},buildings:{label:'Existing buildings',keys:['industrial','office','housing','mixed']}};
 const CTXSTYLE={road:{dark:[0x0d0e13,.6,0x3b4152,.5],white:[0xe6e6e6,.6,0xb5b5b5,.6]},sidewalk:{dark:[0x24252d,.55,0x6c7080,.5],white:[0xf2f2f2,.7,0x9a9a9a,.6]},
@@ -847,9 +849,11 @@ function addBeside(ui,fv){const host=st.net[ui],n=withUnit(host,()=>normalOf(fv)
   if(clashes(u,host))return`Too close to another unit (gap ${st.gap} m).`;
   if(!unitOk(u))return'That would go past the edge of the plot. Units must stay inside it.';
   keep();st.net.push(u);flyTo(u);return null}
-function addAt(p){if(st.netSrc==='random'){const u=groundCell(p);if(!u)return'Not enough room here for a cell with a reasonable floor.';st.seed++;keep();st.net.push(u);flyTo(u);return null}
+function addAt(p){const near=gPrev&&Math.hypot(p[0]-gPrev.p[0],p[1]-gPrev.p[1])<=1.5?gPrev:null;gPrev=null;
+  if(near&&near.cell&&!near.bad){const u=clone(near.cell);if(st.netSrc==='random')st.seed++;keep();st.net.push(u);flyTo(u);return null}if(near&&!near.cell)return near.msg;
+  if(st.netSrc==='random'){const u=groundCell(p);if(!u)return'Not enough room here for a cell with a reasonable floor.';st.seed++;keep();st.net.push(u);flyTo(u);return null}
   const u=sourceUnit(null);if(!u)return st.netSrc==='copy'?'Copy needs a unit to copy.':'Pick something to add first.';u.pos=[r4(p[0]),r4(p[1]),0];
-  if(!unitOk(u))return'That would go past the edge of the plot. Click further inside it.';
+  if(!unitOk(u))return'That would go past the edge of the plot (the buildings\' perimeter). Click further inside it.';
   if(clashes(u))return`Too close to another unit (gap ${st.gap} m). Click somewhere with more room.`;
   keep();st.net.push(u);flyTo(u);return null}
 const nearEdge=p=>SITE.some((a,k)=>{const b=SITE[(k+1)%SITE.length],dx=b[0]-a[0],dy=b[1]-a[1],L=dx*dx+dy*dy,t=L?clamp(((p[0]-a[0])*dx+(p[1]-a[1])*dy)/L,0,1):0;return Math.hypot(p[0]-a[0]-t*dx,p[1]-a[1]-t*dy)<.05});
@@ -867,7 +871,8 @@ function stepFly(){if(!fly)return;const k=Math.min(1,(performance.now()-fly.t0)/
   if(fly.goal.zoom){view.camera.zoom=fly.from.zoom+(fly.goal.zoom-fly.from.zoom)*e;view.camera.updateProjectionMatrix()}view.controls.update();if(k>=1)fly=null}
 canvas.addEventListener('dblclick',e=>{if(!shown||st.mode!=='network')return;const h=netFind(e);if(h)flyTo(st.net[h.u])});
 function drawNet(){netPicks=[];
-  const sh=SITE.map(q=>T([q[0],q[1],.06]));g.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(sh),new THREE.LineBasicMaterial({color:st.vstyle==='white'?0x111111:0xbdbcc0})));
+  if(CURB)g.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(CURB.map(q=>T([q[0],q[1],.05]))),new THREE.LineBasicMaterial({color:st.vstyle==='white'?0x999999:0x55545a,transparent:true,opacity:.6})));
+  const sh=SITE.map(q=>T([q[0],q[1],.06]));g.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(sh),new THREE.LineBasicMaterial({color:st.vstyle==='white'?0x111111:0x6CFFAE})));
   if(!MODEL){const fill=new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(SITE.map(q=>new THREE.Vector2(q[0]*K,q[1]*K)))),new THREE.MeshBasicMaterial({color:st.vstyle==='white'?0xf2f2f2:0x15151a,transparent:true,opacity:.9,depthWrite:false}));fill.position.z=.005;g.add(fill)}
   st.net.forEach((u,ui)=>withUnit(u,()=>{const E2=edges(),up=new THREE.Vector3(0,1,0);
     if(st.show.poles)E2.forEach(e=>{const a=T(st.V[e.a]),b=T(st.V[e.b]),d=b.clone().sub(a),m=new THREE.Mesh(poleGeo,steel);m.position.copy(a).add(b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(up,d.clone().normalize());m.scale.set(1,d.length(),1);g.add(m)});
@@ -882,7 +887,17 @@ function drawNet(){netPicks=[];
 const gHover=new THREE.Group();view.root.add(gHover);
 const ghostMat=new THREE.MeshBasicMaterial({color:0x6CFFAE,transparent:true,opacity:.18,depthWrite:false,side:THREE.DoubleSide});ghostMat.shared=true;
 const ghostLine=new THREE.LineBasicMaterial({color:0x6CFFAE,transparent:true,opacity:.9});ghostLine.shared=true;const planeLine=new THREE.LineBasicMaterial({color:0xFF9A4D});planeLine.shared=true;
-function drawHover(){disposeGroup(gHover);const h=netHover;if(!h||st.mode!=='network'||!st.net[h.u])return;
+/* hovering the plot: once the mouse rests, the cell a click would place there, in green (red: it doesn't fit) */
+let gPrev=null,gTimer=null;const badMat=new THREE.MeshBasicMaterial({color:0xFF5A5A,transparent:true,opacity:.18,depthWrite:false,side:THREE.DoubleSide});badMat.shared=true;
+const badLine=new THREE.LineBasicMaterial({color:0xFF5A5A});badLine.shared=true;
+function groundPreview(p){if(st.netTool!=='add')return null;if(!inPlot(p))return{p,cell:null,msg:'Outside the plot: place units inside the buildings\' perimeter.'};
+  if(st.netSrc==='random'){const c=groundCell(p);return{p,cell:c,msg:c?'':'Not enough room here for a cell with a reasonable floor.'}}
+  const u=sourceUnit(null);if(!u)return{p,cell:null,msg:st.netSrc==='copy'?'Copy needs a unit: click one of its faces.':'Pick something to add first.'};
+  u.pos=[r4(p[0]),r4(p[1]),0];const bad=!unitOk(u)?'That would go past the edge of the plot.':clashes(u)?`Too close to another unit (gap ${st.gap} m).`:'';return{p,cell:u,bad,msg:bad}}
+function drawGround(){if(!gPrev||!gPrev.cell)return;const u=gPrev.cell,bad=!!gPrev.bad;withUnit(u,()=>{const all=[];st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>all.push([ci,fi])));gHover.add(new THREE.Mesh(fan(all,false),bad?badMat:ghostMat));
+    const L=[];for(const e of edges())L.push(T(st.V[e.a]),T(st.V[e.b]));gHover.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(L),bad?badLine:ghostLine));
+    const F=hull2(st.V.map(q=>[q[0],q[1]]));gHover.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(F.map(q=>T([q[0],q[1],.08]))),bad?badLine:planeLine))})}
+function drawHover(){disposeGroup(gHover);if(!netHover){drawGround();return}const h=netHover;if(st.mode!=='network'||!st.net[h.u])return;
   const pv=previewFor(h);if(pv&&pv.cell){const u=pv.cell;withUnit(u,()=>{const all=[];st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>all.push([ci,fi])));gHover.add(new THREE.Mesh(fan(all,false),ghostMat));
       const L=[];for(const e of edges())L.push(T(st.V[e.a]),T(st.V[e.b]));gHover.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(L),ghostLine))});
     gHover.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(u.plane.map(p=>T(p))),planeLine))}
@@ -891,6 +906,8 @@ function netFind(e){aim(e);const h=ray.intersectObjects(netPicks);if(!h.length)r
 const groundAt=e=>{aim(e);const w=new THREE.Vector3();if(!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),0),w))return null;const q=view.root.worldToLocal(w);return[q.x/K,q.y/K]};
 const netDrag={down(e){downAt=[e.clientX,e.clientY];return false},
   move(e){if(!shown)return;const h=netFind(e);if(JSON.stringify(h)!==JSON.stringify(netHover)){netHover=h;drawHover()}const pv=h&&previewFor(h);
+    if(!h&&st.netTool==='add'){const p=groundAt(e);clearTimeout(gTimer);if(p&&(!gPrev||Math.hypot(p[0]-gPrev.p[0],p[1]-gPrev.p[1])>1.5)){gTimer=setTimeout(()=>{gPrev=groundPreview(p);drawHover();if(gPrev)showTip(e,{type:'ground'})},220)}
+      else if(gPrev)showTip(e,{type:'ground'});return}
     showTip(e,h?{type:'net',...h}:null)},
   up(e){if(!e||!downAt||Math.hypot(e.clientX-downAt[0],e.clientY-downAt[1])>5||e.shiftKey){downAt=null;return}downAt=null;const h=netFind(e);let msg=null;
     if(st.netTool==='remove'){if(!h)return;keep();st.net.splice(h.u,1)}
@@ -911,7 +928,7 @@ function renderNet(){const box=$('vb-net');if(!box)return;if(st.mode!=='network'
     <div class="vb-seg"><button id="vb-nundo">Undo</button><button id="vb-nclear">${clearArm?'Clear all?':'Clear network'}</button></div>
     <h3>Network</h3><div class="vb-stats"><div><b>${s.n}</b><span>Units</span></div><div><b>${Math.round(s.vol).toLocaleString()}</b><span>m³</span></div><div><b>${Math.round(s.floor).toLocaleString()}</b><span>Floor m²</span></div><div><b>${(s.foot/SITE_AREA*100).toFixed(1)}%</b><span>of plot</span></div></div>
     <div class="vb-layers">${MODEL?Object.entries(CTX).map(([k,c])=>`<label class="vb-chk"><input type="checkbox" data-ctx="${k}" ${st.ctx[k]!==false?'checked':''}> ${c.label}</label>`).join(''):''}</div>
-    <p class="vb-kv"><span>Plot</span> ${Math.round(SITE_AREA).toLocaleString()} m² ${MODEL?'(the block to the curb, from Gui\'s site model)':'(site.gpkg block)'} · units cover ${Math.round(s.foot).toLocaleString()} m² of ground${s.out?` · <span style="color:#FF5A5A">${s.out} unit${s.out>1?'s':''} outside the plot</span>`:''}<br><span>Outlines</span> green inside the plot, red outside</p>`;
+    <p class="vb-kv"><span>Plot</span> ${Math.round(SITE_AREA).toLocaleString()} m² ${MODEL?'(inside the existing buildings\' perimeter, from Gui\'s site model; the curb line is drawn fainter)':'(site.gpkg block)'} · units cover ${Math.round(s.foot).toLocaleString()} m² of ground${s.out?` · <span style="color:#FF5A5A">${s.out} unit${s.out>1?'s':''} outside the plot</span>`:''}<br><span>Outlines</span> green inside the plot, red outside</p>`;
   box.querySelectorAll('[data-ctx]').forEach(el=>el.onchange=()=>{st.ctx[el.dataset.ctx]=el.checked;styleCtx();save()});
   $('vb-src').onchange=()=>{st.netSrc=$('vb-src').value;netMsg='';save();renderNet()};
   $('vb-gap').oninput=()=>{st.gap=+$('vb-gap').value;$('vb-gap-v').textContent=st.gap+' m';save()};
