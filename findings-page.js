@@ -27,9 +27,10 @@ const allDb=(p,k)=>p[k+'Rms']==null?null:20*Math.log10(p[k+'Rms']+.1);
    ordered low → high like the tones. A mix takes the average of its parts (on a log scale); sounds you added go last */
 const SND_HZ={machinery:100,train:125,datacenter:200,traffic:250,water:400,talking:500,lake:500,kids:1000,leaves:3000,birds:4000,birdsgen:4000};
 const sndHz=k=>{const v=String(k).split('+').map(id=>SND_HZ[id]).filter(Boolean);return v.length?Math.exp(v.reduce((a,x)=>a+Math.log(x),0)/v.length):null};
-const byHz=(a,b)=>(sndHz(a)??1e9)-(sndHz(b)??1e9);
+const keyHz=k=>FREQS.includes(+k)?+k:(sndHz(k)??1e9);   /* a tone's own Hz, a sound's estimate; unknown sounds last */
+const byHz=(a,b)=>keyHz(a)-keyHz(b);
 const keysOf=t=>kindOf(t)==='sound'?[...(t.sounds||[])].sort(byHz):FREQS;
-const hzTag=k=>{const h0=sndHz(k),h=h0&&Math.round(h0/10)*10;return h?' · ~'+(h>=1000?(h/1000).toFixed(h%1000?1:0)+' kHz':Math.round(h)+' Hz'):''};
+const hzTag=k=>{const h0=sndHz(k),h=h0&&(h0>=1000?Math.round(h0/100)*100:Math.round(h0));return h?' · ~'+(h>=1000?(h/1000).toFixed(h%1000?1:0)+' kHz':Math.round(h)+' Hz'):''};
 const sndName=(k,t)=>((t&&t.names&&t.names[k])||String(k).split('+').map(id=>((window.CITYSOUNDS&&CITYSOUNDS.list().find(s=>s.id===id))||{name:id}).name).join(' + '))+hzTag(k);
 const keyName=(t,k)=>kindOf(t)==='sound'?sndName(k,t):k+' Hz';
 const keyCol=k=>{const i=FREQS.indexOf(+k);if(i>=0)return TONECOL[i];
@@ -184,7 +185,7 @@ function buildDecay(t){const ks=keysOf(t).filter(k=>keyOn(k)&&t.rows.some(r=>rk(
     autos.push({grp:'tones',at:[DIST.far,mean(F.map(p=>p[1])),mean(F.map(p=>p[2]))],txt:`${keyName(t,k)} · drop ${(lv('mid')-lv('far')).toFixed(1)} dB`})});
   const kk=p=>p[4].k+'|'+p[4].mic+'|'+p[4].rd,byKey=new Map(pts.map(p=>[kk(p),p]));
   return{strands,rng,autos,find:m=>byKey.get(m.key),markOf:p=>({map:'decay',key:kk(p)}),markTxt:p=>`${keyName(t,p[4].k)} · ${p[4].mic==='mid'?'middle':'far'} · ${p[4].v.toFixed(1)} dB`,
-    xt:[[DIST.mid,'middle 20.5 cm'],[DIST.far,'far 41.5 cm']],zl:rounds,ax:{x:'DISTANCE FROM SPEAKER cm',y:base?'REDUCTION dB':'dB ABOVE BG',z:'ROUND',x0:'20.5',x1:'41.5'}}}
+    xvar:'receiver',xk:['mid','far'],xt:[[DIST.mid,'middle 20.5 cm'],[DIST.far,'far 41.5 cm']],zl:rounds,ax:{x:'DISTANCE FROM SPEAKER cm',y:base?'REDUCTION dB':'dB ABOVE BG',z:'ROUND',x0:'20.5',x1:'41.5'}}}
 function buildSweep(t){const ks=keysOf(t).filter(k=>keyOn(k)&&t.rows.some(r=>rk(r)===k));if(ks.length<2)return{none:'Pick at least two tones or sounds'};
   const rows=t.rows.filter(r=>st.mics.includes(r.mic));if(!rows.length)return{none:'Pick a receiver'};
   let base=null;
@@ -204,7 +205,7 @@ function buildSweep(t){const ks=keysOf(t).filter(k=>keyOn(k)&&t.rows.some(r=>rk(
   st.mics.forEach(m=>ks.forEach((k,i)=>{const q=pts.filter(p=>p[4].k===k&&p[4].mic===m);if(!q.length)return;const v=q.reduce((a,p)=>a+p[1],0)/q.length;
     autos.push({grp:m,at:[i,v,q.reduce((a,p)=>a+p[2],0)/q.length],txt:`${keyName(t,k)} · ${v.toFixed(1)} dB`})}));
   const kk=p=>p[4].k+'|'+p[4].mic+'|'+p[4].rd,byKey=new Map(pts.map(p=>[kk(p),p]));
-  return{strands:strands.filter(a=>a.length>1),rng,autos,xl:ks.map(k=>kindOf(t)==='sound'?sndName(k,t):k+''),zl:rounds,find:m=>byKey.get(m.key),markOf:p=>({map:'sweep',key:kk(p)}),
+  return{strands:strands.filter(a=>a.length>1),rng,autos,xvar:'tone',xk:ks,xl:ks.map(k=>kindOf(t)==='sound'?sndName(k,t):k+''),zl:rounds,find:m=>byKey.get(m.key),markOf:p=>({map:'sweep',key:kk(p)}),
     markTxt:p=>`${keyName(t,p[4].k)} · ${p[1].toFixed(1)} dB`,ax:{x:kindOf(t)==='sound'?'SOUND':'TONE Hz',y:base?'REDUCTION dB':'dB ABOVE BG',z:'ROUND',
     x0:kindOf(t)==='sound'?sndName(ks[0],t):ks[0],x1:kindOf(t)==='sound'?sndName(ks[ks.length-1],t):ks[ks.length-1]}}}
 /* look, labels, comparison lines, notes and description: in the builder they belong to the chart; in the visual views to
@@ -254,7 +255,7 @@ function buildAgg(){const by=AGG[st.map],T=shownTests(),red=st.measure==='red',a
   const gmean=(g,m)=>mean([...acc].filter(([id])=>id.startsWith(g+'§')&&(!m||id.endsWith('§'+m))).flatMap(([,a])=>a));
   if(by==='facade')groups.sort((a,b)=>GEOMS.findIndex(x=>x[0]===a)-GEOMS.findIndex(x=>x[0]===b));else if(by==='gap')groups.sort((a,b)=>+a-+b);else groups.sort((a,b)=>red?gmean(b)-gmean(a):gmean(a)-gmean(b));
   const X=(g,xi)=>by==='gap'?+g/10:xi;   /* gaps at their real spacing, in cm */
-  const ks=keysAll.sort((a,b)=>FREQS.includes(+a)&&FREQS.includes(+b)?a-b:FREQS.includes(+a)?-1:FREQS.includes(+b)?1:byHz(a,b)),zc=(ks.length-1)/2,both=st.mics.length>1,strands=[];
+  const ks=keysAll.sort(byHz),zc=(ks.length-1)/2,both=st.mics.length>1,strands=[];
   const kt=k=>T.find(t=>keysOf(t).includes(k))||T[0];
   ks.forEach((k,zi)=>st.mics.forEach(m=>{let cur=null;groups.forEach((g,xi)=>{const a=acc.get(g+'§'+k+'§'+m);if(!a){cur=null;return}if(!cur){cur=[];strands.push(cur)}
     const c=keyCol(k);cur.push([X(g,xi),mean(a),zi,m==='far'&&both?shade(c,.55):c,{k,mic:m,g}])})}));
@@ -298,7 +299,7 @@ const CHF=()=>({tone:[],facade:[],material:[],gap:[],angle:[],src:[]});
 const vOf=(t,v,k)=>v==='tone'?String(k):v==='facade'?t.setup.geometry:v==='material'?(matOf(t)||'none'):v==='gap'?String(t.setup.gap):v==='angle'?(t.setup.geometry==='bare'?'none':String(t.setup.orientation)):v==='src'?kindOf(t):String(t.id);
 const vName=(v,x)=>v==='receiver'?(x==='mid'?'Middle (20.5 cm)':'Far (41.5 cm)'):v==='tone'?(FREQS.includes(+x)?x+' Hz':sndName(x)):v==='facade'?name(GEOMS,x):v==='material'?(x==='none'?'None (bare)':name(MATS,x)):v==='gap'?gapTxt(+x):v==='angle'?(x==='none'?'None (bare)':x+'°'):v==='src'?name(SRCS,x):'S'+x+((tests.find(t=>t.id===+x)||{}).setup?' · '+setupTxt(tests.find(t=>t.id===+x).setup):'');
 const vSort=(v,a,b)=>v==='receiver'?(a==='mid'?-1:1)-(b==='mid'?-1:1):v==='facade'?GEOMS.findIndex(g=>g[0]===a)-GEOMS.findIndex(g=>g[0]===b):v==='material'?['none','plastic','foam','fabric'].indexOf(a)-['none','plastic','foam','fabric'].indexOf(b)
-  :v==='tone'?(FREQS.includes(+a)&&FREQS.includes(+b)?a-b:FREQS.includes(+a)?-1:FREQS.includes(+b)?1:byHz(a,b)):v==='gap'||v==='angle'||v==='test'?(a==='none'?-1:b==='none'?1:a-b):String(a).localeCompare(b);
+  :v==='tone'?byHz(a,b):v==='gap'||v==='angle'||v==='test'?(a==='none'?-1:b==='none'?1:a-b):String(a).localeCompare(b);
 const vCol=(v,x,i)=>v==='receiver'?COL[x]:v==='tone'?keyCol(x):v==='facade'?gcol(x):v==='material'?(MATCOL[x==='none'?'':x]||'#C9C4B8'):SPKCOLS[i%SPKCOLS.length];
 /* every value a filter can take, from the saved tests */
 function chartValues(v){const out=new Set();for(const t of tests)for(const k of(v==='tone'?keysOf(t):[null]))out.add(vOf(t,v,k));return[...out].sort((a,b)=>vSort(v,a,b))}
@@ -365,7 +366,7 @@ function overlayT(){if(st.ui==='build'){const{b}=buildChart();return{id:0,_merge
         for(const[sk,a]of A){const c=B.get(sk);if(!c)continue;const keys=[...a.pts.keys()].filter(k=>c.pts.has(k));if(keys.length<2)continue;
           const line=(S,z)=>keys.map(k=>{const q=S.pts.get(k);return[q.x/q.n,q.y/q.n,z,S.col]});surf.push({A:line(a,zi),B:line(c,zi+1),closed:a.closed})}}}
     b={merged:true,strands,rng,ax:f.ax,autos:[],find:()=>null,markTxt:()=>'',polar:f.polar?{...f.polar,n:Math.max(...parts.map(x=>x.b.polar.n)),labels:parts.reduce((a,x)=>x.b.polar.n>a.length?x.b.polar.labels:a,[]),ang:i=>Math.PI/2-i/Math.max(...parts.map(x=>x.b.polar.n))*2*Math.PI}:null,
-      xl:parts.reduce((a,x)=>x.b.xl&&x.b.xl.length>(a||[]).length?x.b.xl:a,null),zl:parts.reduce((a,x)=>x.b.zl&&x.b.zl.length>(a||[]).length?x.b.zl:a,null),
+      xl:parts.reduce((a,x)=>x.b.xl&&x.b.xl.length>(a||[]).length?x.b.xl:a,null),xk:parts.reduce((a,x)=>x.b.xk&&x.b.xk.length>(a||[]).length?x.b.xk:a,null),xvar:f.xvar,xt:f.xt||null,zl:parts.reduce((a,x)=>x.b.zl&&x.b.zl.length>(a||[]).length?x.b.zl:a,null),
       legend:[...legend].map(([l,v])=>[v.c,l,v.su]).concat(both?[['#77767A','darker = far receiver']]:[]),surf,zlab}
     if(byF)b.ax={...b.ax,z:'FAÇADE'}}
   return{id:0,_merged:b,_title:st.gname||'Overlay',_desc:st.gname?st.gdesc:'',_sub:T.length+' tests · '+{facade:'colour by façade',material:'colour by material',test:'colour by test'}[st.ocol],setup:{geometry:'bare',gap:0},rows:[],readings:[]}}
@@ -446,7 +447,7 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
     const cyw=Math.cos(cam.yaw),syw=Math.sin(cam.yaw),cp=Math.cos(cam.pitch),sp=Math.sin(cam.pitch),XS=!b.polar&&fr.w>fr.h*1.15?1.35:1,cx=fr.x+fr.w/2,cy=fr.y+fr.h/2;
     const raw=(x,y,z)=>{x*=XS;const x1=x*cyw+z*syw,z1=-x*syw+z*cyw,y1=y*cp-z1*sp,z2=y*sp+z1*cp,k=3.4/(3.4+z2);return[x1*k,y1*k]};
     let ex=.1,ey=.1;for(const a of[-1,1])for(const c of[-1,1])for(const d of[-1,1]){const q=raw(a,c,d*st.depth);ex=Math.max(ex,Math.abs(q[0]));ey=Math.max(ey,Math.abs(q[1]))}
-    const R=Math.min(fr.w*(o.full?.45:.46)/ex,fr.h*(o.full?(b.cat&&st.xlab!=='text'?.36:.43):.46)/ey)*(cam.zoom||1);
+    const R=Math.min(fr.w*(o.full?.45:.46)/ex,fr.h*(o.full?((b.cat||b.xvar)&&st.xlab!=='text'?.36:.43):.46)/ey)*(cam.zoom||1);
     const P=([x,y,z,c])=>{x*=XS;const x1=x*cyw+z*syw,z1=-x*syw+z*cyw,y1=y*cp-z1*sp,z2=y*sp+z1*cp,k=3.4/(3.4+z2);return[cx+x1*k*R,cy-y1*k*R,Math.max(0,Math.min(1,(1.7-z2)/3.4)),c]};
     const n=b.cat?1:st.map==='phase'?3:14,   /* categories: straight lines, no curve between them */
       L3=b.strands.map(s=>(s.closed?splineC:spline)(s.map(p=>[nx(p[0]),ny(p[1]),nz(p[2]),p[3]]),n)),lines=L3.map(L=>L.map(P));
@@ -505,7 +506,7 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
         const zf=-zb||0;
         /* x numbers step out past the front edge, z numbers past the side edge, so the shared corner keeps both */
         const zo=D>0?zf*(1+.22/Math.max(D,.2)*.5):0;
-        const xm=b.cat?st.xlab||'text':'text';
+        const xm=b.cat||b.xvar?st.xlab||'text':'text';
         TX.forEach((v,ti)=>{const tx=LX(v);if(xm==='text')return lab([nx(v),yb,zo],tx,.6,D>0?.5:1.3);
           const q=P([nx(v),yb,zo]),i=b.xt?b.xt.findIndex(x=>x[0]===v):v,key=b.xk?b.xk[i]:null;
           if(xm==='slant'){ctx.save();ctx.globalAlpha=.75;ctx.translate(q[0],q[1]+fz*1.1);ctx.rotate(-Math.PI/5);ctx.textAlign='right';ctx.textBaseline='middle';ctx.fillText(tx,0,0);ctx.restore();return}
@@ -1006,7 +1007,7 @@ function setUi(u){if(st.ui===u)return;if(u==='build'){st.vmap=st.map;chartView()
 function text0(){if(st.ui==='build'){builderPanel();return}const T=shownTests(),ph=st.map==='phase';
   hudL.innerHTML='<div class="layername">Findings</div>';hudR.innerHTML='';hudB.innerHTML='';
   const present=(list,f)=>list.filter(([k])=>tests.some(t=>f(t)===k));
-  const allKeys=[...new Set(tests.filter(passes).flatMap(t=>keysOf(t).map(String)))].sort((a,b)=>FREQS.includes(+a)&&FREQS.includes(+b)?a-b:FREQS.includes(+a)?-1:FREQS.includes(+b)?1:byHz(a,b)),kt=tests.find(t=>keysOf(t).map(String).includes(allKeys[0]));
+  const allKeys=[...new Set(tests.filter(passes).flatMap(t=>keysOf(t).map(String)))].sort(byHz),kt=tests.find(t=>keysOf(t).map(String).includes(allKeys[0]));
   panel.innerHTML=`<h2>Findings</h2>${MODES()}
   <p class="lead">Every saved surface test as a trace you can turn, compare and save as a picture.</p>
   <h3>Graphs</h3>
@@ -1049,7 +1050,7 @@ function text0(){if(st.ui==='build'){builderPanel();return}const T=shownTests(),
   ${sl('fd-hz','Haze',0,1.5,.05,st.haze,'A soft blurred glow behind the trace (the earlier smoke). 0 = off.',v=>(+v).toFixed(2))}
   ${sl('fd-cl','Columns',1,6,1,st.cols,'Tests per row on the sheet (and in the saved sheet).')}
   ${st.map==='rings'?`<div class="row">${tog('fd-ravg','Average the rounds',!!st.ringAvg,'One ring per receiver, the mean over every round, instead of one ring per round.')}</div>`:''}
-  ${isAgg()?`<div class="fd-chips"><small>X labels</small>${chip('xl','text','Text',st.xlab==='text','')}${chip('xl','slant','Slanted',st.xlab==='slant','')}${chip('xl','icon','Icons',st.xlab==='icon','')}</div>`:''}
+  ${isAgg()||st.map==='sweep'||st.map==='decay'?`<div class="fd-chips"><small>X labels</small>${chip('xl','text','Text',st.xlab==='text','Names along the axis.')}${chip('xl','slant','Slanted',st.xlab==='slant','Names tilted so long ones do not run into each other.')}${chip('xl','icon','Icons',st.xlab==='icon','A small drawing per category with the name under it: tone waves, receivers, façade profiles, material swatches, gaps.')}</div>`:''}
   <div class="fd-chips" id="fd-col"><small>Colour</small>${chip('col','white','White',st.colour==='white','White lines, like a print.')}${chip('col','tone','By tone',st.colour==='tone','Each tone or sound its own colour.')}${ph||st.map==='decay'?'':chip('col','receiver','By receiver',st.colour==='receiver','Middle teal, far pink.')}${chip('col','facade','By façade',st.colour==='facade','The façade colours used on the surface page.')}</div>
   <div class="row">${tog('fd-plan','Façade plan',st.plan,'A small plan of the corridor in the corner of each plot: the test\'s façade on both walls (as on the surface page), the gap, the speaker and both receivers. In the overlay, a plan beside each legend entry.')}${tog('fd-grid','Grid',st.grid,'Metric grid on the back walls of the plot box, with X, Y and Z numbers along the edges (in the big view and saved pictures; the sheet shows the lines only).')}${tog('fd-same','Same scale',st.same,'Every test drawn on the same axes, so sizes can be compared. Off = each test fills its own frame.')}${tog('fd-axes','Axes and labels',st.axes,'The frame, axis names, numbers and test name. Off = the trace alone, also in saved pictures.')}${tog('fd-spin','Turn slowly',st.spin,'Turns the open test slowly (in the big view only).')}${tog('fd-drift','Drift',st.drift,'The dust keeps blowing off the open test (big view only), like the cover.')}<button id="fd-ang" ${tt('Reset angle','Back to the starting view. Turning the big view also turns the sheet, so saved sheets match it.')}>Reset angle</button></div>
   ${camBox()}
