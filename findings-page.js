@@ -618,11 +618,9 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
         ctx.save();ctx.globalAlpha=on?1:.85;ctx.strokeStyle=col;ctx.lineWidth=Math.max(1,(on?2.6:1.3)*o.pr);ctx.setLineDash(on?[]:[7*o.pr,5*o.pr]);
         ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(c2[0],c2[1]);ctx.stroke();ctx.setLineDash([]);
         if(o.full&&L2.l.show!==false){const t2=(L2.l.text?L2.l.text+' · ':'')+'Δ '+(L2.dv>0?'+':'')+L2.dv.toFixed(1)+' dB',m0x=(a[0]+c2[0])/2,m0y=(a[1]+c2[1])/2,
-            moved=L2.l.dx!=null,mx=m0x+(L2.l.dx||0)*fs,my=m0y+(L2.l.dy||0)*fs;ctx.font=`600 ${fs*.7}px "Space Grotesk",sans-serif`;
-          /* a label you dragged keeps a dotted leader back to the middle of its line */
-          if(moved){ctx.save();ctx.globalAlpha=.6;ctx.setLineDash([2*o.pr,3*o.pr]);ctx.lineWidth=Math.max(.8,o.pr);ctx.beginPath();ctx.moveTo(m0x,m0y);ctx.lineTo(mx,my);ctx.stroke();ctx.restore();ctx.setLineDash([])}
+            lt0=L2.l.t??.5,mx=a[0]+(c2[0]-a[0])*lt0,my=a[1]+(c2[1]-a[1])*lt0;ctx.font=`600 ${fs*.7}px "Space Grotesk",sans-serif`;   /* anchored on its line: t = 0 … 1 along it */
           const w=ctx.measureText(t2).width;ctx.globalAlpha=.9;ctx.fillStyle=PLATE;ctx.fillRect(mx-w/2-fs*.4,my-fs*.75,w+fs*.8,fs*1.1);ctx.fillStyle=col;ctx.textAlign='center';ctx.fillText(t2,mx,my+fs*.05);ctx.textAlign='left';
-          if(o.out)o.out.linkLabels=(o.out.linkLabels||[]).concat([{i:L2.i,x:mx-w/2-fs*.4,y:my-fs*.75,w:w+fs*.8,h:fs*1.1,m0x,m0y}])}
+          if(o.out)o.out.linkLabels=(o.out.linkLabels||[]).concat([{i:L2.i,x:mx-w/2-fs*.4,y:my-fs*.75,w:w+fs*.8,h:fs*1.1,a,c:c2}])}
         ctx.restore()}
       {const vs=st.ui!=='build'&&o.full&&st.vsel?Q.find(p=>p.key===st.vsel):null;if(vs){ctx.save();ctx.globalAlpha=1;ctx.strokeStyle=lt?'#000':'#fff';ctx.lineWidth=Math.max(1.5,2*o.pr);ctx.beginPath();ctx.arc(vs.q[0],vs.q[1],h*1.5,0,7);ctx.stroke();ctx.restore()}}
       if(b.sel&&o.full){const q=proj(b.sel);ctx.globalAlpha=1;ctx.strokeStyle=lt?'#000':'#fff';ctx.lineWidth=Math.max(1.5,2*o.pr);ctx.beginPath();ctx.arc(q[0],q[1],h*1.5,0,7);ctx.stroke()}
@@ -777,7 +775,7 @@ function layout(){if(!on)return;
       if(hit&&!armLink&&!armPin){markDrag={idx:hit.idx,moved:false};selMark=hit.idx;paintBig();return}
       drag={x:e.clientX,y:e.clientY,yaw:st.yaw,pitch:st.pitch,moved:false}};
     bc.onpointermove=e=>{if(linkDrag){const xy=at(e),L=linkDrag,fsz=bigOut.fs;if(!L.moved&&Math.hypot(xy[0]-L.x0,xy[1]-L.y0)<4*dpr())return;L.moved=true;
-        const l=E().links[L.i],cx2=L.r.x+L.r.w/2+(xy[0]-L.x0),cy2=L.r.y+L.r.h*.68+(xy[1]-L.y0);l.dx=(cx2-L.r.m0x)/fsz;l.dy=(cy2-L.r.m0y)/fsz;paintBig();return}
+        const l=E().links[L.i],A=L.r.a,C=L.r.c,vx=C[0]-A[0],vy=C[1]-A[1];l.t=Math.max(.06,Math.min(.94,((xy[0]-A[0])*vx+(xy[1]-A[1])*vy)/(vx*vx+vy*vy||1)));delete l.dx;delete l.dy;paintBig();return}
       if(pinDrag){const xy0=at(e);if(!pinDrag.moved&&Math.hypot(xy0[0]-pinDrag.x0,xy0[1]-pinDrag.y0)<4*dpr())return;const pt=snapLine(xy0,1e9);if(pt){E().pins[pinDrag.i].at=pt;pinDrag.moved=true;paintBig()}return}
       if(armPin&&!drag){hoverPin=snapLine(at(e),60*dpr());paintBig();return}
       if(labelDrag){const xy=at(e),L=labelDrag,fsz=bigOut.fs;if(Math.hypot(xy[0]-L.x0,xy[1]-L.y0)<3&&!L.moved)return;L.moved=true;
@@ -892,8 +890,8 @@ function pointsBox(recs){const c=st.chart,sel=st.selPt,xs=[...new Set(recs.map(r
     h+=`<div class="fd-sum"><b>Selected line</b>${esc(pname(ax,as))} → ${esc(pname(bx,bs))}
       <div class="fd-form" style="margin-top:6px"><label>Label<input id="ln-text" value="${esc(l.text||'')}" placeholder="Optional; Δ is added" maxlength="40"></label></div>
       <div class="fd-chips"><small>Colour</small><button data-lnc="" aria-pressed="${!l.color}">Auto</button>${PCOLS.map(cl=>`<button data-lnc="${cl}" aria-pressed="${l.color===cl}" aria-label="Line colour ${cl}" class="sw-b" style="--c:${cl}"></button>`).join('')}</div>
-      <div class="fd-chips">${tog('ln-dv','Show Δ',l.show!==false,'Show the difference on the line.')}${l.dx!=null?'<button id="ln-pos">Reset label position</button>':''}</div>
-      <div class="row"><button id="ln-del" style="border:1px solid #ff3b30;color:#ff6b62">Delete this line</button><button id="ln-unsel">Deselect</button></div><span style="font-size:11.5px;color:#8d8c92">Drag its label to move it. Or press Delete. Click a line on the chart to select it.</span></div>`}
+      <div class="fd-chips">${tog('ln-dv','Show Δ',l.show!==false,'Show the difference on the line.')}${l.t!=null&&l.t!==.5?'<button id="ln-pos">Back to the middle</button>':''}</div>
+      <div class="row"><button id="ln-del" style="border:1px solid #ff3b30;color:#ff6b62">Delete this line</button><button id="ln-unsel">Deselect</button></div><span style="font-size:11.5px;color:#8d8c92">Drag its label to slide it along the line. Or press Delete. Click a line on the chart to select it.</span></div>`}
   if(sel){const R=recs.filter(r=>r[c.x]===sel.x&&(c.by==='none'||r[c.by]===sel.sv)),by=new Map();for(const r of R)(by.get(r.test)||by.set(r.test,[]).get(r.test)).push(r.v);
     const m=R.length?R.reduce((a,r)=>a+r.v,0)/R.length:null;
     h+=`<div class="fd-sum"><b>Selected · ${esc(pname(sel.x,sel.sv))}</b>${m!=null?`${m.toFixed(1)} dB, the average of ${R.length} readings from ${by.size} test${by.size>1?'s':''}:`:'No readings.'}
@@ -984,8 +982,8 @@ function vxPanel(){if(big==null&&!ovMode())return`<h3>Look, lines and notes</h3>
     h+=`<div class="fd-sum"><b>Selected line</b>${esc(pname(l.a))} → ${esc(pname(l.b))}
       <div class="fd-form" style="margin-top:6px"><label>Label<input id="ln-text" value="${esc(l.text||'')}" placeholder="Optional; Δ is added" maxlength="40"></label></div>
       <div class="fd-chips"><small>Colour</small><button data-lnc="" aria-pressed="${!l.color}">Auto</button>${PCOLS.map(cl=>`<button data-lnc="${cl}" aria-pressed="${l.color===cl}" aria-label="Line colour ${cl}" class="sw-b" style="--c:${cl}"></button>`).join('')}</div>
-      <div class="fd-chips">${tog('ln-dv','Show Δ',l.show!==false,'Show the difference on the line.')}${l.dx!=null?'<button id="ln-pos">Reset label position</button>':''}</div>
-      <div class="row"><button id="ln-del" style="border:1px solid #ff3b30;color:#ff6b62">Delete this line</button><button id="ln-unsel">Deselect</button></div><span style="font-size:11.5px;color:#8d8c92">Drag its label to move it. Or press Delete. Click a line on the plot to select it.</span></div>`}
+      <div class="fd-chips">${tog('ln-dv','Show Δ',l.show!==false,'Show the difference on the line.')}${l.t!=null&&l.t!==.5?'<button id="ln-pos">Back to the middle</button>':''}</div>
+      <div class="row"><button id="ln-del" style="border:1px solid #ff3b30;color:#ff6b62">Delete this line</button><button id="ln-unsel">Deselect</button></div><span style="font-size:11.5px;color:#8d8c92">Drag its label to slide it along the line. Or press Delete. Click a line on the plot to select it.</span></div>`}
   if(st.vsel)h+=`<div class="fd-sum"><b>Selected · ${esc(pname(st.vsel))}</b></div>${lookBox(st.vsel)}`;
   if((ed.links||[]).length)h+=`<div class="fd-chips"><small>Comparison lines · click one on the plot to select it</small></div><ul class="fd-marks">${ed.links.map((l,i)=>`<li><b>⇢</b><div><span>${esc(pname(l.a))} → ${esc(pname(l.b))}</span><input data-lt="${i}" value="${esc(l.text||'')}" placeholder="Label (optional; Δ is added)" maxlength="40"></div><button data-lx="${i}" aria-label="Delete line">✕</button></li>`).join('')}</ul>`;
   h+=`<div class="fd-chips"><small>Your points</small><button id="vx-addpt" ${armPin?'aria-pressed="true"':''} style="border:1px solid #55545a;color:#fff">${armPin?'Now click a line… (Esc to stop)':'Add a point'}</button></div>`;
@@ -1013,7 +1011,7 @@ function vxWire(){if(!$('vx-pts'))return;const ed=E(),redo=()=>{touched();paintB
 function pointsWire(){lookWire();
   if($('ln-del')){const c=E(),l=c.links[selLink],up=()=>{touched();paintBig()};
     $('ln-del').onclick=()=>delLink(selLink);$('ln-unsel').onclick=()=>{selLink=null;paintBig();text()};
-    $('ln-text').oninput=e=>{l.text=e.target.value;up()};if($('ln-pos'))$('ln-pos').onclick=()=>{delete l.dx;delete l.dy;up();text()};$('ln-dv').onclick=()=>{l.show=l.show===false;up();text()};
+    $('ln-text').oninput=e=>{l.text=e.target.value;up()};if($('ln-pos'))$('ln-pos').onclick=()=>{delete l.t;delete l.dx;delete l.dy;up();text()};$('ln-dv').onclick=()=>{l.show=l.show===false;up();text()};
     panel.querySelectorAll('[data-lnc]').forEach(b=>b.onclick=()=>{if(b.dataset.lnc)l.color=b.dataset.lnc;else delete l.color;up();text()})}
   if(st.ui!=='build')return;   /* the rest is the builder's own (hidden points, left-out tests, values by hand) */
   const c=st.chart,redo=()=>{st.chartDirty=true;save();text();layout()};
