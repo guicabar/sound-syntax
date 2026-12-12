@@ -51,7 +51,7 @@ async function load(){try{const d=await db();tests=await new Promise((res,rej)=>
 let tests=[],loaded=false;
 
 const DEF={map:'phase',measure:'above',off:[],geo:[],mat:[],src:[],koff:[],mics:['mid','far'],bgPhase:false,
-  smooth:.85,depth:1.1,glow:.85,width:1.6,haze:0,mist:1,dust:.6,grain:1,drift:false,grid:true,gfill:false,plan:false,colors:{},theme:'brand',xlab:'text',ringAvg:false,layout:'sheet',ocol:'facade',oz:'facade',ui:'build',chartName:'',chartDirty:false,vmap:'sweep',
+  smooth:.85,depth:1.1,glow:.85,width:1.6,haze:0,mist:1,dust:.6,grain:1,drift:false,grid:true,gfill:false,ratio:'screen',plan:false,colors:{},theme:'brand',xlab:'text',ringAvg:false,layout:'sheet',ocol:'facade',oz:'facade',ui:'build',chartName:'',chartDirty:false,vmap:'sweep',
   chart:{y:'red',rec:'far',x:'facade',by:'none',f:{tone:[],facade:[],material:[],gap:[],angle:[],src:[]},vals:true,view:'flat'},gname:'',gdesc:'',gdirty:false,poiAuto:true,poiMine:true,poiLinks:true,colour:'white',same:false,axes:true,spin:false,cols:3,bg:'black',scale:2,yaw:.45,pitch:-.25,zoom:1};
 let st={...DEF};
 try{const o=JSON.parse(localStorage.getItem(KEY)||'null');if(o){if(o.width===.8&&o.glow===.45){delete o.width;delete o.glow}if(o.depth===.6)delete o.depth;st=Object.assign(st,o)}}catch(e){}   /* the old thin defaults give way to the new ones */
@@ -64,7 +64,7 @@ const saveMarks=()=>{try{localStorage.setItem(MKEY,JSON.stringify(marks))}catch(
 const GKEY='sound-syntax-findings-graphs-v1';let graphs=[];
 try{graphs=JSON.parse(localStorage.getItem(GKEY)||'[]')||[]}catch(e){graphs=[]}
 const saveGraphs=()=>{try{localStorage.setItem(GKEY,JSON.stringify(graphs))}catch(e){}};
-const GFIELDS=['map','measure','koff','mics','bgPhase','smooth','geo','mat','src','off','layout','ocol','oz','colour','depth','glow','width','haze','mist','dust','grain','grid','same','axes','poiAuto','poiMine','poiLinks','yaw','pitch','zoom','cols','bg','spin','drift','plan','vx','theme','xlab','ringAvg','colors','gfill'];
+const GFIELDS=['map','measure','koff','mics','bgPhase','smooth','geo','mat','src','off','layout','ocol','oz','colour','depth','glow','width','haze','mist','dust','grain','grid','same','axes','poiAuto','poiMine','poiLinks','yaw','pitch','zoom','cols','bg','spin','drift','plan','vx','theme','xlab','ringAvg','colors','gfill','ratio'];
 const ALL={geo:[],mat:[],src:[],off:[],koff:[]};
 /* starters, drafted: standard ones read like plain charts (flat, front-on, grid, little mist); experimental ones are for pictures */
 const STD={depth:0,yaw:0,pitch:0,zoom:1,glow:1,width:1.6,haze:0,mist:.5,dust:.2,grain:1,grid:true,axes:true,same:true,poiLinks:true,spin:false,drift:false};
@@ -281,7 +281,7 @@ const YHELP={above:'What the receiver heard minus the room with the speaker sile
   red:'Level of the matching bare test (same spacers, latest) minus this level, same tone and receiver. Positive = quieter than bare pods. Bare tests themselves are left out.',
   drop:'Middle receiver level minus far receiver level, same tone and round: how much the sound faded along the corridor (dB).'};
 /* a chart can carry its look (saved with it, applied when it is opened) */
-const CH_STYLE=['mist','dust','haze','glow','width','grain','grid','axes','bg','xlab','colors','theme','gfill'];
+const CH_STYLE=['mist','dust','haze','glow','width','grain','grid','axes','bg','xlab','colors','theme','gfill','ratio'];
 const PRES={mist:0,dust:0,haze:0,glow:1.25,width:2.4,grain:1,grid:true,axes:true,bg:'white'};
 const pres=(name,spec,desc)=>({group:'pres',name,spec:{vals:true,nolabels:true,lookAll:{marker:'dot',size:.8},view:'flat',desc,...spec,f:{src:['tone'],...(spec.f||{})},style:PRES}});   /* buzzer tones only; tick Source to add the sounds */
 const CH_PRES=[
@@ -745,7 +745,7 @@ function layout(){if(!on)return;
     host.innerHTML=!t?`<div class="fd-big"><div class="fd-bar"><b>${esc(st.ui==='build'?(st.chartName||'New chart'):st.gname||'Overlay')}</b><span>${T.length} tests in one plot · drag to turn, scroll to zoom, double-click to reset</span></div><div class="fd-bc"><canvas></canvas></div></div>`:`<div class="fd-big"><div class="fd-bar"><button id="fd-back" data-ft="Back to the sheet (Esc)|All shown tests side by side.">← Sheet</button><button id="fd-prev" ${i>0?'':'disabled'} data-ft="Previous test (←)|">‹</button><button id="fd-next" ${i<T.length-1?'':'disabled'} data-ft="Next test (→)|">›</button><b>${tag(t)}</b><span>${esc(setupTxt(t.setup))} · ${new Date(t.time).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})} · drag to turn, scroll to zoom, double-click to reset, click the trace to add a point</span></div><div class="fd-bc"><canvas></canvas></div></div>`;
     if(t){$('fd-back').onclick=()=>{big=null;selMark=null;layout();text()};$('fd-prev').onclick=()=>step(-1);$('fd-next').onclick=()=>step(1)}
     const bc=host.querySelector('.fd-bc');
-    const at=e=>{const r=bc.getBoundingClientRect(),p=dpr();return[(e.clientX-r.left)*p,(e.clientY-r.top)*p]};
+    const at=e=>{const r=bc.querySelector('canvas').getBoundingClientRect(),p=dpr();return[(e.clientX-r.left)*p,(e.clientY-r.top)*p]};
     /* the reading on the trace nearest the pointer (within lim device px) */
     const snap=(xy,lim)=>{if(!bigOut.b||bigOut.b.none)return null;let best=null,bd=lim*lim;
       for(const S of bigOut.b.strands)for(const pt of S){const q=bigOut.proj(pt),d=(q[0]-xy[0])**2+(q[1]-xy[1])**2;if(d<bd){bd=d;best=pt}}return best};
@@ -807,7 +807,11 @@ function paintGrid(){if(!on||big!=null)return;const T=shownTests();
   host.querySelectorAll('.fd-cell').forEach(c=>{const t=T.find(x=>x.id===+c.dataset.id);if(!t)return;const cv=c.querySelector('canvas'),p=dpr(),w=Math.round(c.clientWidth*p),h=Math.round(c.clientHeight*p);
     if(!w||!h)return;if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}draw(cv.getContext('2d'),w,h,t,{pr:p,bg:scr(),axes:st.axes})});
   dirty=false}
-function paintBig(live){const bc=host.querySelector('.fd-bc');if(!bc)return;const cv=bc.querySelector('canvas'),p=dpr(),w=Math.round(bc.clientWidth*p),h=Math.round(bc.clientHeight*p);
+const RATIOS={screen:null,'16:9':16/9,'4:3':4/3,'3:2':3/2,'1:1':1,'4:5':4/5};
+/* the plot's size on screen in css px: the whole space, or the largest box of the chosen shape that fits, centred */
+function plotBox(bc){const W=bc.clientWidth,H=bc.clientHeight,r=RATIOS[st.ratio];if(!r)return{x:0,y:0,w:W,h:H};const w=Math.min(W,H*r),h=w/r;return{x:(W-w)/2,y:(H-h)/2,w,h}}
+function paintBig(live){const bc=host.querySelector('.fd-bc');if(!bc)return;const cv=bc.querySelector('canvas'),p=dpr(),B=plotBox(bc),w=Math.round(B.w*p),h=Math.round(B.h*p);
+  Object.assign(cv.style,{left:B.x+'px',top:B.y+'px',width:B.w+'px',height:B.h+'px'});
   if(!w||!h)return;if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}bigOut={};draw(cv.getContext('2d'),w,h,curT(),{pr:p,bg:scr(),axes:st.axes,time:driftT,live:!!live,full:true,out:bigOut})}
 function focusMark(){const el=panel.querySelector(`[data-mk="${selMark}"]`);if(el){el.scrollIntoView({block:'nearest'});el.focus()}}
 function delMark(i){marks[big].splice(i,1);if(!marks[big].length)delete marks[big];selMark=null;saveMarks();paintBig();text()}
@@ -822,7 +826,7 @@ addEventListener('keydown',e=>{if(on&&selLink!=null&&(e.key==='Delete'||e.key===
 /* ---------------------------------------------------------------- saving pictures */
 function download(cv,file){cv.toBlob(b=>{if(!b)return;const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=file;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)},'image/png')}
 const stamp=()=>new Date().toISOString().slice(0,16).replace(/[:T]/g,'-');
-function saveOne(angle){const t=curT();if(!t)return;const bc=host.querySelector('.fd-bc'),k=st.scale,w=Math.round(bc.clientWidth*k),h=Math.round(bc.clientHeight*k);
+function saveOne(angle){const t=curT();if(!t)return;const bc=host.querySelector('.fd-bc'),k=st.scale,B=plotBox(bc),w=Math.round(B.w*k),h=Math.round(B.h*k);
   const cv=document.createElement('canvas');cv.width=w;cv.height=h;const s0=selMark;selMark=null;draw(cv.getContext('2d'),w,h,t,{pr:k,bg:st.bg,axes:st.axes,time:driftT,full:true});selMark=s0;
   download(cv,`findings-${((big!=null?tag(t):(st.ui==='build'?st.chartName||'chart':st.gname||'overlay'))+(typeof angle==='string'?'-'+angle:'')).replace(/[^\p{L}\p{N}-]+/gu,'-')}-${st.ui==='build'?'chart':st.map}-${st.bg}-${k}x-${stamp()}.png`)}
 function saveSheet(){const T=shownTests();if(!T.length)return;const cols=Math.min(st.cols,T.length),rows=Math.ceil(T.length/cols);
@@ -897,7 +901,8 @@ function camBox(){const cur=camNow();
   ${views.length?`<div class="fd-chips"><small>Your angles</small>${views.map((v,i)=>`<span class="fd-vw"><button data-vw="${i}">${esc(v.name)}</button><button data-vwx="${i}" aria-label="Delete ${esc(v.name)}">✕</button></span>`).join('')}</div>`:''}
   <div class="fd-gsave" style="grid-template-columns:minmax(0,1fr) auto"><input id="vw-name" maxlength="30" placeholder="Name this angle"><button id="vw-save" ${tt('Save angle','Keeps the current turn, tilt, zoom and depth under this name.')}>Save angle</button></div>
   <div class="fd-save"><button id="vw-all" ${tt('A picture from every angle','Saves one PNG per angle (the presets and yours), named after the angle, with the background and size set under Picture. The browser may ask to allow several downloads.')}>A picture from every angle</button><span id="vw-msg" style="font-size:12px;color:#8d8c92"></span></div>`}
-function themeWire(){colourWire();panel.querySelectorAll('[data-xl]').forEach(b=>b.onclick=()=>{st.xlab=b.dataset.xl;if(st.ui==='build')st.chartDirty=true;else st.gdirty=true;save();text();repaint()});
+function themeWire(){panel.querySelectorAll('[data-ratio]').forEach(b=>b.onclick=()=>{st.ratio=b.dataset.ratio;if(st.ui==='build')st.chartDirty=true;else st.gdirty=true;save();text();layout()});
+  colourWire();panel.querySelectorAll('[data-xl]').forEach(b=>b.onclick=()=>{st.xlab=b.dataset.xl;if(st.ui==='build')st.chartDirty=true;else st.gdirty=true;save();text();repaint()});
   panel.querySelectorAll('[data-th]').forEach(b=>b.onclick=()=>{st.theme=b.dataset.th;applyTheme();save();text();layout()})}
 function camWire(){const go=()=>{cache.clear();text();layout()};
   panel.querySelectorAll('[data-cam]').forEach(b=>b.onclick=()=>{const c=CAMS.find(x=>x[0]===b.dataset.cam);goCam(c[2],c[3],1);go()});
@@ -1026,6 +1031,7 @@ function builderPanel(){const c=st.chart,{recs,skip}=buildChart(),sel=(id,val,op
   <div class="fd-chips"><small>Colours</small>${chip('th','brand','Export palette',st.theme!=='site','Blue #19398E, light blue #7A90C4 and orange #D97B42, with accents made from them: tones run blue → orange, middle receiver light blue, far receiver orange.')}${chip('th','site','Site colours',st.theme==='site','The colours used on the rest of the site.')}<span class="fd-pal">${['#0E2463','#19398E','#4A64A9','#7A90C4','#B9C6E3','#F0B48C','#D97B42','#A85524'].map(c=>`<i style="background:${c}"></i>`).join('')}</span></div>
   ${colourEditor()}
   <div class="fd-chips"><small>Background</small>${chip('bg','black','Black',st.bg==='black','')}${chip('bg','white','White',st.bg==='white','')}${chip('bg','clear','Transparent',st.bg==='clear','For laying over other images.')}${[['blue','Blue','#19398E'],['lightblue','Light blue','#7A90C4'],['orange','Orange','#D97B42']].map(([k,l,c])=>`<button data-bg="${k}" aria-pressed="${st.bg===k}" class="fd-bgc" style="--c:${c}" ${tt(l+' background','The palette colour behind the picture; text, grid and icons turn white, and a line too close to it is drawn white.')}>${l}</button>`).join('')}</div>
+  <div class="fd-chips"><small>Shape</small>${[['screen','As on screen'],['16:9','16:9'],['4:3','4:3'],['3:2','3:2'],['1:1','Square 1:1'],['4:5','Portrait 4:5']].map(([k,l])=>chip('ratio',k,l,st.ratio===k,k==='screen'?'The shape of the space on screen.':'Saved pictures (and the plot on screen) in this shape.')).join('')}</div>
   <div class="fd-chips"><small>Size</small>${[1,2,4].map(k=>chip('sc',k,k+'×',st.scale===k,'')).join('')}</div>
   <div class="fd-save"><button class="pri" id="fd-one">Save picture (PNG)</button></div>
   <details class="fd-look"><summary>Look (optional)</summary>
@@ -1116,6 +1122,7 @@ function text0(){if(st.ui==='build'){builderPanel();return}const T=shownTests(),
   <div class="fd-chips"><small>Colours</small>${chip('th','brand','Export palette',st.theme!=='site','Blue #19398E, light blue #7A90C4 and orange #D97B42, with accents made from them: tones run blue → orange, middle receiver light blue, far receiver orange.')}${chip('th','site','Site colours',st.theme==='site','The colours used on the rest of the site.')}<span class="fd-pal">${['#0E2463','#19398E','#4A64A9','#7A90C4','#B9C6E3','#F0B48C','#D97B42','#A85524'].map(c=>`<i style="background:${c}"></i>`).join('')}</span></div>
   ${colourEditor()}
   <div class="fd-chips"><small>Background</small>${chip('bg','black','Black',st.bg==='black','Saved on black, like the screen.')}${chip('bg','white','White',st.bg==='white','Dark ink lines and mist on white, for print and light layouts. The screen shows it too.')}${chip('bg','clear','Transparent',st.bg==='clear','Saved with no background: only the lines and smoke, to lay over other images (screen or add blend mode works best).')}${[['blue','Blue','#19398E'],['lightblue','Light blue','#7A90C4'],['orange','Orange','#D97B42']].map(([k,l,c])=>`<button data-bg="${k}" aria-pressed="${st.bg===k}" class="fd-bgc" style="--c:${c}" ${tt(l+' background','The palette colour behind the picture; text, grid and icons turn white, and a line too close to it is drawn white.')}>${l}</button>`).join('')}</div>
+  <div class="fd-chips"><small>Shape</small>${[['screen','As on screen'],['16:9','16:9'],['4:3','4:3'],['3:2','3:2'],['1:1','Square 1:1'],['4:5','Portrait 4:5']].map(([k,l])=>chip('ratio',k,l,st.ratio===k,k==='screen'?'The shape of the space on screen.':'Saved pictures (and the plot on screen) in this shape.')).join('')}</div>
   <div class="fd-chips"><small>Size</small>${[1,2,4].map(k=>chip('sc',k,k+'×',st.scale===k,k===1?'Same size as on screen.':k+'× the size on screen, for print. A big sheet is kept under 15,000 px a side.')).join('')}</div>
   <div class="fd-save">${big!=null||st.layout==='overlay'||isAgg()?`<button class="pri" id="fd-one" ${tt('Save this view','A PNG of the open test (or the overlay), at the angle you turned it to.')}>Save this view</button>`:''}<button id="fd-sheet" ${T.length?'':'disabled'} ${tt('Save sheet','A PNG of every shown test side by side, in the columns above.')}>Save sheet · ${T.length}</button></div>
   <p style="font-size:11.5px;color:#77767A">Tests come from Live surface test and are kept in this browser. ${tests.length} saved. <button id="fd-reload" style="padding:2px 4px" ${tt('Reload','Read the saved tests again.')}>Reload</button></p>`;
