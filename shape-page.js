@@ -1082,21 +1082,25 @@ const facesOf=ui=>st.net[ui].C.flatMap((c,ci)=>c.F.map((f,fi)=>[ci,fi]));
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
 function genStep(){const m=st.genMethod,N=st.net.length;
   if(m==='clusters'){if(!gen.queue){const Z=Object.keys(st.zones),left=Z.map(z=>st.zones[z].n|0),q=[];while(left.some(x=>x>0))Z.forEach((z,i)=>{if(left[i]>0){q.push(z);left[i]--}});gen.queue=q}
-    const zone=gen.queue[gen.made];if(!zone)return null;if(!gen.next||gen.next.zone!==zone||gen.next.k!==gen.made)gen.next={zone,k:gen.made,units:zoneCluster(zone,Math.floor(Math.random()*1e6))};
+    gen.k=gen.k|0;gen.skipped=gen.skipped||[];const zone=gen.queue[gen.k];if(!zone){gen.fails=39;return null}if(!gen.next||gen.next.k!==gen.k)gen.next={zone,k:gen.k,units:zoneCluster(zone,Math.floor(Math.random()*1e6))};
     const units=gen.next.units;if(!units.length||N+units.length>MAXU)return null;
     const rc=Math.max(...units.flatMap(u=>u.V.map(q=>Math.hypot(q[0]+u.pos[0],q[1]+u.pos[1])))),hc=Math.max(...units.flatMap(u=>u.V.map(q=>q[2]+u.pos[2]))),gap0=st.gap;
     if(!gen.spots){const xs=SITE.map(q=>q[0]),ys=SITE.map(q=>q[1]),step=Math.max(4,rc/2),S=[];
       for(let x=Math.min(...xs);x<=Math.max(...xs);x+=step)for(let y=Math.min(...ys);y<=Math.max(...ys);y+=step)if(inPlot([x,y]))S.push([x,y]);gen.spots=S}
     const tops=st.net.map(u=>({c:centreOf(u),t:topOf(u)})),cand=[];
     for(const p of gen.spots){const k=obKind(p),zb=k===1?obTop(p):0;let zs=0;for(const o of tops)if(Math.hypot(o.c[0]-p[0],o.c[1]-p[1])<rc)zs=Math.max(zs,o.t+Math.max(st.gap,st.spacing));
-      const z=Math.max(zb,zs);if(z+hc>st.maxH+1e-6)continue;let ok=true;for(let k=0;k<12&&ok;k++){const a2=k*Math.PI/6;ok=inPlot([p[0]+Math.cos(a2)*rc*.9,p[1]+Math.sin(a2)*rc*.9])}if(!ok)continue;cand.push({p,z,stacked:zs>zb+1e-6})}
+      const z=Math.max(zb,zs);if(zb+hc>st.maxH+1e-6)continue;let ok=true;for(let k=0;k<12&&ok;k++){const a2=k*Math.PI/6;ok=inPlot([p[0]+Math.cos(a2)*rc*.9,p[1]+Math.sin(a2)*rc*.9])}if(!ok)continue;cand.push({p,z,stacked:zs>zb+1e-6})}
     const cc=tops.length?tops.reduce((a2,o)=>[a2[0]+o.c[0]/tops.length,a2[1]+o.c[1]/tops.length],[0,0]):null;
     cand.forEach(c=>c.sc=Math.round(c.z/3)*1000+(cc?Math.hypot(c.p[0]-cc[0],c.p[1]-cc[1]):Math.random()));cand.sort((a2,b2)=>a2.sc-b2.sc);gen.why=cand.length?'':`go above Max height (${st.maxH} m) or past the curb line`;
-    st.gap=Math.max(gap0,st.spacing);try{for(const c of cand.slice(0,150)){const r=clusterAt(c.p,c.z,units,c.stacked);if(!r.bad){let best=r;
+    const tall=`go above Max height (${st.maxH} m: this ${st.zones[zone].label.toLowerCase()} cluster is ${hc.toFixed(0)} m tall)`;
+    st.gap=Math.max(gap0,st.spacing);try{for(const c of cand.slice(0,150)){const r=clusterAt(c.p,c.z,units,c.stacked);if(r.bad){gen.why=r.bad.replace(/^The cluster would /,'').replace(/\.$/,'');continue}
+        let best=r,zf=c.z;
         /* nest it (user): lower a stacked cluster into the hollows below until it's just the gap from its neighbours */
-        if(c.stacked){const zb=obKind(c.p)===1?obTop(c.p):0;let lo=zb,hi=c.z;const r0=clusterAt(c.p,zb,units,zb>.05);if(!r0.bad)best=r0;else for(let it=0;it<7;it++){const mid=(lo+hi)/2,rm=clusterAt(c.p,mid,units,true);if(rm.bad)lo=mid;else{hi=mid;best=rm}}}
-        gen.next=null;return best.U.map(u=>(delete u.name,u))}gen.why=r.bad.replace(/^The cluster would /,'').replace(/\.$/,'')}}finally{st.gap=gap0}
-    gen.fails=39;return null}   /* the whole grid was tried: no point trying again */
+        if(c.stacked){const zb=obKind(c.p)===1?obTop(c.p):0;let lo=zb,hi=c.z;const r0=clusterAt(c.p,zb,units,zb>.05);if(!r0.bad){best=r0;zf=zb}else for(let it=0;it<7;it++){const mid=(lo+hi)/2,rm=clusterAt(c.p,mid,units,true);if(rm.bad)lo=mid;else{hi=mid;best=rm;zf=mid}}}
+        if(zf+hc>st.maxH+1e-6){gen.why=tall;continue}
+        gen.next=null;gen.k++;return best.U.map(u=>(delete u.name,u))}}finally{st.gap=gap0}
+    /* no room for this one: skip it and go on with the next zone's cluster */
+    if(!cand.length)gen.why=tall;gen.skipped.push({zone,why:gen.why});gen.next=null;gen.k++;gen.fails=gen.k>=gen.queue.length?39:-1;return null}
   if(m==='snake'){if(!gen.chain.length||gen.restart){gen.restart=false;for(let t=0;t<10;t++){const c=tryAt(plotPoint('ground'))||(t>5?tryAt(plotPoint('roof')):null);if(c){gen.chain.push(N);return c}}return null}
     const climb=gen.step%4===3;
     for(let back=0;back<Math.min(6,gen.chain.length);back++){const ui=gen.chain[gen.chain.length-1-back],d=[Math.cos(gen.theta),Math.sin(gen.theta)];
@@ -1114,9 +1118,11 @@ function genStep(){const m=st.genMethod,N=st.net.length;
   const pts=[];for(let k=0;k<10;k++){const p=plotPoint(Math.random()<.5?'ground':'roof');if(p&&far(p)>=st.spacing)pts.push(p)}
   pts.sort((a,b)=>far(b)-far(a));for(const p of pts.slice(0,3)){const c=tryAt(p);if(c&&(!cs.length||Math.min(...st.net.map(o=>{const A=footprint(c),B=footprint(o);let d=1e9;for(const a of A)for(const b of B)d=Math.min(d,Math.hypot(a[0]-b[0],a[1]-b[1]));return d}))>=st.spacing))return c}
   return null}
+function clusterMsg(g2){const sk=g2.skipped||[],by={};sk.forEach(x=>{const k=x.why;(by[k]=by[k]||[]).push(st.zones[x.zone].label)});
+  return`Clusters: made ${g2.made} of ${g2.want}.`+(sk.length?` ${sk.length} didn't fit: `+Object.entries(by).map(([w,L])=>`${L.length} (${[...new Set(L)].join(', ')}) would ${w}`).join('; ')+'.':'')}
 function runGen(){if(gen){gen.stop=true;return}const want=st.genMethod==='clusters'?Object.values(st.zones).reduce((a,z)=>a+(z.n|0),0):Math.min(st.genN,MAXU-(st.genClear?0:st.net.length));if(want<=0){netMsg=`The network already has ${MAXU} units, the most it can have.`;renderNet();return}
   keep();if(st.genClear)st.net=[];gen={stop:false,made:0,fails:0,chain:[],theta:Math.random()*Math.PI*2,step:0,restart:false,want};gPrev=null;netHover=null;renderNet();
-  const tick=()=>{if(!gen)return;if(gen.stop||gen.made>=gen.want||gen.fails>=40||st.net.length>=MAXU){const g2=gen;gen=null;netMsg=`${GEN[st.genMethod]}: made ${g2.made} of ${g2.want} ${st.genMethod==='clusters'?'cluster':'unit'}${g2.want>1?'s':''}${g2.made<g2.want&&!g2.stop?(g2.why?` (no room left: the last spot tried would ${g2.why})`:' (no more room that fits the rules and the max height)'):g2.stop?' (stopped)':''}.`;draw();renderNet();save();return}
+  const tick=()=>{if(!gen)return;if(gen.stop||gen.made>=gen.want||gen.fails>=40||st.net.length>=MAXU){const g2=gen;gen=null;netMsg=st.genMethod==='clusters'&&!g2.stop?clusterMsg(g2):`${GEN[st.genMethod]}: made ${g2.made} of ${g2.want} ${st.genMethod==='clusters'?'cluster':'unit'}${g2.want>1?'s':''}${g2.made<g2.want&&!g2.stop?(g2.why?` (no room left: the last spot tried would ${g2.why})`:' (no more room that fits the rules and the max height)'):g2.stop?' (stopped)':''}.`;draw();renderNet();save();return}
     const t0=performance.now();while(performance.now()-t0<120&&gen.made<gen.want&&gen.fails<40){const c=genStep();if(c){if(Array.isArray(c))st.net.push(...c);else st.net.push(c);gen.made++;gen.fails=0}else gen.fails++}
     if(performance.now()-(gen.drawn||0)>1500){gen.drawn=performance.now();draw()}renderNet();setTimeout(tick,0)};setTimeout(tick,30)}
 /* fit the network (user, as in the cluster): each unit is cut by the planes between it and the units around it (power
