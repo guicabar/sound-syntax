@@ -45,7 +45,7 @@ const zigDepth=a=>ZIG.period/2/Math.tan((a==null?ZIG.fold:a)*Math.PI/360);
 
 /* ---------------------------------------------------------------- state: joints V, cells C = [{F:[{v:[joint ids], skin}]}] */
 const KEY='sound-syntax-voronoi-v2',SKEY='sound-syntax-voronoi-saved-v1';
-const st={items:[],add:'person',rot:0,rise:3,nf:10,seed:1,tool:'grow',h:.5,mat:'foam',shape:'flat',steep:.5,fold:90,turn:0,grow:5,vary:.5,tri:true,lock:true,jit:.4,V:[],C:[]};
+const st={storey:2.5,minClear:2.2,snap:true,items:[],add:'person',rot:0,rise:3,nf:10,seed:1,tool:'grow',h:.5,mat:'foam',shape:'flat',steep:.5,fold:90,turn:0,grow:5,vary:.5,tri:true,lock:true,jit:.4,V:[],C:[]};
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.V)&&Array.isArray(s.C))Object.assign(st,s);
   else{const o=JSON.parse(localStorage.getItem('sound-syntax-voronoi-v1')||'null');if(o&&Array.isArray(o.V)&&Array.isArray(o.F)){st.V=o.V;st.C=[{F:o.F.map(f=>({v:f.v,skin:f.skin?'fabric':null}))}]}}}catch(e){}
 const toFoam=C=>(C||[]).forEach(c=>c.F.forEach(f=>{if(f.skin==='fabric')f.skin='foam'}));toFoam(st.C);if(st.mat==='fabric')st.mat='foam';if(!['plastic','foam'].includes(st.mat)){st.shape=st.mat.split('-')[0];st.mat=st.mat.split('-')[1]||'foam'}   /* fabric was merged into foam */
@@ -263,14 +263,34 @@ const box=(w,d,h,m,x,y,z)=>{const b=new THREE.Mesh(new THREE.BoxGeometry(w,d,h),
 const placed=(p,rot)=>{const g2=new THREE.Group();g2.position.copy(T(p));g2.scale.setScalar(K);if(rot)g2.rotation.z=rot*Math.PI/180;return g2};
 const basisGroup=(p,u,n)=>{const g2=new THREE.Group(),m=new THREE.Matrix4().makeBasis(new THREE.Vector3(...u),new THREE.Vector3(...n),new THREE.Vector3(0,0,1));g2.quaternion.setFromRotationMatrix(m);g2.position.copy(T(p));g2.scale.setScalar(K);return g2};
 let itemMeshes=[],selI=null;   /* selI: floor picked with Shift + click in Add */
-const slabSel=im({color:0xFF9A4D,emissive:0x552200});
+const slabSel=im({color:0xFF9A4D,emissive:0x552200}),slabWarn=im({color:0xC0392B,emissive:0x330000}),
+  railGlass=im({color:0xA9D8FF,transparent:true,opacity:.3,roughness:.05,depthWrite:false}),railSteel=im({color:0xB7BDC4,roughness:.38,metalness:.55});
+const RAIL=1.1;   /* glass railing height */
+/* a floor: the cell's level cut, minus an opening for a loft. The opening is cut off with a straight edge in a random
+   direction (from the floor's seed) and takes the chosen share of the area; the cut edge gets a railing */
+function floorShape(it){const P=section(it.c,it.z);if(P.length<3||!(it.open>0))return{P,edge:null};
+  const a=rngOf((it.seed||1)*7919)()*Math.PI*2,n=[Math.cos(a),Math.sin(a)],A=area2(P),pr=P.map(p=>p[0]*n[0]+p[1]*n[1]);
+  const cut=t=>{const o=[],sd=p=>p[0]*n[0]+p[1]*n[1]-t;for(let k=0;k<P.length;k++){const p=P[k],q=P[(k+1)%P.length],a1=sd(p),b1=sd(q);if(a1<=0)o.push(p);if((a1<=0)!==(b1<=0)){const u=a1/(a1-b1);o.push([p[0]+(q[0]-p[0])*u,p[1]+(q[1]-p[1])*u])}}return o};
+  let lo=Math.min(...pr),hi=Math.max(...pr);for(let i=0;i<40;i++){const m=(lo+hi)/2,Q=cut(m);if((Q.length>2?area2(Q):0)<A*(1-it.open))lo=m;else hi=m}
+  const Q=cut(lo),E=Q.filter(p=>Math.abs(p[0]*n[0]+p[1]*n[1]-lo)<1e-6);return{P:Q,edge:E.length>=2?[E[0],E[E.length-1]]:null}}
+/* clear height under and over a floor in its cell: down to the floor below (or the cell's bottom), up to the floor above
+   (or the cell's highest point) */
+function clear(it){const zs=[...new Set(st.C[it.c].F.flatMap(f=>f.v))].map(i=>st.V[i][2]),others=st.items.filter(o=>o!==it&&o.type==='floor'&&o.c===it.c).map(o=>o.z);
+  const below=Math.max(Math.min(...zs),...others.filter(z=>z<it.z)),above=Math.min(Math.max(...zs),...others.filter(z=>z>it.z).map(z=>z-SLAB));
+  return{below:it.z-SLAB-below,above:above-it.z}}
+/* snap a height to whole storeys, staying inside the cell (lo..hi) */
+const cellZ=c=>{const zs=[...new Set(st.C[c].F.flatMap(f=>f.v))].map(i=>st.V[i][2]);return[Math.min(...zs)+.3,Math.max(...zs)-.3]};
+const snapZ=(v,c)=>{const[lo,hi]=cellZ(c);if(!st.snap)return clamp(v,lo,hi);let z=Math.round(v/st.storey)*st.storey;if(z>hi)z-=st.storey;if(z<lo)z+=st.storey;return z<lo||z>hi?clamp(v,lo,hi):z};
+const tight=it=>{const c=clear(it);return c.below<st.minClear||c.above<st.minClear};
 function drawItems(){itemMeshes=[];
   st.items.forEach((it,idx)=>{let g2;
     if(it.type==='person'){g2=placed(it.p,it.rot);   /* 1.75 m */
       g2.add(box(.13,.14,.86,personMat,-.09,0,.43),box(.13,.14,.86,personMat,.09,0,.43),box(.4,.22,.6,personMat,0,0,1.16),box(.09,.11,.6,personMat,-.255,0,1.13),box(.09,.11,.6,personMat,.255,0,1.13));
       const hd=new THREE.Mesh(new THREE.IcosahedronGeometry(.11,0),personMat);hd.position.set(0,0,1.62);g2.add(hd)}
-    else if(it.type==='floor'){const P=section(it.c,it.z);if(P.length<3)return;const sh=new THREE.Shape(P.map(q=>new THREE.Vector2(q[0],q[1])));
-      g2=new THREE.Group();g2.scale.setScalar(K);const m=new THREE.Mesh(new THREE.ExtrudeGeometry(sh,{depth:SLAB,bevelEnabled:false}),idx===selI?slabSel:slabMat);m.position.z=it.z-SLAB;g2.add(m);g2.position.set(0,0,0)}
+    else if(it.type==='floor'){const{P,edge}=floorShape(it);if(P.length<3)return;const sh=new THREE.Shape(P.map(q=>new THREE.Vector2(q[0],q[1])));
+      g2=new THREE.Group();g2.scale.setScalar(K);const m=new THREE.Mesh(new THREE.ExtrudeGeometry(sh,{depth:SLAB,bevelEnabled:false}),idx===selI?slabSel:tight(it)?slabWarn:slabMat);m.position.z=it.z-SLAB;g2.add(m);
+      if(edge){const[a,b]=edge,L=Math.hypot(b[0]-a[0],b[1]-a[1]),ang=Math.atan2(b[1]-a[1],b[0]-a[0]),r=new THREE.Group();r.position.set((a[0]+b[0])/2,(a[1]+b[1])/2,it.z);r.rotation.z=ang;
+        r.add(box(L,.02,RAIL-.05,railGlass,0,0,(RAIL-.05)/2),box(L,.05,.05,railSteel,0,0,RAIL));const posts=Math.max(2,Math.ceil(L/1.5)+1);for(let k=0;k<posts;k++)r.add(box(.04,.04,RAIL,railSteel,-L/2+L*k/(posts-1),0,RAIL/2));g2.add(r)}}
     else if(it.type==='door'){g2=basisGroup(it.p,it.u,it.n);g2.add(box(1.0,.05,2.1,doorMat,0,0,1.05),box(.06,.09,2.16,frameMat,-.53,0,1.08),box(.06,.09,2.16,frameMat,.53,0,1.08),box(1.12,.09,.06,frameMat,0,0,2.13),box(.04,.08,.04,frameMat,.38,.05,1.05))}
     else if(it.type==='window'){g2=basisGroup(it.p,it.u,it.n);g2.add(box(1.2,.02,1.2,paneMat,0,0,0),box(1.3,.08,.06,frameMat,0,0,.63),box(1.3,.08,.06,frameMat,0,0,-.63),box(.06,.08,1.3,frameMat,-.63,0,0),box(.06,.08,1.3,frameMat,.63,0,0),box(.04,.06,1.2,frameMat,0,0,0))}
     else if(it.type==='stairs'){g2=placed(it.p,it.rot);const n=Math.max(1,Math.round((it.rise||3)/RISER)),r=(it.rise||3)/n;
@@ -285,15 +305,16 @@ function placeItem(e){const t=st.add;
     keep();st.items.push(t==='person'?{type:t,p,rot:st.rot}:{type:t,p,rot:st.rot,rise:st.rise});return true}
   const h=find(e,['face']);if(!h)return null;const hit=ray.intersectObject(pick);if(!hit.length)return null;
   const q=view.root.worldToLocal(hit[0].point.clone()),P=[q.x/K,q.y/K,q.z/K],v=st.C[h.c].F[h.i].v,n=normalOf(v);
-  if(t==='floor'){const z=Math.round(P[2]*2)/2;if(z<=0)return'Floors go above the ground: click higher up a wall.';if(section(h.c,z).length<3)return'That cell has no level there.';keep();st.items.push({type:'floor',c:h.c,z});return true}
+  if(t==='floor'){const z=snapZ(P[2],h.c);if(z<=0)return'Floors go above the ground: click higher up a wall.';if(section(h.c,z).length<3)return'That cell has no level there.';keep();st.items.push({type:'floor',c:h.c,z:r4(z),open:0,seed:1});return true}
   if(Math.abs(n[2])>.7)return'Doors and windows go on walls, not on floors or roofs.';
   const u=unit(cross([0,0,1],n)),nn=unit(cross(u,[0,0,1]));
   if(t==='door'){const lv=levelsIn(h.c).filter(z=>z<=P[2]+.01),z=lv.length?Math.max(...lv):0,base=P[2]-z<2.3?z:P[2]-1.05;
     keep();st.items.push({type:'door',p:[r4(P[0]+n[0]*.03),r4(P[1]+n[1]*.03),r4(base)],u:u.map(r4),n:nn.map(r4)});return true}
   keep();st.items.push({type:'window',p:[r4(P[0]+n[0]*.03),r4(P[1]+n[1]*.03),r4(P[2])],u:u.map(r4),n:nn.map(r4)});return true}
+const clearTxt=it=>{const c=clear(it),w=v=>v<st.minClear?`<span style="color:#FF5A5A">${v.toFixed(2)} m</span>`:`${v.toFixed(2)} m`;return`Clear below ${w(c.below)} · above ${w(c.above)} (at the highest point)${tight(it)?`<br><span style="color:#FF5A5A">Under ${st.minClear} m clear</span>`:''}`};
 function itemTip(i){const it=st.items[i];if(!it)return'';
   if(it.type==='person')return'<b>Person</b>1.75 m tall';
-  if(it.type==='floor'){const P=section(it.c,it.z);return`<b>Floor in cell ${it.c+1}</b>${it.z.toFixed(1)} m up · ${area2(P).toFixed(1)} m² · 20 cm slab`}
+  if(it.type==='floor')return`<b>Floor in cell ${it.c+1}</b>${it.z.toFixed(2)} m up · ${area2(floorShape(it).P).toFixed(1)} m²${it.open>0?` · ${Math.round(it.open*100)}% open (loft)`:''}<br>${clearTxt(it)}`;
   if(it.type==='door')return'<b>Door</b>1.0 × 2.1 m';
   if(it.type==='window')return'<b>Window</b>1.2 × 1.2 m glass';
   const n=Math.max(1,Math.round((it.rise||3)/RISER));return`<b>Stairs</b>${n} risers of ${((it.rise||3)/n*100).toFixed(1)} cm · ${(n*TREAD).toFixed(2)} m long · rises ${(it.rise||3).toFixed(1)} m`}
@@ -378,7 +399,7 @@ style.textContent=`.vb-tip{position:absolute;z-index:5;max-width:300px;backgroun
 document.head.appendChild(style);
 const HINT={add:'',grow:'Click an outside face to grow a new cell from it. The two cells share that face.',poke:'Click a face to pull a joint out of it. It turns into triangles.',line:'Click two joints on the same face to add a pole between them.',
   move:'Click a joint to select it and move it with the arrow keys, or drag it. Joints on the ground slide along it.',skin:'Click a face to put this skin on it (again to take it off). Shift + click faces to select them, then change their skin and steepness live. Esc clears.',remove:'Click a pole to remove it: its two faces become one. Click a joint to remove it: its poles reconnect to the nearest joint.'};
-const ADDHINT={person:'Click the ground or a floor to stand a 1.75 m person there.',floor:'Click a wall of a cell at the height you want a floor. It fills the cell, level, at that height (to 0.5 m). Shift + click a floor to set its height exactly.',door:'Click a wall to put a door there. It sits on the ground or the floor below.',window:'Click a wall to put a window centred where you click.',stairs:'Click the ground or a floor to start a stair. It climbs in the Turn direction.'};
+const ADDHINT={person:'Click the ground or a floor to stand a 1.75 m person there.',floor:'Click a wall of a cell near the height you want a floor. It fills the cell, level, snapped to a whole storey. Red means too little clear height. Shift + click a floor to set its height or cut a loft opening.',door:'Click a wall to put a door there. It sits on the ground or the floor below.',window:'Click a wall to put a window centred where you click.',stairs:'Click the ground or a floor to start a stair. It climbs in the Turn direction.'};
 function hint(warn){if(!warn&&st.tool==='add'&&selI!=null&&st.items[selI]){const el=$('vb-hint');if(el){el.className='vb-hint';el.innerHTML=`<b style="color:#FF9A4D">Floor selected</b>. Height moves it live; it keeps filling the cell. Click away or Esc to let go.`}return}
   if(!warn&&st.tool==='add'){const el=$('vb-hint');if(el){el.className='vb-hint';el.textContent=ADDHINT[st.add]+' Remove takes pieces away.'}return}if(!warn&&st.tool==='skin'&&selF.length){const el=$('vb-hint');if(el){el.className='vb-hint';el.innerHTML=`<b style="color:#FF9A4D">${selF.length} face${selF.length>1?'s':''} selected</b>. Material, shape and steepness change ${selF.length>1?'them':'it'} live. Shift + click to add or drop a face, Esc to clear.`}return}
 if(!warn&&st.tool==='move'&&selJ!=null&&st.V[selJ]){const p=st.V[selJ],el=$('vb-hint');if(el){el.className='vb-hint';el.innerHTML=`<b style="color:#FF9A4D">Joint ${selJ+1}</b> · x ${p[0].toFixed(2)} · y ${p[1].toFixed(2)} · z ${p[2].toFixed(2)} m<br>← → ↑ ↓ move it across, Shift + ↑ ↓ moves it up or down. 10 cm a press, hold Alt for 1 cm. Esc lets go.`}return}
@@ -419,12 +440,19 @@ function renderOpts(){const box=$('vb-opts');if(!box)return;
     $('vb-v').oninput=()=>{st.vary=+$('vb-v').value;$('vb-v-v').textContent=st.vary;save()};
     $('vb-tri').onchange=()=>{st.tri=$('vb-tri').checked;save()};return}
   if(st.tool==='add'&&selI!=null&&st.items[selI]){const it=st.items[selI],zs=[...new Set(st.C[it.c].F.flatMap(f=>f.v))].map(i=>st.V[i][2]),lo=Math.ceil((Math.min(...zs)+.3)*10)/10,hi=Math.floor((Math.max(...zs)-.3)*10)/10;
-    box.innerHTML=slider('vb-fz','Height',lo,hi,.1,it.z,' m')+`<p class="vb-hint" id="vb-fa">${area2(section(it.c,it.z)).toFixed(1)} m² at this height</p><div class="vb-seg"><button id="vb-fdel">Delete floor</button></div>`;
-    const el=$('vb-fz');el.oninput=()=>{if(!sliding){keep();sliding=true}it.z=+(+el.value).toFixed(2);$('vb-fz-v').textContent=it.z+' m';$('vb-fa').textContent=area2(section(it.c,it.z)).toFixed(1)+' m² at this height';draw();renderStats();save()};el.onchange=()=>{sliding=false};
+    box.innerHTML=slider('vb-fz','Height',lo,hi,.1,it.z,' m')+slider('vb-fo','Opening',0,.7,.05,it.open||0)+`<p class="vb-hint" id="vb-fa"></p><div class="vb-seg"><button id="vb-fseed" title="Cut the opening in a new direction">Shuffle opening</button><button id="vb-fdel">Delete floor</button></div>`;
+    const info=()=>{$('vb-fa').innerHTML=`${area2(floorShape(it).P).toFixed(1)} m²${it.open>0?`, ${Math.round(it.open*100)}% open with a glass railing`:''}<br>${clearTxt(it)}`};info();
+    const live=(id,fn)=>{const el=$(id);el.oninput=()=>{if(!sliding){keep();sliding=true}fn(+el.value);info();draw();renderStats();save()};el.onchange=()=>{sliding=false}};
+    live('vb-fz',v=>{it.z=r4(snapZ(v,it.c));$('vb-fz-v').textContent=it.z+' m'});
+    live('vb-fo',v=>{it.open=v;$('vb-fo-v').textContent=Math.round(v*100)+'%'});
+    $('vb-fseed').onclick=()=>{keep();it.seed=(it.seed||1)+1;if(!(it.open>0)){it.open=.35;$('vb-fo').value=.35}info();draw();renderStats();save()};
     $('vb-fdel').onclick=()=>{keep();st.items.splice(selI,1);selI=null;changed();renderOpts()};return}
   if(st.tool==='add'){box.innerHTML=`<div class="vb-seg" id="vb-items">${Object.entries(ITEMS).map(([k,l])=>`<button data-v="${k}" aria-pressed="${k===st.add}">${l}</button>`).join('')}</div>`+
+      (st.add==='floor'?slider('vb-sty','Storey',2.2,4.5,.1,st.storey,' m')+slider('vb-min','Min clear',1.8,3.2,.1,st.minClear,' m')+`<label class="vb-chk"><input type="checkbox" id="vb-snap" ${st.snap?'checked':''}> Snap floors to whole storeys</label>`:'')+
       (st.add==='person'||st.add==='stairs'?slider('vb-rot','Turn',0,345,15,st.rot,'°'):'')+(st.add==='stairs'?slider('vb-rise','Rise',.5,6,.25,st.rise,' m'):'');
     $('vb-items').querySelectorAll('button').forEach(b=>b.onclick=()=>{st.add=b.dataset.v;renderOpts();hint();save()});
+    if($('vb-sty')){$('vb-sty').oninput=()=>{st.storey=+$('vb-sty').value;$('vb-sty-v').textContent=st.storey+' m';save()};
+      $('vb-min').oninput=()=>{st.minClear=+$('vb-min').value;$('vb-min-v').textContent=st.minClear+' m';draw();save()};$('vb-snap').onchange=()=>{st.snap=$('vb-snap').checked;save()}}
     if($('vb-rot'))$('vb-rot').oninput=()=>{st.rot=+$('vb-rot').value;$('vb-rot-v').textContent=st.rot+'°';save()};
     if($('vb-rise'))$('vb-rise').oninput=()=>{st.rise=+$('vb-rise').value;$('vb-rise-v').textContent=st.rise+' m';save()};return}
   if(st.tool==='poke'){box.innerHTML=slider('vb-h','In / out',-1,1.5,.05,st.h);$('vb-h').oninput=()=>{st.h=+$('vb-h').value;$('vb-h-v').textContent=st.h;save()};return}
@@ -449,7 +477,7 @@ function renderStats(){const box=$('vb-stats');if(!box)return;const L=E.map(e=>l
   <span>Poles</span> ${L.length?`${Math.min(...L).toFixed(2)} to ${Math.max(...L).toFixed(2)} m · ${L.reduce((a,b)=>a+b,0).toFixed(1)} m of steel`:'none'}<br>
   <span>Ground</span> ${st.V.filter((p,i)=>onGround(i)).length} joints with base plates<br>
   <span>Faces</span> ${Object.keys(sides).sort((a,b)=>a-b).map(n=>`${sides[n]} × ${n} sides`).join(' · ')}<br>
-  <span>Floors</span> ${(()=>{const fl=st.items.filter(i=>i.type==='floor');return fl.length?`${fl.length} · ${fl.reduce((a,i)=>a+area2(section(i.c,i.z)),0).toFixed(0)} m²`:'none'})()} · <span>pieces</span> ${['person','door','window','stairs'].map(t=>[t,st.items.filter(i=>i.type===t).length]).filter(x=>x[1]).map(([t,n])=>`${n} ${ITEMS[t].toLowerCase()}${n>1&&t!=='stairs'?'s':''}`).join(' · ')||'none'}<br>
+  <span>Floors</span> ${(()=>{const fl=st.items.filter(i=>i.type==='floor');return fl.length?`${fl.length} · ${fl.reduce((a,i)=>a+area2(floorShape(i).P),0).toFixed(0)} m²${fl.some(tight)?` · <span style="color:#FF5A5A">${fl.filter(tight).length} under ${st.minClear} m clear</span>`:''}`:'none'})()} · <span>pieces</span> ${['person','door','window','stairs'].map(t=>[t,st.items.filter(i=>i.type===t).length]).filter(x=>x[1]).map(([t,n])=>`${n} ${ITEMS[t].toLowerCase()}${n>1&&t!=='stairs'?'s':''}`).join(' · ')||'none'}<br>
   <span>Skins</span> ${Object.keys(skins).length?Object.entries(skins).map(([k,n])=>`${n} ${SKINS[k].label.toLowerCase()}`).join(' · '):'none'}</p>`}
 function saveShape(){const el=$('vb-name'),name=(el.value||'').trim()||'Shape '+(saved.length+1);
   saved.unshift({name,time:new Date().toISOString(),V:st.V,C:st.C,items:st.items});saved=saved.slice(0,40);if(!storeSaved()){saved.shift();hint('Not saved: this browser is out of space.');return}el.value='';renderSaved()}
