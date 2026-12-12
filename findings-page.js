@@ -255,11 +255,22 @@ function buildAgg(){const by=AGG[st.map],T=shownTests(),red=st.measure==='red',a
 const CKEY='sound-syntax-findings-charts-v1';let charts=[];
 try{charts=JSON.parse(localStorage.getItem(CKEY)||'[]')||[]}catch(e){charts=[]}
 const saveCharts=()=>{try{localStorage.setItem(CKEY,JSON.stringify(charts))}catch(e){}};
-const VARS={tone:'Tone',facade:'Façade',material:'Material',gap:'Gap',angle:'Angle',test:'Test'};
+const VARS={tone:'Tone',receiver:'Receiver',facade:'Façade',material:'Material',gap:'Gap',angle:'Angle',test:'Test'};
 const YS={above:'Level above background',level:'Level (raw)',red:'Reduction vs bare',drop:'Drop, middle → far'};
 const YHELP={above:'What the receiver heard minus the room with the speaker silent (dB).',level:'What the receiver heard, as measured (dB, relative to this rig, not calibrated).',
   red:'Level of the matching bare test (same spacers, latest) minus this level, same tone and receiver. Positive = quieter than bare pods. Bare tests themselves are left out.',
   drop:'Middle receiver level minus far receiver level, same tone and round: how much the sound faded along the corridor (dB).'};
+/* a chart can carry its look (saved with it, applied when it is opened) */
+const CH_STYLE=['mist','dust','haze','glow','width','grain','grid','axes','bg'];
+const PRES={mist:0,dust:0,haze:0,glow:1.25,width:2.4,grain:1,grid:true,axes:true,bg:'white'};
+const pres=(name,spec,desc)=>({group:'pres',name,spec:{vals:true,nolabels:true,lookAll:{marker:'dot',size:.8},view:'flat',desc,...spec,style:PRES}});
+const CH_PRES=[
+ pres('Spectrum · far end, per façade',{y:'above',rec:'far',x:'tone',by:'facade'},'How loud each tone was at the far end of the corridor (41.5 cm ≈ 7.2 m), one line per façade.\nLower = quieter.'),
+ pres('Spectrum · façade effect',{y:'red',rec:'far',x:'tone',by:'facade'},'How much quieter each façade made the far end than bare pods, tone by tone.\nHigher = more sound blocked.'),
+ pres('Spectrum · drop along the corridor',{y:'drop',rec:'far',x:'tone',by:'facade'},'How much each tone fades from the middle to the far end of the corridor, per façade.\nHigher = loses more on the way.'),
+ pres('Spectrum · middle vs far',{y:'above',rec:'far',x:'tone',by:'receiver',f:{facade:['bare']}},'How loud each tone was at the middle (20.5 cm ≈ 3.5 m) and far end (41.5 cm ≈ 7.2 m), bare corridor.\nThe gap between the lines is the drop.'),
+ pres('Spectrum · materials',{y:'red',rec:'far',x:'tone',by:'material'},'How much quieter each material made the far end than bare pods, tone by tone.\nHigher = more sound blocked.'),
+ pres('Spectrum · gap between pods',{y:'above',rec:'far',x:'tone',by:'gap'},'How loud each tone was at the far end for each gap between the pods.\nLower = quieter.')];
 const CH_EX=[
  {name:'Reduction by façade',spec:{y:'red',rec:'far',x:'facade',by:'none'}},
  {name:'Level by tone, a line per façade',spec:{y:'above',rec:'far',x:'tone',by:'facade'}},
@@ -267,10 +278,10 @@ const CH_EX=[
  {name:'Reduction by material, a line per tone',spec:{y:'red',rec:'far',x:'material',by:'tone'}}];
 const CHF=()=>({tone:[],facade:[],material:[],gap:[],angle:[],src:[]});
 const vOf=(t,v,k)=>v==='tone'?String(k):v==='facade'?t.setup.geometry:v==='material'?(matOf(t)||'none'):v==='gap'?String(t.setup.gap):v==='angle'?(t.setup.geometry==='bare'?'none':String(t.setup.orientation)):v==='src'?kindOf(t):String(t.id);
-const vName=(v,x)=>v==='tone'?(FREQS.includes(+x)?x+' Hz':sndName(x)):v==='facade'?name(GEOMS,x):v==='material'?(x==='none'?'None (bare)':name(MATS,x)):v==='gap'?gapTxt(+x):v==='angle'?(x==='none'?'None (bare)':x+'°'):v==='src'?name(SRCS,x):'S'+x+((tests.find(t=>t.id===+x)||{}).setup?' · '+setupTxt(tests.find(t=>t.id===+x).setup):'');
-const vSort=(v,a,b)=>v==='facade'?GEOMS.findIndex(g=>g[0]===a)-GEOMS.findIndex(g=>g[0]===b):v==='material'?['none','plastic','foam','fabric'].indexOf(a)-['none','plastic','foam','fabric'].indexOf(b)
+const vName=(v,x)=>v==='receiver'?(x==='mid'?'Middle (20.5 cm)':'Far (41.5 cm)'):v==='tone'?(FREQS.includes(+x)?x+' Hz':sndName(x)):v==='facade'?name(GEOMS,x):v==='material'?(x==='none'?'None (bare)':name(MATS,x)):v==='gap'?gapTxt(+x):v==='angle'?(x==='none'?'None (bare)':x+'°'):v==='src'?name(SRCS,x):'S'+x+((tests.find(t=>t.id===+x)||{}).setup?' · '+setupTxt(tests.find(t=>t.id===+x).setup):'');
+const vSort=(v,a,b)=>v==='receiver'?(a==='mid'?-1:1)-(b==='mid'?-1:1):v==='facade'?GEOMS.findIndex(g=>g[0]===a)-GEOMS.findIndex(g=>g[0]===b):v==='material'?['none','plastic','foam','fabric'].indexOf(a)-['none','plastic','foam','fabric'].indexOf(b)
   :v==='tone'?(FREQS.includes(+a)&&FREQS.includes(+b)?a-b:String(a).localeCompare(b)):v==='gap'||v==='angle'||v==='test'?(a==='none'?-1:b==='none'?1:a-b):String(a).localeCompare(b);
-const vCol=(v,x,i)=>v==='tone'?keyCol(x):v==='facade'?gcol(x):v==='material'?(MATCOL[x==='none'?'':x]||'#C9C4B8'):SPKCOLS[i%SPKCOLS.length];
+const vCol=(v,x,i)=>v==='receiver'?COL[x]:v==='tone'?keyCol(x):v==='facade'?gcol(x):v==='material'?(MATCOL[x==='none'?'':x]||'#C9C4B8'):SPKCOLS[i%SPKCOLS.length];
 /* every value a filter can take, from the saved tests */
 function chartValues(v){const out=new Set();for(const t of tests)for(const k of(v==='tone'?keysOf(t):[null]))out.add(vOf(t,v,k));return[...out].sort((a,b)=>vSort(v,a,b))}
 /* one record per reading that passes: {tone, facade, material, gap, angle, test, v}; plus what was left out and why */
@@ -280,9 +291,10 @@ function chartRecords(c){const out=[],skip={bare:0,nobare:0,ex:0},f=c.f||CHF(),o
     let base=null;if(c.y==='red'){if(t.setup.geometry==='bare'){skip.bare++;continue}const b=bareFor(t);if(!b){skip.nobare++;continue}base={};
       for(const r of b.rows)(base[rk(r)+'/'+r.mic]=base[rk(r)+'/'+r.mic]||[]).push(r.level);for(const k in base)base[k]=base[k].reduce((a,v)=>a+v,0)/base[k].length}
     const R=t.rows.filter(r=>ok('tone',String(rk(r))));
-    const put=(k,v)=>out.push({tone:String(k),facade:vOf(t,'facade'),material:vOf(t,'material'),gap:vOf(t,'gap'),angle:vOf(t,'angle'),test:String(t.id),v});
+    const both=c.y!=='drop'&&(c.x==='receiver'||c.by==='receiver');   /* the receiver is a variable: keep both */
+    const put=(k,v,m)=>out.push({receiver:m||c.rec,tone:String(k),facade:vOf(t,'facade'),material:vOf(t,'material'),gap:vOf(t,'gap'),angle:vOf(t,'angle'),test:String(t.id),v});
     if(c.y==='drop'){for(const r of R)if(r.mic==='mid'){const q=R.find(x=>x.mic==='far'&&rk(x)===rk(r)&&x.round===r.round);if(q)put(rk(r),r.level-q.level)}}
-    else for(const r of R)if(r.mic===c.rec){const v=c.y==='above'?r.level-r.noise:c.y==='level'?r.level:(base[rk(r)+'/'+r.mic]!=null?base[rk(r)+'/'+r.mic]-r.level:null);if(v!=null)put(rk(r),v)}}
+    else for(const r of R)if(both||r.mic===c.rec){const v=c.y==='above'?r.level-r.noise:c.y==='level'?r.level:(base[rk(r)+'/'+r.mic]!=null?base[rk(r)+'/'+r.mic]-r.level:null);if(v!=null)put(rk(r),v,r.mic)}}
   return{recs:out,skip}}
 function buildChart(){const c=st.chart,{recs,skip}=chartRecords(c);if(!recs.length)return{b:{none:'Nothing matches: loosen the filters'+(c.y==='red'?' (reduction needs a bare test with the same spacers)':'')},recs,skip};
   const xs=[...new Set(recs.map(r=>r[c.x]))].sort((a,b)=>vSort(c.x,a,b)),ser=c.by==='none'?['all']:[...new Set(recs.map(r=>r[c.by]))].sort((a,b)=>vSort(c.by,a,b));
@@ -293,7 +305,7 @@ function buildChart(){const c=st.chart,{recs,skip}=chartRecords(c);if(!recs.leng
       const v=mean(vs);if(!cur){cur=[];strands.push(cur)}cur.push([X(x,xi),v,si,col,{x,sv,n:vs.length}]);
       const key=x+'|'+sv,lk={...(c.lookAll||{}),...((c.look||{})[key]||{})};
       if(c.nolabels&&((c.look||{})[key]||{}).label!==true)lk.label=false;   /* labels off for the chart, unless you turned this one back on */
-      if(c.vals||(c.look||{})[key])autos.push({grp:'s'+si,nonum:true,key,look:lk,at:[X(x,xi),v,si],txt:`${v.toFixed(1)} dB · n ${vs.length}`})});
+      if(c.vals||(c.look||{})[key])autos.push({grp:'s'+si,nonum:true,key,look:lk,col:c.by==='none'?null:col,at:[X(x,xi),v,si],txt:`${v.toFixed(1)} dB · n ${vs.length}`})});
     if(c.by!=='none')legend.push([col,`${vName(c.by,sv)} · n ${n}`])});
   /* values you typed in: hollow squares, never joined to the measured lines or averaged with them */
   const hand=(c.manual||[]).map((m,i)=>({m,i})).filter(({m})=>m.xv===c.x&&xs.includes(m.x)&&(c.by==='none'||m.bv===c.by));
@@ -309,9 +321,9 @@ function buildChart(){const c=st.chart,{recs,skip}=chartRecords(c);if(!recs.leng
   const links=(c.links||[]).map((l,i)=>{const A=byKey.get(l.a),B=byKey.get(l.b);return A&&B?{A,B,i,dv:B[1]-A[1],l}:null}).filter(Boolean);
   const b={merged:true,cat:true,strands,rng,autos,extra,sel,links,find:()=>null,markTxt:()=>'',xl:xs.map(x=>vName(c.x,x)),xt:c.x==='gap'?xs.map(x=>[X(x),vName('gap',x)]):null,
     zlab:ser.length>1?ser.map(sv=>vName(c.by,sv)):['','',''],legend:legend.length?legend:null,
-    ax:{x:VARS[c.x].toUpperCase(),y:YS[c.y].toUpperCase()+(c.y==='drop'?'':' · '+(c.rec==='mid'?'MIDDLE':'FAR'))+' dB',z:c.by==='none'?'':VARS[c.by].toUpperCase()}};
+    ax:{x:VARS[c.x].toUpperCase(),y:YS[c.y].toUpperCase()+(c.y==='drop'||c.x==='receiver'||c.by==='receiver'?'':' · '+(c.rec==='mid'?'MIDDLE':'FAR'))+' dB',z:c.by==='none'?'':VARS[c.by].toUpperCase()}};
   return{b,recs,skip}}
-const chartSub=c=>`${YS[c.y]}${c.y==='drop'?'':' at the '+(c.rec==='mid'?'middle':'far')+' receiver'} · across ${VARS[c.x].toLowerCase()} · ${c.by==='none'?'one line':'a line per '+VARS[c.by].toLowerCase()} · each point = average of its n readings`;
+const chartSub=c=>`${YS[c.y]}${c.y==='drop'||c.x==='receiver'||c.by==='receiver'?'':' at the '+(c.rec==='mid'?'middle':'far')+' receiver'} · across ${VARS[c.x].toLowerCase()} · ${c.by==='none'?'one line':'a line per '+VARS[c.by].toLowerCase()} · each point = average of its n readings`;
 const AGGNAME={byfacade:'Across façades',bysetup:'Façade ranking',bygap:'Across gaps'};
 function overlayT(){if(st.ui==='build'){const{b}=buildChart();return{id:0,_merged:b,_title:st.chartName||'New chart',_desc:'',_sub:st.chart.hideSub?'':(st.chart.desc||'').trim()||chartSub(st.chart),setup:{geometry:'bare',gap:0},rows:[],readings:[]}}
   if(isAgg()){const b=buildAgg(),T=shownTests();return{id:0,_merged:b,_title:st.gname||AGGNAME[st.map],_desc:st.gname?st.gdesc:'',_sub:T.length+' tests summed up · '+(st.measure==='red'?'reduction vs bare':'dB above background'),setup:{geometry:'bare',gap:0},rows:[],readings:[]}}
@@ -460,7 +472,7 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
         TX.forEach(v=>lab([nx(v),yb,zo],LX(v),.6,D>0?.5:1.3));TY.forEach(v=>lab([xb,ny(v),D>0?zf:0],fmt(v),.6,1.6));if(D>0)TZ.forEach(v=>lab([-xb*1.12,yb,nz(v)],LZ(v),.6,.5));
         if(BL.length){ctx.textAlign='left';ctx.globalAlpha=.85;for(const v of BL){const q=P([-1,ny(v),zb]);ctx.fillText(v?`${v/20} layer${v>20?'s':''} quieter (${v} dB)`:'bare (0 dB)',q[0]+fz*.6,q[1]-fz*.7)}ctx.textAlign='center'}
         ctx.font=`600 ${fz}px "Space Grotesk",sans-serif`;
-        lab([0,yb,D>0?zo+(zo-zf)*1.8:0],'X · '+b.ax.x,.9,D>0?.6:3.2);lab([xb,0,D>0?zf:0],'Y · '+b.ax.y,.9,4.2);if(D>0&&b.ax.z)lab([-xb*1.42,yb,0],'Z · '+b.ax.z,.9,.6);ctx.restore()}}
+        lab([0,yb,D>0?zo+(zo-zf)*1.8:0],'X · '+b.ax.x,.9,D>0?.6:3.2);if(D>0)lab([xb,0,zf],'Y · '+b.ax.y,.9,4.2);else{const q=P([-1,0,0]);ctx.save();ctx.globalAlpha=.9;ctx.translate(q[0]-fz*4.6,q[1]);ctx.rotate(-Math.PI/2);ctx.fillText('Y · '+b.ax.y,0,0);ctx.restore()}if(D>0&&b.ax.z)lab([-xb*1.42,yb,0],'Z · '+b.ax.z,.9,.6);ctx.restore()}}
     /* haze: the trace blurred and drifted down-right */
     if(st.haze>0){const oc=off(W,H),g2=oc.getContext('2d');g2.setTransform(1,0,0,1,0,0);g2.globalCompositeOperation='source-over';g2.globalAlpha=1;g2.clearRect(0,0,W,H);
       g2.globalCompositeOperation=lt?'source-over':'lighter';g2.lineCap=g2.lineJoin='round';stroke(g2,5,.09);ctx.globalCompositeOperation=ADD;
@@ -524,7 +536,7 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
       if(b.sel&&o.full){const q=proj(b.sel);ctx.globalAlpha=1;ctx.strokeStyle=lt?'#000':'#fff';ctx.lineWidth=Math.max(1.5,2*o.pr);ctx.beginPath();ctx.arc(q[0],q[1],h*1.5,0,7);ctx.stroke()}
       if(o.out)o.out.labels=[];if(o.out)o.out.fs=fs;
       for(const p of Q){const[x,y]=p.q,sel=p.mine&&p.idx===selMark&&o.full,lk=p.look||{},em=lk.emph||'normal',hh=h*(lk.size||1)*(em==='strong'?1.3:1),c=hh*.45,
-          pc=lk.color||(sel?(lt?'#000':'#fff'):INK),pa=em==='dim'?.35:em==='strong'||sel?1:.92;
+          pc=lk.color||p.col||(sel?(lt?'#000':'#fff'):INK),pa=em==='dim'?.35:em==='strong'||sel?1:.92;
         ctx.globalAlpha=pa;ctx.strokeStyle=ctx.fillStyle=pc;ctx.lineWidth=Math.max(1,o.pr*(sel?1.5:.9)*(em==='strong'?1.8:1));
         if(p.look){const mk=lk.marker||'brackets';   /* a chart point, drawn the way you set it */
           if(em==='strong'){ctx.save();ctx.globalAlpha=.25;ctx.beginPath();ctx.arc(x,y,hh*1.4,0,7);ctx.fill();ctx.restore()}
@@ -883,10 +895,11 @@ function pointsWire(){lookWire();
 function builderPanel(){const c=st.chart,{recs,skip}=buildChart(),sel=(id,val,opts,dis)=>`<select id="${id}" ${dis?'disabled':''}>${opts.map(([k,l])=>`<option value="${k}"${k===val?' selected':''}>${esc(l)}</option>`).join('')}</select>`;
   const used=new Set(recs.map(r=>r.test)).size,f=c.f||CHF();
   const frow=v=>{const vals=chartValues(v);if(vals.length<2&&!(f[v]||[]).length)return'';return`<div class="fd-chips"><small>${v==='src'?'Source':VARS[v]}</small>${vals.map(x=>`<button data-cf="${v}|${esc(x)}" aria-pressed="${(f[v]||[]).includes(x)}">${esc(vName(v,x))}</button>`).join('')}</div>`};
-  const card=(g,id,mine)=>{const act=st.chartName===g.name&&!st.chartDirty;return`<div class="fd-g${act?' on':''}"><button data-ch="${id}"><b>${esc(g.name)}${!act&&st.chartName===g.name?' · edited':''}</b><span>${esc((g.spec.desc||'').trim()||chartSub({...CH_DEF0,...g.spec}))}</span><small>${mine?'yours':'example'}</small></button>${mine?`<button class="x" data-chx="${id.slice(1)}" aria-label="Delete ${esc(g.name)}">✕</button>`:''}</div>`};
+  const card=(g,id,mine)=>{const act=st.chartName===g.name&&!st.chartDirty;return`<div class="fd-g${act?' on':''}"><button data-ch="${id}"><b>${esc(g.name)}${!act&&st.chartName===g.name?' · edited':''}</b><span>${esc((g.spec.desc||'').trim()||chartSub({...CH_DEF0,...g.spec}))}</span><small>${mine?'yours':g.group==='pres'?'presentation':'example'}</small></button>${mine?`<button class="x" data-chx="${id.slice(1)}" aria-label="Delete ${esc(g.name)}">✕</button>`:''}</div>`};
   panel.innerHTML=`<h2>Findings</h2>${MODES()}
   <p class="lead">Build a chart: pick what to measure, what goes across, and which tests. Every point is a plain average of the readings that match it.</p>
   <h3>Your charts</h3><div class="fd-graphs">${charts.map((g,i)=>card(g,'u'+i,true)).join('')||'<p style="font-size:12px;color:#8d8c92;margin:0">None saved yet. Start from an example below or set up the form, then Save.</p>'}</div>
+  <div class="fd-chips"><small>Presentation · spectrums (tones across, clean look)</small></div><div class="fd-graphs">${CH_PRES.map((g,i)=>card(g,'p'+i,false)).join('')}</div>
   <div class="fd-chips"><small>Examples (click to load into the form)</small></div><div class="fd-graphs">${CH_EX.map((g,i)=>card(g,'e'+i,false)).join('')}</div>
   <h3>Chart</h3>
   <div class="fd-form">
@@ -894,9 +907,9 @@ function builderPanel(){const c=st.chart,{recs,skip}=buildChart(),sel=(id,val,op
    <label>Description<textarea id="cb-desc" rows="2" maxlength="200" placeholder="${esc(chartSub(c))}">${esc(c.desc||'')}</textarea></label>
    <p>Shown under the name on the chart; press Enter for a new line. Leave empty for the automatic one (shown greyed in the box). ${tog('cb-sub','Show description',!c.hideSub,'Show or hide the line under the chart name.')}</p>
    <label>Measure (Y)${sel('cb-y',c.y,Object.entries(YS))}</label><p>${esc(YHELP[c.y])}</p>
-   <label>Receiver${sel('cb-rec',c.y==='drop'?'both':c.rec,c.y==='drop'?[['both','Both (middle minus far)']]:[['far','Far (41.5 cm)'],['mid','Middle (20.5 cm)']],c.y==='drop')}</label>
-   <label>Across (X)${sel('cb-x',c.x,Object.entries(VARS))}</label>
-   <label>A line per${sel('cb-by',c.by,[['none','Nothing (one line)'],...Object.entries(VARS).filter(([k])=>k!==c.x)])}</label>
+   <label>Receiver${sel('cb-rec',c.y==='drop'?'both':(c.x==='receiver'||c.by==='receiver')?'both':c.rec,c.y==='drop'?[['both','Both (middle minus far)']]:(c.x==='receiver'||c.by==='receiver')?[['both','Both (one per line / point)']]:[['far','Far (41.5 cm)'],['mid','Middle (20.5 cm)']],c.y==='drop'||c.x==='receiver'||c.by==='receiver')}</label>
+   <label>Across (X)${sel('cb-x',c.x,Object.entries(VARS).filter(([k])=>!(c.y==='drop'&&k==='receiver')))}</label>
+   <label>A line per${sel('cb-by',c.by,[['none','Nothing (one line)'],...Object.entries(VARS).filter(([k])=>k!==c.x&&!(c.y==='drop'&&k==='receiver'))])}</label>
    <div class="fd-chips"><small>View</small>${chip('cv','flat','Flat chart',c.view!=='3d','A plain 2D chart, front on.')}${chip('cv','3d','3D',c.view==='3d','Lines set apart in depth, one layer per line; drag to turn.')}${tog('cb-vals','Points',!!c.vals,'Show the points (markers and labels). Off = only the lines.')}${tog('cb-lbl','Labels',!c.nolabels,'Show the labels above the points. Off = markers only. A single label can still be turned back on in Look of this point.')}</div>
   </div>
   ${pointsBox(recs)}
@@ -921,17 +934,17 @@ function builderPanel(){const c=st.chart,{recs,skip}=buildChart(),sel=(id,val,op
   panel.querySelectorAll('[data-ui]').forEach(b=>b.onclick=()=>setUi(b.dataset.ui));pointsWire();camWire();themeWire();
   $('cb-name').oninput=e=>{st.chartName=e.target.value;st.chartDirty=true;save();paintBig()};
   $('cb-desc').oninput=e=>{C.desc=e.target.value;st.chartDirty=true;save();paintBig()};$('cb-sub').onclick=()=>{C.hideSub=!C.hideSub;redo()};
-  $('cb-y').onchange=e=>{C.y=e.target.value;redo()};if(!$('cb-rec').disabled)$('cb-rec').onchange=e=>{C.rec=e.target.value;redo()};
+  $('cb-y').onchange=e=>{C.y=e.target.value;if(C.y==='drop'){if(C.x==='receiver')C.x='tone';if(C.by==='receiver')C.by='none'}redo()};if(!$('cb-rec').disabled)$('cb-rec').onchange=e=>{C.rec=e.target.value;redo()};
   $('cb-x').onchange=e=>{C.x=e.target.value;if(C.by===C.x)C.by='none';redo()};$('cb-by').onchange=e=>{C.by=e.target.value;redo()};
   panel.querySelectorAll('[data-cv]').forEach(b=>b.onclick=()=>{C.view=b.dataset.cv;chartView();redo()});
   $('cb-vals').onclick=()=>{C.vals=!C.vals;redo()};$('cb-lbl').onclick=()=>{C.nolabels=!C.nolabels;redo()};
   panel.querySelectorAll('[data-cf]').forEach(b=>b.onclick=()=>{const[v,x]=b.dataset.cf.split('|');C.f=C.f||CHF();const a=C.f[v]||[];C.f[v]=a.includes(x)?a.filter(y=>y!==x):[...a,x];redo()});
-  panel.querySelectorAll('[data-ch]').forEach(b=>b.onclick=()=>{const id=b.dataset.ch,g=id[0]==='e'?CH_EX[+id.slice(1)]:charts[+id.slice(1)];
-    st.chart={...CH_DEF0,...JSON.parse(JSON.stringify(g.spec)),f:{...CHF(),...((g.spec.f)||{})}};st.selPt=null;selLink=null;st.chartName=g.name;st.chartDirty=id[0]==='e';chartView();save();text();layout()});
+  panel.querySelectorAll('[data-ch]').forEach(b=>b.onclick=()=>{const id=b.dataset.ch,g=id[0]==='e'?CH_EX[+id.slice(1)]:id[0]==='p'?CH_PRES[+id.slice(1)]:charts[+id.slice(1)];
+    st.chart={...CH_DEF0,...JSON.parse(JSON.stringify(g.spec)),f:{...CHF(),...((g.spec.f)||{})}};st.selPt=null;selLink=null;st.chartName=g.name;st.chartDirty=id[0]!=='u';if(g.spec.style)Object.assign(st,g.spec.style);chartView();save();text();layout()});
   let armed=null;panel.querySelectorAll('[data-chx]').forEach(b=>b.onclick=()=>{const i=+b.dataset.chx;if(armed!==i){armed=i;b.textContent='Delete?';return}charts.splice(i,1);saveCharts();text()});
   const keep=asNew=>{const nm=($('cb-name').value||'').trim();if(!nm){$('cb-msg').textContent='Give it a name first.';$('cb-name').focus();return}
     const i=charts.findIndex(g=>g.name===nm);if(asNew&&i>=0){$('cb-msg').textContent='That name is taken: change it.';return}
-    const g={name:nm,spec:JSON.parse(JSON.stringify(st.chart))};if(i>=0)charts[i]=g;else charts.push(g);saveCharts();st.chartName=nm;st.chartDirty=false;save();text();$('cb-msg').textContent=i>=0?'Updated.':'Saved.'};
+    const g={name:nm,spec:{...JSON.parse(JSON.stringify(st.chart)),style:Object.fromEntries(CH_STYLE.map(k=>[k,st[k]]))}};   /* keeps its look */if(i>=0)charts[i]=g;else charts.push(g);saveCharts();st.chartName=nm;st.chartDirty=false;save();text();$('cb-msg').textContent=i>=0?'Updated.':'Saved.'};
   $('cb-save').onclick=()=>keep(false);$('cb-saveas').onclick=()=>keep(true);
   $('cb-new').onclick=()=>{st.chart={...CH_DEF0,f:CHF()};st.selPt=null;selLink=null;st.chartName='';st.chartDirty=false;chartView();save();text();layout()};
   panel.querySelectorAll('[data-bg]').forEach(b=>b.onclick=()=>{st.bg=b.dataset.bg;save();text();layout()});
