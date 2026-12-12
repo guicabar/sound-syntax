@@ -37,7 +37,9 @@ const SKINS={
   'concave-plastic':{label:'Concave plastic',col:0xEFEDE8,fx:null,kind:'plastic',bulge:-1},
   'concave-foam':{label:'Concave foam',col:0xE6E0D0,fx:'concave-foam',kind:'cloth',bulge:-1},
   glass:{label:'Glass',col:0xA9D8FF,fx:null,kind:'glass'},'zigzag-glass':{label:'Zigzag glass',col:0xA9D8FF,fx:null,kind:'glass',zig:true},
-  'convex-glass':{label:'Convex glass',col:0xA9D8FF,fx:null,kind:'glass',bulge:1},'concave-glass':{label:'Concave glass',col:0xA9D8FF,fx:null,kind:'glass',bulge:-1}};   /* glass: not tested */
+  'convex-glass':{label:'Convex glass',col:0xA9D8FF,fx:null,kind:'glass',bulge:1},'concave-glass':{label:'Concave glass',col:0xA9D8FF,fx:null,kind:'glass',bulge:-1},   /* glass: not tested */
+  green:{label:'Green wall',col:0x4F8F3A,fx:null,kind:'green'},'zigzag-green':{label:'Zigzag green',col:0x4F8F3A,fx:null,kind:'green',zig:true},
+  'convex-green':{label:'Convex green',col:0x4F8F3A,fx:null,kind:'green',bulge:1},'concave-green':{label:'Concave green',col:0x4F8F3A,fx:null,kind:'green',bulge:-1}};   /* planted living wall: not tested */
 /* the skin picker is material x shape; flat skins keep their old keys */
 const skinKey=(shape,mat)=>shape==='flat'?mat:shape+'-'+mat;
 const ZIG={period:.6,fold:90};   /* zigzag skins fold every 0.3 m; 90° between folds, like the tested zigzag. Each face keeps its own fold angle (a) and direction (r) */
@@ -45,11 +47,11 @@ const zigDepth=a=>ZIG.period/2/Math.tan((a==null?ZIG.fold:a)*Math.PI/360);
 
 /* ---------------------------------------------------------------- state: joints V, cells C = [{F:[{v:[joint ids], skin}]}] */
 const KEY='sound-syntax-voronoi-v2',SKEY='sound-syntax-voronoi-saved-v1';
-const st={clu:{n:25,seeds:'even',gap:1,seed:1,use:{},units:[]},genMethod:'snake',genN:20,maxH:30,spacing:8,genClear:true,ctx:{streets:true,rail:true,buildings:true},mode:'unit',net:[],netSrc:'random',gap:4,netTool:'add',even:.5,jag:.4,lean:0,leanDir:0,roof:'peaked',roofAng:30,roofDir:0,W:7,D:7,H:5,vol:250,vmode:'persp',vstyle:'dark',dims:true,secAxis:'front',secPos:.5,show:{poles:true,joints:true,skins:true,floors:true,people:true,grid:true},minFloor:15,minWidth:2.5,storey:2.5,minClear:2.2,snap:true,items:[],add:'person',rot:0,nf:10,seed:1,tool:'move',h:.5,mat:'foam',shape:'flat',steep:.5,fold:90,turn:0,grow:5,vary:.5,tri:true,lock:true,jit:.4,V:[],C:[]};
+const st={clu:{n:25,want:{core:1,quiet:18,collective:3,civic:1,fab:1,industrial:1},seeds:'even',gap:1,seed:1,use:{},units:[]},genMethod:'snake',genN:20,maxH:30,spacing:8,genClear:true,ctx:{streets:true,rail:true,buildings:true},mode:'unit',net:[],netSrc:'random',gap:4,netTool:'add',even:.5,jag:.4,lean:0,leanDir:0,roof:'peaked',roofAng:30,roofDir:0,W:7,D:7,H:5,vol:250,vmode:'persp',vstyle:'dark',dims:true,secAxis:'front',secPos:.5,show:{poles:true,joints:true,skins:true,floors:true,people:true,grid:true},minFloor:15,minWidth:2.5,storey:2.5,minClear:2.2,snap:true,items:[],add:'person',rot:0,nf:10,seed:1,tool:'move',h:.5,mat:'foam',shape:'flat',steep:.5,fold:90,turn:0,grow:5,vary:.5,tri:true,lock:true,jit:.4,V:[],C:[]};
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.V)&&Array.isArray(s.C))Object.assign(st,s);
   else{const o=JSON.parse(localStorage.getItem('sound-syntax-voronoi-v1')||'null');if(o&&Array.isArray(o.V)&&Array.isArray(o.F)){st.V=o.V;st.C=[{F:o.F.map(f=>({v:f.v,skin:f.skin?'fabric':null}))}]}}}catch(e){}
-const toFoam=C=>(C||[]).forEach(c=>c.F.forEach(f=>{if(f.skin==='fabric')f.skin='foam'}));toFoam(st.C);if(st.mat==='fabric')st.mat='foam';if(!['plastic','foam','glass'].includes(st.mat)){const[x,y]=st.mat.split('-');if(y){st.shape=x;st.mat=y}else st.mat='foam'}
-if(!['flat','zigzag','convex','concave'].includes(st.shape)||!SKINS[skinKey(st.shape,st.mat)]){st.shape='flat';if(!['plastic','foam','glass'].includes(st.mat))st.mat='foam'}   /* a saved pick that no longer exists */   /* fabric was merged into foam */
+const toFoam=C=>(C||[]).forEach(c=>c.F.forEach(f=>{if(f.skin==='fabric')f.skin='foam'}));toFoam(st.C);if(st.mat==='fabric')st.mat='foam';if(!['plastic','foam','glass','green'].includes(st.mat)){const[x,y]=st.mat.split('-');if(y){st.shape=x;st.mat=y}else st.mat='foam'}
+if(!['flat','zigzag','convex','concave'].includes(st.shape)||!SKINS[skinKey(st.shape,st.mat)]){st.shape='flat';if(!['plastic','foam','glass','green'].includes(st.mat))st.mat='foam'}   /* a saved pick that no longer exists */   /* fabric was merged into foam */
 const KEEP_ITEMS=['person','floor','tree','grass'];st.items=(st.items||[]).filter(it=>KEEP_ITEMS.includes(it.type));if(!KEEP_ITEMS.includes(st.add))st.add='person';   /* doors, windows and stairs were removed */
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
 let saved=[];try{saved=JSON.parse(localStorage.getItem(SKEY)||'[]')||[]}catch(e){saved=[]}saved.forEach(x=>toFoam(x.C));
@@ -236,6 +238,10 @@ const skinMat={
   plastic:new THREE.MeshStandardMaterial({color:0xEFEDE8,side:THREE.DoubleSide,roughness:.32,metalness:0}),
   glass:new THREE.MeshStandardMaterial({color:0xA9D8FF,transparent:true,opacity:.28,side:THREE.DoubleSide,depthWrite:false,roughness:.05,metalness:.2}),
   cloth:new THREE.MeshStandardMaterial({color:0xffffff,map:glass,bumpMap:glass,bumpScale:.6,transparent:true,opacity:.86,side:THREE.DoubleSide,roughness:.55,metalness:.05})};
+/* green wall: a planted living wall, a mottled leaf texture drawn here */
+const leaves=tex(x=>{x.fillStyle='#3f7a30';x.fillRect(0,0,128,128);let sd=7;const r=()=>(sd=(sd*16807)%2147483647)/2147483647;
+  for(let k=0;k<420;k++){const c=['#5e9e48','#7dba55','#2f5f25','#8fcf62','#4f8f3a'][Math.floor(r()*5)];x.fillStyle=c;x.beginPath();x.ellipse(r()*128,r()*128,2+r()*5,1.5+r()*3,r()*3.14,0,6.283);x.fill()}},.6);
+skinMat.green=new THREE.MeshStandardMaterial({color:0xffffff,map:leaves,bumpMap:leaves,bumpScale:1.2,side:THREE.DoubleSide,roughness:1,metalness:0});
 for(const m of Object.values(skinMat))m.shared=true;
 const pickMat=new THREE.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false,side:THREE.DoubleSide});pickMat.shared=true;
 const selMat=new THREE.MeshBasicMaterial({color:0xFF9A4D,transparent:true,opacity:.3,depthWrite:false,side:THREE.DoubleSide});selMat.shared=true;
@@ -282,21 +288,24 @@ function draw(){disposeGroup(g);disposeGroup(gHover);if(st.mode==='network'){dra
   /* skins: each shared face once */
   const by={},seen=new Set();
   st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>{if(!f.skin||!SKINS[f.skin]||f.tw)return;const s=sig(f.v);if(seen.has(s))return;seen.add(s);(by[SKINS[f.skin].kind]=by[SKINS[f.skin].kind]||[]).push([ci,fi])}));
-  const REP={plastic:1,glass:1,cloth:glass.userData.rep};
+  const REP={plastic:1,glass:1,green:leaves.userData.rep,cloth:glass.userData.rep};
   if(st.show.skins)for(const[k,list]of Object.entries(by))g.add(new THREE.Mesh(skinGeo(list,REP[k]),skinMat[k]));
   const all=[];st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>all.push([ci,fi])));pick=new THREE.Mesh(fan(all,true),pickMat);g.add(pick);
   const sf=selF.filter(([c,i])=>st.C[c]&&st.C[c].F[i]);if(sf.length){g.add(new THREE.Mesh(fan(sf,false),selMat));
     const L=[];for(const[c,i]of sf){const v=st.C[c].F[i].v;v.forEach((a,k)=>L.push(T(st.V[a]),T(st.V[v[(k+1)%v.length]])))}g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(L),selLine))}
-  drawItems();
+  drawItems();if(st.utype)tintUnit(st.utype,g);
   if(hover&&hover.type==='face'&&st.C[hover.c]&&st.C[hover.c].F[hover.i])g.add(new THREE.Mesh(fan([[hover.c,hover.i]],false),hiMat))}
 
 /* ---------------------------------------------------------------- building pieces, low poly, in metres: a 1.75 m person and floor slabs
    (a cell cut level at a height, with an optional loft opening) */
 /* pod types (user): the kinds of pods the zones will hold, each with a colour. size: draft volume relative to a quiet home */
-const PODS={core:{label:'Nature core',col:'#6CFFAE',size:2},quiet:{label:'Quiet home',col:'#43B8FF',size:1},collective:{label:'Collective',col:'#FFD45E',size:1.5},
+const PODS={core:{label:'Nature core',col:'#6CFFAE',size:5},quiet:{label:'Quiet home',col:'#43B8FF',size:1},collective:{label:'Collective',col:'#FFD45E',size:1.5},
   civic:{label:'Civic commons',col:'#FF9A4D',size:3},fab:{label:'Fabrication',col:'#FF4F8B',size:4},industrial:{label:'Industrial',col:'#9A72FF',size:6}};
 const podOf=s=>PODS[s&&s.type]?s.type:'quiet';
 const podMat={};const podJoint=t=>{if(!podMat[t]){podMat[t]=new THREE.MeshStandardMaterial({color:PODS[t].col,emissive:PODS[t].col,emissiveIntensity:.35,roughness:.4,metalness:.3});podMat[t].shared=true}return podMat[t]};
+const tintMat={};const podTint=t=>{if(!tintMat[t]){tintMat[t]=new THREE.MeshBasicMaterial({color:PODS[t].col,transparent:true,opacity:.1,depthWrite:false,side:THREE.DoubleSide});tintMat[t].shared=true}return tintMat[t]};
+/* a faint wash of the pod type's colour over every face of a unit (user) */
+const tintUnit=(t,target)=>{if(!t||!PODS[t])return;const all=[];st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>all.push([ci,fi])));target.add(new THREE.Mesh(fan(all,false),podTint(t)))};
 const podDot=t=>`<i class="vb-sw" style="background:${PODS[t].col};border-radius:50%"></i>`;
 const ITEMS={person:'Person',floor:'Floor',tree:'Tree',grass:'Grass'};
 const SLAB=.2;
@@ -345,7 +354,7 @@ function drawItems(target=g){itemMeshes=[];
       const hd=new THREE.Mesh(new THREE.IcosahedronGeometry(.11,0),personMat);hd.position.set(0,0,1.62);g2.add(hd)}
     else if(it.type==='tree'){g2=placed(it.p,it.rot);const t=new THREE.Mesh(new THREE.CylinderGeometry(.11,.16,2.4,7),trunkMat);t.rotation.x=Math.PI/2;t.position.z=1.2;g2.add(t);
       TREE.slice(1).forEach(([r,x,y,dz,z],k)=>{const c=new THREE.Mesh(new THREE.IcosahedronGeometry(r,0),k%2?leafMat2:leafMat);c.position.set(x,y,z+dz);g2.add(c)})}
-    else if(it.type==='grass'){const P=section(it.c,it.z+.06);if(P.length<3)return;const sh=new THREE.Shape(P.map(q=>new THREE.Vector2(q[0],q[1])));g2=new THREE.Group();g2.scale.setScalar(K);
+    else if(it.type==='grass'){const fl=st.items.find(o=>o.type==='floor'&&o.c===it.c&&Math.abs(o.z-it.z)<.01),P=fl?floorShape(fl).P:section(it.c,it.z+.06);if(P.length<3)return;const sh=new THREE.Shape(P.map(q=>new THREE.Vector2(q[0],q[1])));g2=new THREE.Group();g2.scale.setScalar(K);
       const m=new THREE.Mesh(new THREE.ExtrudeGeometry(sh,{depth:.08,bevelEnabled:false}),grassMat);m.position.z=it.z+.01;g2.add(m)}
     else if(it.type==='floor'){const{P,edge}=floorShape(it);if(P.length<3)return;const sh=new THREE.Shape(P.map(q=>new THREE.Vector2(q[0],q[1])));
       g2=new THREE.Group();g2.scale.setScalar(K);const m=new THREE.Mesh(new THREE.ExtrudeGeometry(sh,{depth:SLAB,bevelEnabled:false}),idx===selI?slabSel:tight(it)?slabWarn:slabMat);m.position.z=it.z-SLAB;g2.add(m);
@@ -583,7 +592,7 @@ function renderOpts(){const box=$('vb-opts');if(!box)return;
     return}
   if(st.tool==='poke'){box.innerHTML=slider('vb-h','In / out',-1,1.5,.05,st.h);$('vb-h').oninput=()=>{st.h=+$('vb-h').value;$('vb-h-v').textContent=st.h;save()};return}
   if(st.tool==='skin'){const k=skinKey(st.shape,st.mat),sk=SKINS[k];
-    box.innerHTML=`<div class="vb-seg" id="vb-mats">${[['plastic','Plastic','#EFEDE8'],['foam','Foam','#E6E0D0'],['glass','Glass','#A9D8FF']].map(([v,l,c])=>`<button data-v="${v}" aria-pressed="${v===st.mat}"${v==='foam'?' title="Tested as foam; drawn as fiberglass cloth"':''}><i class="vb-sw" style="background:${c}"></i>${l}</button>`).join('')}</div>
+    box.innerHTML=`<div class="vb-seg" id="vb-mats">${[['plastic','Plastic','#EFEDE8'],['foam','Foam','#E6E0D0'],['glass','Glass','#A9D8FF'],['green','Green wall','#4F8F3A']].map(([v,l,c])=>`<button data-v="${v}" aria-pressed="${v===st.mat}"${v==='foam'?' title="Tested as foam; drawn as fiberglass cloth"':''}><i class="vb-sw" style="background:${c}"></i>${l}</button>`).join('')}</div>
     <div class="vb-seg" id="vb-shapes">${[['flat','Flat'],['zigzag','Zigzag'],['convex','Convex'],['concave','Concave']].map(([v,l])=>`<button data-v="${v}" aria-pressed="${v===st.shape}">${l}</button>`).join('')}</div>
     ${sk.bulge?slider('vb-st','Steepness',.1,1.5,.05,st.steep):''}${sk.zig?slider('vb-fa','Fold angle',60,170,5,st.fold,'°')+slider('vb-fr','Fold turn',0,180,15,st.turn,'°'):''}
     <p class="vb-hint" style="margin-top:4px">${sk.fx?`${esc(sk.label)} in the surface tests: high ${fmt(FX[sk.fx].high)} · mid ${fmt(FX[sk.fx].mid)} · low ${fmt(FX[sk.fx].low)} dB (${FX[sk.fx].runs} run${FX[sk.fx].runs>1?'s':''})`:`${esc(sk.label)}: no clean test runs.`}</p>`;
@@ -606,12 +615,12 @@ function renderStats(){const box=$('vb-stats');if(!box)return;const L=E.map(e=>l
   <span>Floors</span> ${(()=>{const fl=st.items.filter(i=>i.type==='floor');return fl.length?`${fl.length} · ${fl.reduce((a,i)=>a+area2(floorShape(i).P),0).toFixed(0)} m²${fl.some(tight)?` · <span style="color:#FF5A5A">${fl.filter(tight).length} under ${st.minClear} m clear</span>`:''}`:'none'})()} · <span>pieces</span> ${['person','tree','grass'].map(t=>[t,st.items.filter(i=>i.type===t).length]).filter(x=>x[1]).map(([t,n])=>`${n} ${ITEMS[t].toLowerCase()}${n>1&&t!=='stairs'?'s':''}`).join(' · ')||'none'}<br>
   <span>Skins</span> ${Object.keys(skins).length?Object.entries(skins).map(([k,n])=>`${n} ${SKINS[k].label.toLowerCase()}`).join(' · '):'none'}</p>`}
 function saveShape(){const el=$('vb-name'),name=(el.value||'').trim()||'Shape '+(saved.length+1);
-  const type=($('vb-ptype')||{}).value||'quiet';st.ptype=type;saved.unshift({name,type,time:new Date().toISOString(),V:st.V,C:st.C,items:st.items});saved=saved.slice(0,40);if(!storeSaved()){saved.shift();hint('Not saved: this browser is out of space.');return}el.value='';renderSaved()}
+  const type=($('vb-ptype')||{}).value||'quiet';st.ptype=type;st.utype=type;saved.unshift({name,type,time:new Date().toISOString(),V:st.V,C:st.C,items:st.items});saved=saved.slice(0,40);if(!storeSaved()){saved.shift();hint('Not saved: this browser is out of space.');return}el.value='';renderSaved()}
 let armed=-1;
 function renderSaved(){const box=$('vb-list');if(!box)return;const EX=window.VB_EXAMPLES||[];
   box.innerHTML=EX.map((s,i)=>`<li><button class="ld" data-ex="${i}" data-tt="${esc(s.name)} · ${PODS[podOf(s)].label}|${esc(s.about)}">${podDot(podOf(s))}${esc(s.name)}<small>example · ${s.C.length} cell${s.C.length>1?'s':''}</small></button><span></span><span></span></li>`).join('')+(saved.length?saved.map((s,i)=>`<li><button class="ld" data-i="${i}" data-tt="${esc(s.name)}|${PODS[podOf(s)].label}">${podDot(podOf(s))}${esc(s.name)}<small>${s.C.length} cell${s.C.length>1?'s':''} · ${new Date(s.time).toLocaleDateString()}</small></button><span></span><button class="dl${armed===i?' arm':''}" data-del="${i}" aria-label="Delete ${esc(s.name)}">${armed===i?'Delete?':'✕'}</button></li>`).join(''):'<li style="color:var(--mute);display:block">No saved shapes of your own yet.</li>');
-  box.querySelectorAll('[data-ex]').forEach(b=>b.onclick=()=>{const s=EX[+b.dataset.ex];keep();st.ptype=podOf(s);st.V=JSON.parse(JSON.stringify(s.V));st.C=JSON.parse(JSON.stringify(s.C));st.items=JSON.parse(JSON.stringify(s.items||[]));selA=null;selJ=null;selF=[];selI=null;hover=null;changed();if(st.vmode!=='persp')setView(st.vmode)});
-  box.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{const s=saved[+b.dataset.i];keep();st.ptype=podOf(s);st.V=JSON.parse(JSON.stringify(s.V));st.C=JSON.parse(JSON.stringify(s.C));st.items=JSON.parse(JSON.stringify(s.items||[])).filter(it=>KEEP_ITEMS.includes(it.type));selA=null;hover=null;changed()});
+  box.querySelectorAll('[data-ex]').forEach(b=>b.onclick=()=>{const s=EX[+b.dataset.ex];keep();st.ptype=podOf(s);st.utype=podOf(s);st.V=JSON.parse(JSON.stringify(s.V));st.C=JSON.parse(JSON.stringify(s.C));st.items=JSON.parse(JSON.stringify(s.items||[]));selA=null;selJ=null;selF=[];selI=null;hover=null;changed();if(st.vmode!=='persp')setView(st.vmode)});
+  box.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{const s=saved[+b.dataset.i];keep();st.ptype=podOf(s);st.utype=podOf(s);st.V=JSON.parse(JSON.stringify(s.V));st.C=JSON.parse(JSON.stringify(s.C));st.items=JSON.parse(JSON.stringify(s.items||[])).filter(it=>KEEP_ITEMS.includes(it.type));selA=null;hover=null;changed()});
   box.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{const i=+b.dataset.del;if(armed!==i){armed=i;renderSaved();return}armed=-1;saved.splice(i,1);storeSaved();renderSaved()})}
 function exportObj(){let s='# Sound Syntax Voronoi builder, metres, z up\n';st.V.forEach(p=>s+=`v ${p[0]} ${p[1]} ${p[2]}\n`);
   E.forEach(e=>s+=`l ${e.a+1} ${e.b+1}\n`);st.C.forEach((c,ci)=>{s+=`g cell_${ci+1}\n`;c.F.forEach(f=>s+=`f ${f.v.map(i=>i+1).join(' ')}\n`)});
@@ -622,7 +631,7 @@ let lastOk=true;
 function groundFloor(){const c=st.C[0];if(!c)return null;const f=c.F.find(f=>f.v.every(i=>st.V[i][2]<GROUND));if(!f)return null;const P=f.v.map(i=>st.V[i]);return{A:area2(P),W:widthOf(hull2(P))}}
 function ruleTxt(){const el=$('vb-rule');if(!el)return;const g=groundFloor();
   el.className='vb-hint'+(lastOk?'':' warn');el.textContent=lastOk?(g?`Ground floor ${g.A.toFixed(1)} m², ${g.W.toFixed(1)} m across at the narrowest.`:'This cell has no flat ground floor.'):'No variation of this seed met the rules, so this is the plain cell. Try New cell, more faces, or looser rules.'}
-function fresh(){lastOk=newCell();ruleTxt();selA=null;selJ=null;selF=[];hover=null;changed()}
+function fresh(){st.utype=null;lastOk=newCell();ruleTxt();selA=null;selJ=null;selF=[];hover=null;changed()}
 
 /* ---------------------------------------------------------------- keys: move the picked joint. The arrows follow the view, snapped
    to the nearest plan axis, so ↑ always moves it away from you; Shift + ↑ ↓ moves it up or down */
@@ -942,8 +951,8 @@ function drawNet(){netPicks=[];
     if(st.show.poles)E2.forEach(e=>{const a=T(st.V[e.a]),b=T(st.V[e.b]),d=b.clone().sub(a);o3.position.copy(a).add(b).multiplyScalar(.5);o3.quaternion.setFromUnitVectors(up,d.clone().normalize());o3.scale.set(1,d.length(),1);o3.updateMatrix();poleM.push(o3.matrix.clone())});
     if(st.show.joints)st.V.forEach(p=>{o3.position.copy(T(p));o3.quaternion.identity();o3.scale.set(1,1,1);o3.updateMatrix();jl.push(o3.matrix.clone());if(p[2]<GROUND){o3.position.set(p[0]*K,p[1]*K,.006);o3.rotation.set(Math.PI/2,0,0);o3.updateMatrix();plateM.push(o3.matrix.clone());o3.rotation.set(0,0,0)}});
     const by={},seen=new Set();st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>{if(!f.skin||!SKINS[f.skin]||f.tw)return;const k=sig(f.v);if(seen.has(k))return;seen.add(k);(by[SKINS[f.skin].kind]=by[SKINS[f.skin].kind]||[]).push([ci,fi])}));
-    const REP={plastic:1,glass:1,cloth:glass.userData.rep};if(st.show.skins)for(const[k,list]of Object.entries(by))g.add(new THREE.Mesh(skinGeo(list,REP[k]),skinMat[k]));
-    drawItems(g);
+    const REP={plastic:1,glass:1,green:leaves.userData.rep,cloth:glass.userData.rep};if(st.show.skins)for(const[k,list]of Object.entries(by))g.add(new THREE.Mesh(skinGeo(list,REP[k]),skinMat[k]));
+    drawItems(g);tintUnit(u.type,g);
     const all=[];st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>all.push([ci,fi])));const pk=new THREE.Mesh(fan(all,true),pickMat);pk.userData.unit=ui;g.add(pk);netPicks.push(pk);
     const F=hull2(st.V.map(q=>[q[0],q[1]])),zb=Math.min(...st.V.map(q=>q[2]));if(st.net.length<=150)g.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(F.map(q=>T([q[0],q[1],zb+.04]))),new THREE.LineBasicMaterial({color:!unitOk(u)?0xFF5A5A:u.type&&PODS[u.type]?PODS[u.type].col:0x6CFFAE,transparent:true,opacity:.8})))}));
   for(const[geo,mat,list]of[[poleGeo,steel,poleM],[nodeGeo,steel,nodeM],[plateGeo,plateMat,plateM],...Object.entries(typed).map(([t,l])=>[nodeGeo,podJoint(t),l])]){if(!list.length)continue;const im=new THREE.InstancedMesh(geo,mat,list.length);list.forEach((m,k)=>im.setMatrixAt(k,m));im.instanceMatrix.needsUpdate=true;g.add(im)}
@@ -1105,6 +1114,7 @@ function cluCells(seeds,r,gap){const E=dodecaPolys(r);return seeds.map((pi,i)=>{
 const centroidP=F=>{const all=F.flat();return all.reduce((a,p)=>add(a,mul(p,1/all.length)),[0,0,0])};
 /* the pieces a cluster is built from (user): only saved shapes, the examples and your own, each centred on its footprint
    and standing at 0, with its volume. Untick a shape in the Cluster tab to leave it out */
+function cluWant(){const C=st.clu;if(!C.want)C.want={core:1,quiet:18,collective:3,civic:1,fab:1,industrial:1};return C.want}
 function cluPieces(){const all=[...(window.VB_EXAMPLES||[]).map(e=>({...e,ex:true})),...saved];
   return all.filter(e=>(st.clu.use||{})[e.name]!==false).map(e=>{const u=normUnit(e);delete u.pos;return{name:e.name,type:podOf(e),u,vol:withUnit({...u,pos:[0,0,0]},()=>st.C.reduce((a,c)=>a+volume(c),0))}}).sort((a,b)=>b.vol-a.vol)}
 /* a piece turned by angle, placed at plan point xy, fits a region (planes n·x <= d) if some height works; returns the
@@ -1115,48 +1125,53 @@ function fitHeight(V,planes,x,y){let lo=-1e9,hi=1e9;for(const{n,d}of planes)for(
 /* the cluster: seeds spread in the dodecahedron (Even: relaxed; Random; Layered: in storey layers), each seed's region
    (closer to it than to any other seed, less half the gap) takes the biggest saved shape that fits inside it at one of
    8 turns. The dodecahedron is made as small as it can be while all the asked-for pieces fit */
-function makeCluster(){const C=st.clu,n=C.n,rnd=rngOf(C.seed*7919+n),P=cluPieces();C.units=[];C.counts={};if(!P.length){C.r=0;return}
+function makeCluster(){const C=st.clu,W2=cluWant(),P=cluPieces(),slots=Object.keys(PODS).flatMap(t=>Array(Math.max(0,W2[t]||0)).fill(t)).filter(t=>P.some(pc=>pc.type===t));
+  const n=Math.max(1,slots.length),rnd=rngOf(C.seed*7919+n);C.n=slots.length;C.units=[];C.counts={};C.typeCounts={};if(!P.length||!slots.length){C.r=0;return}
   const r1=1,seeds=[];const R2=r1*1.3;
   if(C.seeds==='layered'){const L=Math.max(1,Math.round(Math.cbrt(n)*.9)),per=Array(L).fill(0);for(let k=0;k<n;k++)per[k%L]++;
     for(let l=0;l<L;l++){const z=(l+.5)*2*r1/L;let k=0;for(let t=0;t<5000&&k<per[l];t++){const q=[(rnd()*2-1)*R2,(rnd()*2-1)*R2,z];if(insideDod(q,r1)){seeds.push(q);k++}}}}
   else for(let t=0;t<20000&&seeds.length<n;t++){const q=[(rnd()*2-1)*R2,(rnd()*2-1)*R2,rnd()*2*r1];if(insideDod(q,r1))seeds.push(q)}
   let S=seeds;if(C.seeds!=='random')for(let it=0;it<4;it++){const cells=cluCells(S,r1,0);S=cells.map((F,i)=>{if(!F.length)return S[i];const q=centroidP(F);return C.seeds==='layered'?[q[0],q[1],S[i][2]]:q})}
   const rots=[...Array(8).keys()].map(k=>{const a=k*Math.PI/4,ca=Math.cos(a),sa=Math.sin(a);return P.map(pc=>pc.u.V.map(q=>[q[0]*ca-q[1]*sa,q[0]*sa+q[1]*ca,q[2]]))});
-  const pack=r=>{const Sr=S.map(q=>mul(q,r)),out=[];const base=DODN.map(nn=>({n:nn,d:dot(nn,[0,0,r])+r}));
-    const order=Sr.map((q,i)=>i).sort((i,j)=>Sr[i][2]-Sr[j][2]);const regions=cluCells(Sr,r,C.gap);
-    for(const i of order){const planes=base.slice();Sr.forEach((pj,j)=>{if(j===i)return;const nn=unit(sub(pj,Sr[i]));planes.push({n:nn,d:dot(nn,mul(add(Sr[i],pj),.5))-C.gap/2})});
-      const F=regions[i];if(!F.length)continue;const cc=centroidP(F),spots=[[cc[0],cc[1]],[Sr[i][0],Sr[i][1]]];let done=false;
-      for(let pi=0;pi<P.length&&!done;pi++)for(let k=0;k<8&&!done;k++)for(const[x,y]of spots){const z=fitHeight(rots[k][pi],planes,x,y);if(z===null)continue;
-        out.push({pi,k,pos:[x,y,z]});done=true;break}}
+  /* each wanted pod, biggest types first, takes the roomiest free region it fits in, with one of its type's saved shapes */
+  const typeSize=t=>{const L=P.filter(pc=>pc.type===t);return L.reduce((a,pc)=>a+pc.vol,0)/L.length};
+  const order=slots.map((t,i)=>i).sort((i,j)=>typeSize(slots[j])-typeSize(slots[i]));
+  const pack=r=>{const Sr=S.map(q=>mul(q,r)),out=[];const base=DODN.map(nn=>({n:nn,d:dot(nn,[0,0,r])+r}));const regions=cluCells(Sr,r,C.gap),rv=regions.map(volOf),free=new Set(Sr.map((q,i)=>i));
+    for(const si of order){const t=slots[si],cands=P.map((pc,pi)=>[pc,pi]).filter(([pc])=>pc.type===t);let done=false;
+      for(const ri of[...free].sort((i,j)=>rv[j]-rv[i])){if(done)break;const F=regions[ri];if(!F.length)continue;
+        const planes=base.slice();Sr.forEach((pj,j)=>{if(j===ri)return;const nn=unit(sub(pj,Sr[ri]));planes.push({n:nn,d:dot(nn,mul(add(Sr[ri],pj),.5))-C.gap/2})});
+        const cc=centroidP(F),spots=[[cc[0],cc[1]],[Sr[ri][0],Sr[ri][1]]];
+        for(const[pc,pi]of cands){if(done)break;for(let k=0;k<8&&!done;k++)for(const[x,y]of spots){const z=fitHeight(rots[k][pi],planes,x,y);if(z===null)continue;out.push({pi,k,pos:[x,y,z]});free.delete(ri);done=true;break}}}}
     return out};
-  const tot=P.reduce((a,p)=>a+p.vol,0)/P.length;let r0=Math.cbrt(n*tot/.3/7.663)*PHI*PHI/(2*Math.sqrt(3-PHI)),best=null;
-  for(let f=.7;f<=1.9;f+=.1){const r=r0*f,o=pack(r);if(!best||o.length>best.o.length)best={r,o};if(o.length>=n){best={r,o};break}}
+  const tot=slots.reduce((a,t)=>a+typeSize(t),0)/n;let r0=Math.cbrt(n*tot/.3/7.663)*PHI*PHI/(2*Math.sqrt(3-PHI)),best=null;
+  for(let f=.7;f<=2.6;f+=.1){const r=r0*f,o=pack(r);if(!best||o.length>best.o.length)best={r,o};if(o.length>=n){best={r,o};break}}
   C.r=best.r;for(const{pi,k,pos}of best.o.slice(0,n)){const pc=P[pi],u={...clone(pc.u),V:rots[k][pi].map(q=>q.map(r4)),pos:pos.map(r4),name:pc.name,type:pc.type};
     const a=k*Math.PI/4,ca=Math.cos(a),sa=Math.sin(a);u.items=(u.items||[]).map(it=>it.p?{...it,p:[r4(it.p[0]*ca-it.p[1]*sa),r4(it.p[0]*sa+it.p[1]*ca),it.p[2]],rot:((it.rot||0)+k*45)%360}:it);
-    C.units.push(u);C.counts[pc.name]=(C.counts[pc.name]||0)+1}}
+    C.units.push(u);C.counts[pc.name]=(C.counts[pc.name]||0)+1;C.typeCounts[pc.type]=(C.typeCounts[pc.type]||0)+1}}
 const cluMats={env:new THREE.LineBasicMaterial({color:0x77767A,transparent:true,opacity:.45})};for(const m of Object.values(cluMats))m.shared=true;
 /* the cluster drawn like the network: steel in instanced meshes, skins, floors and people, each following the layer boxes */
 function drawCluster(){const C=st.clu;if(!C.units.length)return;const poleM=[],nodeM=[],typed={},o3=new THREE.Object3D(),up=new THREE.Vector3(0,1,0);
   for(const u of C.units)withUnit(u,()=>{if(st.show.poles)for(const e of edges()){const a=T(st.V[e.a]),b=T(st.V[e.b]),d=b.clone().sub(a);o3.position.copy(a).add(b).multiplyScalar(.5);o3.quaternion.setFromUnitVectors(up,d.clone().normalize());o3.scale.set(1,d.length(),1);o3.updateMatrix();poleM.push(o3.matrix.clone())}
     const jl=u.type&&PODS[u.type]?(typed[u.type]=typed[u.type]||[]):nodeM;if(st.show.joints)for(const p of st.V){o3.position.copy(T(p));o3.quaternion.identity();o3.scale.set(1,1,1);o3.updateMatrix();jl.push(o3.matrix.clone())}
     const by={},seen=new Set();st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>{if(!f.skin||!SKINS[f.skin]||f.tw)return;const k=sig(f.v);if(seen.has(k))return;seen.add(k);(by[SKINS[f.skin].kind]=by[SKINS[f.skin].kind]||[]).push([ci,fi])}));
-    const REP={plastic:1,glass:1,cloth:glass.userData.rep};if(st.show.skins)for(const[k,list]of Object.entries(by))g.add(new THREE.Mesh(skinGeo(list,REP[k]),skinMat[k]));
-    drawItems(g)});
+    const REP={plastic:1,glass:1,green:leaves.userData.rep,cloth:glass.userData.rep};if(st.show.skins)for(const[k,list]of Object.entries(by))g.add(new THREE.Mesh(skinGeo(list,REP[k]),skinMat[k]));
+    drawItems(g);tintUnit(u.type,g)});
   for(const[geo,list,mat]of[[poleGeo,poleM,steel],[nodeGeo,nodeM,steel],...Object.entries(typed).map(([t,l])=>[nodeGeo,l,podJoint(t)])]){if(!list.length)continue;const im=new THREE.InstancedMesh(geo,mat,list.length);list.forEach((m,k)=>im.setMatrixAt(k,m));im.instanceMatrix.needsUpdate=true;g.add(im)}
   itemMeshes=[];
   const L=[];for(const P of dodecaPolys(C.r))P.forEach((a,k)=>L.push(T(a),T(P[(k+1)%P.length])));g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(L),cluMats.env))}
 function renderClu(){const box=$('vb-clu');if(!box)return;if(st.mode!=='cluster'){box.innerHTML='';return}const C=st.clu,U=C.units,r=C.r||0,all=[...(window.VB_EXAMPLES||[]),...saved];
   const vol=U.reduce((a,u)=>a+withUnit(u,()=>st.C.reduce((s2,c)=>s2+volume(c),0)),0),env=r?7.663*Math.pow(r/(PHI*PHI/(2*Math.sqrt(3-PHI))),3):0;
-  box.innerHTML=`<h3>Cluster</h3>${slider('vb-cn','Pieces',5,60,1,C.n)}
+  const W2=cluWant(),tc=C.typeCounts||{};
+  box.innerHTML=`<h3>Cluster</h3><div class="vb-types">${Object.entries(PODS).map(([t,v])=>`<div class="vb-n" style="margin:2px 0">${podDot(t)}<span style="flex:1">${v.label}</span><button data-w="${t}" data-d="-1" aria-label="Fewer ${v.label}">−</button><b>${W2[t]||0}</b><button data-w="${t}" data-d="1" aria-label="More ${v.label}">+</button><small style="width:44px;text-align:right;color:${(tc[t]||0)<(W2[t]||0)?'#FF5A5A':'#77767A'}">${tc[t]||0} in</small></div>`).join('')}</div>
     <div class="vb-seg" id="vb-cs">${[['even','Even','Seeds relaxed, so pieces spread evenly.'],['random','Random','Seeds anywhere: tight spots and open ones.'],['layered','Layered','Seeds in storey layers, so pieces stack in levels.']].map(([v,l,t])=>`<button data-v="${v}" aria-pressed="${v===C.seeds}" data-tt="${l} seeds|${t}">${l}</button>`).join('')}</div>
     ${slider('vb-cg','Gap',0,4,.25,C.gap,' m')}
     <div class="vb-seg"><button id="vb-cnew" style="background:#F2F1EC;color:#000;border-color:#F2F1EC;font-weight:700">New cluster</button></div>
-    <div class="vb-stats"><div><b>${U.length}/${C.n}</b><span>Pieces</span></div><div><b>${Math.round(vol).toLocaleString()}</b><span>m³</span></div><div><b>${(2*r).toFixed(1)}</b><span>m high</span></div><div><b>${env?Math.round(vol/env*100):0}%</b><span>filled</span></div></div>
-    ${U.length<C.n?`<p class="vb-hint warn">Only ${U.length} of ${C.n} pieces fit. Tick more shapes, save smaller ones, or lower the gap.</p>`:''}
+    <div class="vb-stats"><div><b>${U.length}/${C.n}</b><span>Pods</span></div><div><b>${Math.round(vol).toLocaleString()}</b><span>m³</span></div><div><b>${(2*r).toFixed(1)}</b><span>m high</span></div><div><b>${env?Math.round(vol/env*100):0}%</b><span>filled</span></div></div>
+    ${U.length<C.n?`<p class="vb-hint warn">Only ${U.length} of ${C.n} pods fit. Tick more shapes, save smaller ones, or lower the gap.</p>`:''}${Object.keys(PODS).filter(t=>(W2[t]||0)>0&&!cluPieces().some(pc=>pc.type===t)).map(t=>`<p class="vb-hint warn">No ${PODS[t].label} shapes are ticked, so none are in.</p>`).join('')}
     <h3>Pieces: saved shapes</h3><ul class="vb-list">${all.map(e=>{const used=(C.counts||{})[e.name]||0;return`<li><label class="vb-chk" style="margin:0"><input type="checkbox" data-use="${esc(e.name)}" ${(C.use||{})[e.name]!==false?'checked':''}> ${podDot(podOf(e))}${esc(e.name)}</label><span style="color:var(--mute);font-size:12px">${PODS[podOf(e)].label}</span><b style="color:${used?'#6CFFAE':'#55545a'};font-size:12px">${used?'× '+used:'–'}</b></li>`}).join('')}</ul>
     <p class="vb-hint">A cluster only uses saved shapes. Save your own in Unit → Saved shapes and they appear here. Add the cluster to the plot from Network → Add → "The cluster".</p>`;
   const again=()=>{makeCluster();draw();text();save()};
-  $('vb-cn').oninput=()=>{C.n=+$('vb-cn').value;$('vb-cn-v').textContent=C.n};$('vb-cn').onchange=again;
+  box.querySelectorAll('[data-w]').forEach(bt=>bt.onclick=()=>{const t=bt.dataset.w,W3=cluWant(),tot=Object.values(W3).reduce((a,b)=>a+b,0)+(+bt.dataset.d);if(tot>60&&+bt.dataset.d>0)return;W3[t]=clamp((W3[t]||0)+(+bt.dataset.d),0,40);again()});
   $('vb-cg').oninput=()=>{C.gap=+$('vb-cg').value;$('vb-cg-v').textContent=C.gap+' m'};$('vb-cg').onchange=again;
   $('vb-cs').querySelectorAll('button').forEach(b=>b.onclick=()=>{C.seeds=b.dataset.v;again()});
   box.querySelectorAll('[data-use]').forEach(el=>el.onchange=()=>{C.use=C.use||{};C.use[el.dataset.use]=el.checked;again()});
