@@ -43,9 +43,13 @@ async function load(){try{const d=await db();tests=await new Promise((res,rej)=>
 let tests=[],loaded=false;
 
 const DEF={map:'phase',measure:'above',off:[],geo:[],mat:[],src:[],koff:[],mics:['mid','far'],bgPhase:false,
-  smooth:.85,depth:.6,glow:.45,width:.8,haze:0,mist:1,dust:.6,grain:1,drift:false,colour:'white',same:false,axes:true,spin:false,cols:3,bg:'black',scale:2,yaw:.45,pitch:.2,zoom:1};
+  smooth:.85,depth:.6,glow:.45,width:.8,haze:0,mist:1,dust:.6,grain:1,drift:false,poiAuto:true,poiMine:true,poiLinks:true,colour:'white',same:false,axes:true,spin:false,cols:3,bg:'black',scale:2,yaw:.45,pitch:.2,zoom:1};
 let st={...DEF};
 try{const o=JSON.parse(localStorage.getItem(KEY)||'null');if(o)st=Object.assign(st,o)}catch(e){}
+/* your own points, per test: {map:'phase', ms, note} (a reading) or {map:'sweep', key:'tone|mic|round', note} */
+const MKEY='sound-syntax-findings-points-v1';let marks={},selMark=null;
+try{marks=JSON.parse(localStorage.getItem(MKEY)||'{}')||{}}catch(e){marks={}}
+const saveMarks=()=>{try{localStorage.setItem(MKEY,JSON.stringify(marks))}catch(e){}};
 let saveT=0;const save=()=>{clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}},250)};
 
 const matOf=t=>t.setup.geometry==='bare'?'':t.setup.material;
@@ -68,9 +72,16 @@ function buildPhase(t){const R=t.readings||[];if(!R.length)return{none:'No live 
   for(const p of R){const ok=(p.phase!=='background'||st.bgPhase)&&keyOn(p.key),m=allDb(p,'mid'),f=allDb(p,'far');
     if(!ok||m==null||f==null){cur=null;continue}
     if(!cur||p.ms-last>1500){cur=[];strands.push(cur);em=m;ef=f}else{em=s*em+(1-s)*m;ef=s*ef+(1-s)*f}
-    cur.push([em,ef,p.ms/1000,colourOf(t,p.key)]);last=p.ms}
+    cur.push([em,ef,p.ms/1000,colourOf(t,p.key),p.ms]);last=p.ms}
   const pts=strands.flat();if(pts.length<2)return{none:'Nothing left after the tone and phase choices'};
-  return{strands:strands.filter(a=>a.length>1),rng:ranges(pts),ax:{x:'MID dB',y:'FAR dB',z:'TIME s'}}}
+  /* tone results: the average of each tone's readings (settling time left out), where the trace's clump for it centres */
+  const autos=[],mean=a=>a.reduce((x,v)=>x+v,0)/a.length;
+  for(const k of keysOf(t)){if(!keyOn(k))continue;const rs=R.filter(p=>p.phase!=='background'&&p.key===k&&!p.settle&&allDb(p,'mid')!=null&&allDb(p,'far')!=null);if(!rs.length)continue;
+    const m=mean(rs.map(p=>allDb(p,'mid'))),f=mean(rs.map(p=>allDb(p,'far')));
+    autos.push({at:[m,f,mean(rs.map(p=>p.ms/1000))],txt:`${keyName(t,k)} · mid ${m.toFixed(1)} · far ${f.toFixed(1)} · drop ${(m-f).toFixed(1)} dB`})}
+  const byMs=new Map(pts.map(p=>[p[4],p]));
+  return{strands:strands.filter(a=>a.length>1),rng:ranges(pts),ax:{x:'MID dB',y:'FAR dB',z:'TIME s'},autos,find:m=>byMs.get(m.ms),
+    markOf:p=>({map:'phase',ms:p[4]}),markTxt:pt=>{const r=R.find(q=>q.ms===pt[4]);return`${(pt[4]/1000).toFixed(1)} s · ${keyName(t,r.key)} · mid ${allDb(r,'mid').toFixed(1)} · far ${allDb(r,'far').toFixed(1)}`}}}
 function buildSweep(t){const ks=keysOf(t).filter(k=>keyOn(k)&&t.rows.some(r=>rk(r)===k));if(ks.length<2)return{none:'Pick at least two tones or sounds'};
   const rows=t.rows.filter(r=>st.mics.includes(r.mic));if(!rows.length)return{none:'Pick a receiver'};
   let base=null;
@@ -82,11 +93,20 @@ function buildSweep(t){const ks=keysOf(t).filter(k=>keyOn(k)&&t.rows.some(r=>rk(
   for(const mic of st.mics)rounds.forEach((rd,ri)=>{let cur=null;
     ks.forEach((k,i)=>{const r=rows.find(r=>rk(r)===k&&r.mic===mic&&r.round===rd);
       const v=!r?null:base?(base[k+'/'+mic]!=null?base[k+'/'+mic]-r.level:null):r.level-r.noise;
-      if(v==null){cur=null;return}if(!cur){cur=[];strands.push(cur)}cur.push([i,v,ri,colourOf(t,k,mic)])})});
+      if(v==null){cur=null;return}if(!cur){cur=[];strands.push(cur)}cur.push([i,v,ri,colourOf(t,k,mic),{k,mic,rd}])})});
   const pts=strands.flat();if(pts.length<2)return{none:'No readings for these choices'};
   const rng=ranges(pts);rng.x=[0,ks.length-1];
-  return{strands:strands.filter(a=>a.length>1),rng,ax:{x:kindOf(t)==='sound'?'SOUND':'TONE Hz',y:base?'REDUCTION dB':'dB ABOVE BG',z:'ROUND',
+  /* tone results: per tone and receiver, the average over the rounds */
+  const autos=[],what=base?'quieter than bare':'above background',mic=m=>m==='mid'?'middle':'far';
+  st.mics.forEach(m=>ks.forEach((k,i)=>{const q=pts.filter(p=>p[4].k===k&&p[4].mic===m);if(!q.length)return;const v=q.reduce((a,p)=>a+p[1],0)/q.length;
+    autos.push({grp:m,at:[i,v,q.reduce((a,p)=>a+p[2],0)/q.length],txt:`${keyName(t,k)} · ${mic(m)} · ${v.toFixed(1)} dB ${what}`})}));
+  const kk=p=>p[4].k+'|'+p[4].mic+'|'+p[4].rd,byKey=new Map(pts.map(p=>[kk(p),p]));
+  return{strands:strands.filter(a=>a.length>1),rng,autos,find:m=>byKey.get(m.key),markOf:p=>({map:'sweep',key:kk(p)}),
+    markTxt:p=>`${keyName(t,p[4].k)} · ${mic(p[4].mic)} · round ${p[4].rd} · ${p[1].toFixed(1)} dB ${what}`,ax:{x:kindOf(t)==='sound'?'SOUND':'TONE Hz',y:base?'REDUCTION dB':'dB ABOVE BG',z:'ROUND',
     x0:kindOf(t)==='sound'?sndName(ks[0],t):ks[0],x1:kindOf(t)==='sound'?sndName(ks[ks.length-1],t):ks[ks.length-1]}}}
+function poiList(t,b){const out=[];if(b.none)return out;if(st.poiAuto)b.autos.forEach(a=>out.push({...a}));
+  if(st.poiMine)(marks[t.id]||[]).forEach((m,idx)=>{if(m.map!==st.map)return;const pt=b.find(m);if(pt)out.push({grp:'mine',at:pt,txt:b.markTxt(pt),note:m.note||'',mine:true,idx})});
+  out.forEach((p,i)=>p.num=String(i+1).padStart(2,'0'));return out}
 function ranges(pts){const r={};['x','y','z'].forEach((a,i)=>{let lo=Infinity,hi=-Infinity;for(const p of pts){if(p[i]<lo)lo=p[i];if(p[i]>hi)hi=p[i]}if(hi-lo<1e-6){lo-=1;hi+=1}r[a]=[lo,hi]});return r}
 /* with "same scale", every shown test uses the widest range of all of them */
 function rangesFor(b){if(!st.same)return b.rng;const all=shownTests().map(built).filter(x=>!x.none),r={};
@@ -155,6 +175,24 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
       ctx.globalCompositeOperation=lt?'source-over':'lighter';ctx.globalAlpha=1;ctx.drawImage(oc,x0,y0)}
     /* lines: a wide faint glow, then the crisp trace */
     ctx.globalCompositeOperation=ADD;stroke(ctx,3.2,.12*st.glow);stroke(ctx,1,.85*st.glow);ctx.restore();
+    /* points of interest, as in DAO's Gather: a dot in corner brackets, its number and what it means, joined by thin lines.
+       On the sheet (o.full off) only the numbers */
+    const proj=p=>P([nx(p[0]),ny(p[1]),nz(p[2])]),Q=poiList(t,b).map(p=>({...p,q:proj(p.at)}));
+    if(o.out){o.out.pts=Q;o.out.proj=proj;o.out.b=b}
+    if(Q.length){ctx.save();ctx.globalCompositeOperation='source-over';const h=Math.max(5*o.pr,7*u),used=[],halo=o.bg==='clear'?null:lt?'#fff':'#000';
+      if(st.poiLinks&&Q.length>1){ctx.strokeStyle=INK;ctx.globalAlpha=.6;ctx.lineWidth=Math.max(.7,.8*o.pr);ctx.beginPath();Q.forEach((p,i)=>i&&Q[i-1].grp===p.grp?ctx.lineTo(p.q[0],p.q[1]):ctx.moveTo(p.q[0],p.q[1]));ctx.stroke()}
+      const fsz=fs*(o.full?.66:.64);if('letterSpacing' in ctx)ctx.letterSpacing=(fsz*.16).toFixed(1)+'px';ctx.textAlign='left';
+      for(const p of Q){const[x,y]=p.q,sel=p.mine&&p.idx===selMark&&o.full,c=h*.45;ctx.globalAlpha=sel?1:.92;ctx.strokeStyle=ctx.fillStyle=sel?(lt?'#000':'#fff'):INK;
+        ctx.lineWidth=Math.max(1,o.pr*(sel?1.5:.9));ctx.beginPath();ctx.arc(x,y,Math.max(1.6,1.7*o.pr),0,7);ctx.fill();
+        ctx.beginPath();for(const[sx,sy]of[[-1,-1],[1,-1],[1,1],[-1,1]]){const cx2=x+sx*h,cy2=y+sy*h;ctx.moveTo(cx2-sx*c,cy2);ctx.lineTo(cx2,cy2);ctx.lineTo(cx2,cy2-sy*c)}ctx.stroke();
+        const L=o.full?(p.note?[[p.num+'  '+p.note,600],[p.txt,400]]:[[p.num+'  '+p.txt,400]]):[[p.num,600]];
+        ctx.font=`500 ${fsz}px "Space Grotesk",sans-serif`;const wMax=Math.max(...L.map(l=>ctx.measureText(l[0]).width)),lh=fsz*1.3;
+        let lx=Math.max(fr.x+4,Math.min(x-h,fr.x+fr.w-wMax-6)),ly=Math.max(fr.y+fsz*1.2,y-h-fsz*.6-(L.length-1)*lh);
+        while(used.some(r=>lx<r[0]+r[2]&&lx+wMax>r[0]&&ly-fsz<r[1]+r[3]&&ly+(L.length-1)*lh>r[1]-fsz))ly-=lh;used.push([lx,ly,wMax,(L.length-1)*lh]);
+        L.forEach(([s2,wt],i)=>{ctx.font=`${wt} ${fsz}px "Space Grotesk",sans-serif`;const yy=ly+i*lh;
+          if(halo){ctx.strokeStyle=halo;ctx.globalAlpha=.8;ctx.lineWidth=fsz*.3;ctx.lineJoin='round';ctx.strokeText(s2,lx,yy)}
+          ctx.globalAlpha=sel?1:(wt===400?.8:.95);ctx.fillStyle=sel?(lt?'#000':'#fff'):INK;ctx.fillText(s2,lx,yy)})}
+      if('letterSpacing' in ctx)ctx.letterSpacing='0px';ctx.restore()}
     if(o.axes){ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;ctx.fillStyle=INK;ctx.font=`${fs*.82}px "Space Grotesk",sans-serif`;
       const f=v=>Math.abs(v)>=100?Math.round(v):Math.round(v*10)/10,ax=b.ax,yb=fr.y+fr.h+fs*1.05;
       ctx.textAlign='left';ctx.fillText(ax.x0!=null?ax.x0:f(rg.x[0]),fr.x,yb);ctx.textAlign='right';ctx.fillText(ax.x1!=null?ax.x1:f(rg.x[1]),fr.x+fr.w,yb);
@@ -184,6 +222,10 @@ style.textContent=`html.pg-find #frame{display:none}
 .fd-list{list-style:none;margin:4px 0 6px;padding:0;max-height:220px;overflow:auto;scrollbar-width:thin}
 .fd-list li{display:flex;gap:8px;align-items:center;font-size:12.5px;padding:3px 0;color:#c9c8c2}.fd-list input{accent-color:#F2F1EC}
 .fd-list li.out{opacity:.35}.fd-list i{display:inline-block;width:8px;height:8px;border-radius:50%;flex:none}
+.fd-marks{list-style:none;margin:4px 0 8px;padding:0}.fd-marks li{display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-top:1px solid #1f1f23}
+.fd-marks li.on b{color:#fff}.fd-marks b{font:700 12px 'Space Grotesk',sans-serif;color:#8d8c92;padding-top:2px}.fd-marks div{flex:1;min-width:0}
+.fd-marks span{display:block;font-size:11.5px;color:#8d8c92;margin-bottom:4px}.fd-marks input{width:100%;background:#000;color:#fff;border:1px solid #3a3a3f;padding:4px 6px;font:inherit;font-size:12.5px}
+.fd-marks li.on input{border-color:#F2F1EC}.fd-marks button{padding:3px 6px}
 .fd-help::after{content:' ⓘ';color:#77767A;font-size:10px}
 .fd-save{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}.fd-save button{border:1px solid #55545a;color:#fff}.fd-save button:hover{border-color:#fff}
 .fd-save button.pri{background:#F2F1EC;color:#000;font-weight:700}
@@ -196,7 +238,7 @@ document.addEventListener('mouseover',e=>{const el=on&&e.target.closest&&e.targe
   const[a,b]=el.dataset.ft.split('|');ftip.innerHTML=`<b>${a}</b>${b||''}`;ftip.hidden=false;const r=el.getBoundingClientRect();
   ftip.style.left=Math.max(8,Math.min(innerWidth-290,r.left-60))+'px';ftip.style.top=(r.bottom+8+ftip.offsetHeight>innerHeight?r.top-ftip.offsetHeight-8:r.bottom+8)+'px'});
 
-let driftT=0,on=false,big=null,drag=null,dirty=true,lastSpin=0;
+let bigOut={},markDrag=null,driftT=0,on=false,big=null,drag=null,dirty=true,lastSpin=0;
 const view=makeView([0,0,10],[0,0,0]);
 const scr=()=>st.bg==='white'?'white':'black';   /* on screen: white when the picture is white, otherwise black */
 const dpr=()=>Math.min(2,window.devicePixelRatio||1);
@@ -206,12 +248,26 @@ function layout(){if(!on)return;
   const T=shownTests();
   if(big!=null&&!T.some(t=>t.id===big))big=null;
   if(big!=null){const t=tests.find(x=>x.id===big),i=T.indexOf(t);
-    host.innerHTML=`<div class="fd-big"><div class="fd-bar"><button id="fd-back" data-ft="Back to the sheet (Esc)|All shown tests side by side.">← Sheet</button><button id="fd-prev" ${i>0?'':'disabled'} data-ft="Previous test (←)|">‹</button><button id="fd-next" ${i<T.length-1?'':'disabled'} data-ft="Next test (→)|">›</button><b>${tag(t)}</b><span>${esc(setupTxt(t.setup))} · ${new Date(t.time).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})} · drag to turn, scroll to zoom, double-click to reset</span></div><div class="fd-bc"><canvas></canvas></div></div>`;
-    $('fd-back').onclick=()=>{big=null;layout();text()};$('fd-prev').onclick=()=>step(-1);$('fd-next').onclick=()=>step(1);
+    host.innerHTML=`<div class="fd-big"><div class="fd-bar"><button id="fd-back" data-ft="Back to the sheet (Esc)|All shown tests side by side.">← Sheet</button><button id="fd-prev" ${i>0?'':'disabled'} data-ft="Previous test (←)|">‹</button><button id="fd-next" ${i<T.length-1?'':'disabled'} data-ft="Next test (→)|">›</button><b>${tag(t)}</b><span>${esc(setupTxt(t.setup))} · ${new Date(t.time).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})} · drag to turn, scroll to zoom, double-click to reset, click the trace to add a point</span></div><div class="fd-bc"><canvas></canvas></div></div>`;
+    $('fd-back').onclick=()=>{big=null;selMark=null;layout();text()};$('fd-prev').onclick=()=>step(-1);$('fd-next').onclick=()=>step(1);
     const bc=host.querySelector('.fd-bc');
-    bc.onpointerdown=e=>{drag={x:e.clientX,y:e.clientY,yaw:st.yaw,pitch:st.pitch};bc.setPointerCapture(e.pointerId)};
-    bc.onpointermove=e=>{if(!drag)return;st.yaw=drag.yaw+(e.clientX-drag.x)*.008;st.pitch=Math.max(-1.5,Math.min(1.5,drag.pitch+(e.clientY-drag.y)*.008));paintBig(true)};
-    bc.onpointerup=bc.onpointercancel=()=>{if(drag){drag=null;save();dirty=true;paintBig()}};
+    const at=e=>{const r=bc.getBoundingClientRect(),p=dpr();return[(e.clientX-r.left)*p,(e.clientY-r.top)*p]};
+    /* the reading on the trace nearest the pointer (within lim device px) */
+    const snap=(xy,lim)=>{if(!bigOut.b||bigOut.b.none)return null;let best=null,bd=lim*lim;
+      for(const S of bigOut.b.strands)for(const pt of S){const q=bigOut.proj(pt),d=(q[0]-xy[0])**2+(q[1]-xy[1])**2;if(d<bd){bd=d;best=pt}}return best};
+    bc.onpointerdown=e=>{bc.setPointerCapture(e.pointerId);const xy=at(e),hit=(bigOut.pts||[]).find(p=>p.mine&&Math.hypot(p.q[0]-xy[0],p.q[1]-xy[1])<14*dpr());
+      if(hit){markDrag={idx:hit.idx,moved:false};selMark=hit.idx;paintBig();return}
+      drag={x:e.clientX,y:e.clientY,yaw:st.yaw,pitch:st.pitch,moved:false}};
+    bc.onpointermove=e=>{if(markDrag){const pt=snap(at(e),1e9);if(pt){Object.assign(marks[big][markDrag.idx],bigOut.b.markOf(pt));markDrag.moved=true;paintBig()}return}
+      if(!drag)return;if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>4)drag.moved=true;if(!drag.moved)return;
+      st.yaw=drag.yaw+(e.clientX-drag.x)*.008;st.pitch=Math.max(-1.5,Math.min(1.5,drag.pitch+(e.clientY-drag.y)*.008));paintBig(true)};
+    bc.onpointerup=bc.onpointercancel=e=>{
+      if(markDrag){markDrag=null;saveMarks();text();focusMark();return}
+      if(!drag)return;const moved=drag.moved;drag=null;
+      if(moved){save();dirty=true;paintBig();return}
+      const pt=e.type==='pointerup'&&st.poiMine?snap(at(e),28*dpr()):null;
+      if(pt){(marks[big]=marks[big]||[]).push({...bigOut.b.markOf(pt),note:''});selMark=marks[big].length-1;saveMarks();paintBig();text();focusMark()}
+      else if(selMark!=null){selMark=null;paintBig();text()}};
     bc.onwheel=e=>{e.preventDefault();st.zoom=Math.max(.4,Math.min(4,st.zoom*Math.exp(-e.deltaY*.0015)));paintBig();save();dirty=true};
     bc.ondblclick=()=>{st.yaw=DEF.yaw;st.pitch=DEF.pitch;st.zoom=1;paintBig();save();dirty=true};
     paintBig();return}
@@ -224,17 +280,20 @@ function paintGrid(){if(!on||big!=null)return;const T=shownTests();
     if(!w||!h)return;if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}draw(cv.getContext('2d'),w,h,t,{pr:p,bg:scr(),axes:st.axes})});
   dirty=false}
 function paintBig(live){const bc=host.querySelector('.fd-bc');if(!bc)return;const cv=bc.querySelector('canvas'),p=dpr(),w=Math.round(bc.clientWidth*p),h=Math.round(bc.clientHeight*p);
-  if(!w||!h)return;if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}draw(cv.getContext('2d'),w,h,tests.find(x=>x.id===big),{pr:p,bg:scr(),axes:st.axes,time:driftT,live:!!live})}
-function step(d){const T=shownTests(),i=T.findIndex(t=>t.id===big);if(T[i+d]){big=T[i+d].id;layout();text()}}
+  if(!w||!h)return;if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}bigOut={};draw(cv.getContext('2d'),w,h,tests.find(x=>x.id===big),{pr:p,bg:scr(),axes:st.axes,time:driftT,live:!!live,full:true,out:bigOut})}
+function focusMark(){const el=panel.querySelector(`[data-mk="${selMark}"]`);if(el){el.scrollIntoView({block:'nearest'});el.focus()}}
+function delMark(i){marks[big].splice(i,1);if(!marks[big].length)delete marks[big];selMark=null;saveMarks();paintBig();text()}
+function step(d){const T=shownTests(),i=T.findIndex(t=>t.id===big);if(T[i+d]){big=T[i+d].id;selMark=null;layout();text()}}
 const repaint=()=>{if(big!=null)paintBig();else paintGrid()};
 new ResizeObserver(()=>{if(on)repaint()}).observe(host);
-addEventListener('keydown',e=>{if(!on||big==null||e.target.tagName==='INPUT')return;if(e.key==='Escape'){big=null;layout();text()}if(e.key==='ArrowLeft')step(-1);if(e.key==='ArrowRight')step(1)});
+addEventListener('keydown',e=>{if(!on||big==null||e.target.tagName==='INPUT')return;if((e.key==='Delete'||e.key==='Backspace')&&selMark!=null){delMark(selMark);return}
+  if(e.key==='Escape'){if(selMark!=null){selMark=null;paintBig();text();return}big=null;layout();text()}if(e.key==='ArrowLeft')step(-1);if(e.key==='ArrowRight')step(1)});
 
 /* ---------------------------------------------------------------- saving pictures */
 function download(cv,file){cv.toBlob(b=>{if(!b)return;const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=file;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)},'image/png')}
 const stamp=()=>new Date().toISOString().slice(0,16).replace(/[:T]/g,'-');
 function saveOne(){const t=tests.find(x=>x.id===big);if(!t)return;const bc=host.querySelector('.fd-bc'),k=st.scale,w=Math.round(bc.clientWidth*k),h=Math.round(bc.clientHeight*k);
-  const cv=document.createElement('canvas');cv.width=w;cv.height=h;draw(cv.getContext('2d'),w,h,t,{pr:k,bg:st.bg,axes:st.axes,time:driftT});
+  const cv=document.createElement('canvas');cv.width=w;cv.height=h;const s0=selMark;selMark=null;draw(cv.getContext('2d'),w,h,t,{pr:k,bg:st.bg,axes:st.axes,time:driftT,full:true});selMark=s0;
   download(cv,`findings-${tag(t)}-${st.map}-${st.bg}-${k}x-${stamp()}.png`)}
 function saveSheet(){const T=shownTests();if(!T.length)return;const cols=Math.min(st.cols,T.length),rows=Math.ceil(T.length/cols);
   /* each cell 400 px × size, kept under the browser's largest canvas (16,000 px a side) */
@@ -249,6 +308,11 @@ function saveSheet(){const T=shownTests();if(!T.length)return;const cols=Math.mi
 const tt=(a,b)=>`data-ft="${esc(a)}|${esc(b)}"`;
 const chip=(attr,v,label,pressed,help)=>`<button data-${attr}="${esc(v)}" aria-pressed="${pressed}" ${help?tt(label,help):''}>${esc(label)}</button>`;
 const sl=(id,label,min,max,stp,val,help,fmt=v=>v)=>`<div class="ctl" ${tt(label,help)}><label for="${id}" class="fd-help"><span>${label}</span></label><output id="${id}-o">${fmt(val)}</output><input type="range" id="${id}" min="${min}" max="${max}" step="${stp}" value="${val}"></div>`;
+function pointsPanel(){
+  if(big==null)return'<p style="font-size:12px;color:#8d8c92">Open a test to add your own points: click the trace and type a note. The sheet shows the point numbers, the big view and saved pictures the full labels.</p>';
+  const t=tests.find(x=>x.id===big),Q=poiList(t,built(t)).filter(p=>p.mine);
+  return`<p style="font-size:12px;color:#8d8c92">${st.poiMine?'Click the trace to add a point; it snaps to the nearest reading. Drag a point to slide it along the trace; Delete removes the selected one.':'Turn on My points to add and see your own.'}</p>
+  ${Q.length?`<ul class="fd-marks">${Q.map(p=>`<li class="${p.idx===selMark?'on':''}"><b>${p.num}</b><div><span>${esc(p.txt)}</span><input data-mk="${p.idx}" value="${esc(p.note)}" placeholder="Add a note" maxlength="60" aria-label="Note for point ${p.num}"></div><button data-mkx="${p.idx}" aria-label="Delete point ${p.num}" ${tt('Delete','Removes this point.')}>✕</button></li>`).join('')}</ul>`:''}`}
 const tog=(id,label,v,help)=>`<button id="${id}" aria-pressed="${v}" ${tt(label,help)}>${label}</button>`;
 function text(){if(!on)return;const T=shownTests(),ph=st.map==='phase';
   hudL.innerHTML='<div class="layername">Findings</div>';hudR.innerHTML='';hudB.innerHTML='';
@@ -269,6 +333,9 @@ function text(){if(!on)return;const T=shownTests(),ph=st.map==='phase';
   <div class="fd-chips">${allKeys.map(k=>chip('key',k,keyName(tests.find(t=>keysOf(t).map(String).includes(k))||kt,isNaN(+k)?k:+k),keyOn(k),'Include this tone or sound in the traces.')).join('')}</div>
   ${ph?`<div class="row">${tog('fd-bgp','Background readings',st.bgPhase,'Also draw the quiet seconds before each tone. Off = only while the tone or sound played.')}</div>`
       :`<div class="row" id="fd-mics">${chip('mic','mid','Middle receiver',st.mics.includes('mid'),'A6, 20.5 cm from the speaker.')}${chip('mic','far','Far receiver',st.mics.includes('far'),'A0, 41.5 cm from the speaker.')}</div>`}
+  <h3>Points</h3>
+  <div class="row">${tog('fd-pa','Tone results',st.poiAuto,'A point at each tone\'s average result, labelled with what it means. Phase portrait: middle and far level and the drop between them. Sweep: the level per receiver, averaged over the rounds.')}${tog('fd-pm','My points',st.poiMine,'Points you add yourself, with your notes. Kept per test and per view (portrait or sweep).')}${tog('fd-pl','Connecting lines',st.poiLinks,'Thin lines joining the points in order.')}</div>
+  ${pointsPanel()}
   <h3>Look</h3>
   ${ph?sl('fd-sm','Smoothing',0,.97,.01,st.smooth,'Averages each reading with the ones before it, so the trace flows in loops instead of jitter. 0 = raw readings.',v=>(+v).toFixed(2)):''}
   ${sl('fd-dp','Depth',0,1,.05,st.depth,'How far the third axis (time or round) is pulled out. 0 = flat, like a 2D plot.',v=>(+v).toFixed(2))}
@@ -302,6 +369,9 @@ function text(){if(!on)return;const T=shownTests(),ph=st.map==='phase';
   $('fd-all').onclick=()=>set('off',st.off.filter(id=>!tests.some(t=>t.id===id&&passes(t))));
   $('fd-none').onclick=()=>set('off',[...new Set([...st.off,...tests.filter(passes).map(t=>t.id)])]);
   if($('fd-bgp'))$('fd-bgp').onclick=()=>set('bgPhase',!st.bgPhase);
+  if($('fd-pa'))$('fd-pa').onclick=()=>set('poiAuto',!st.poiAuto);if($('fd-pm'))$('fd-pm').onclick=()=>set('poiMine',!st.poiMine);if($('fd-pl'))$('fd-pl').onclick=()=>set('poiLinks',!st.poiLinks);
+  panel.querySelectorAll('[data-mk]').forEach(el=>{const i=+el.dataset.mk;el.oninput=()=>{marks[big][i].note=el.value;saveMarks();paintBig()};el.onfocus=()=>{if(selMark!==i){selMark=i;paintBig();panel.querySelectorAll('.fd-marks li').forEach(li=>li.classList.toggle('on',li.contains(el)))}}});
+  panel.querySelectorAll('[data-mkx]').forEach(b=>b.onclick=()=>delMark(+b.dataset.mkx));
   if($('fd-drift'))$('fd-drift').onclick=()=>set('drift',!st.drift);$('fd-ang').onclick=()=>{st.yaw=DEF.yaw;st.pitch=DEF.pitch;st.zoom=1;save();repaint()};$('fd-same').onclick=()=>set('same',!st.same);$('fd-axes').onclick=()=>set('axes',!st.axes);$('fd-spin').onclick=()=>set('spin',!st.spin);
   /* sliders redraw as they move; smoothing also rebuilds the traces; columns re-lay the sheet */
   for(const[id,k,re]of[['fd-sm','smooth',1],['fd-dp','depth'],['fd-gl','glow'],['fd-lw','width'],['fd-mi','mist'],['fd-du','dust'],['fd-gr','grain'],['fd-hz','haze'],['fd-cl','cols',2]]){const el=$(id);if(!el)continue;
