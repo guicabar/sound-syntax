@@ -495,7 +495,9 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
       if(st.poiLinks&&Q.length>1){ctx.strokeStyle=INK;ctx.globalAlpha=.6;ctx.lineWidth=Math.max(.7,.8*o.pr);ctx.beginPath();Q.forEach((p,i)=>i&&Q[i-1].grp===p.grp?ctx.lineTo(p.q[0],p.q[1]):ctx.moveTo(p.q[0],p.q[1]));ctx.stroke()}
       const fsz=fs*(o.full?.66:.64);if('letterSpacing' in ctx)ctx.letterSpacing=(fsz*.16).toFixed(1)+'px';ctx.textAlign='left';
       /* your comparison lines: dashed, with the difference at the middle */
-      for(const L2 of(b.links||[])){const a=proj(L2.A),c2=proj(L2.B),col=L2.l.color||INK;ctx.save();ctx.globalAlpha=.85;ctx.strokeStyle=col;ctx.lineWidth=Math.max(1,1.3*o.pr);ctx.setLineDash([7*o.pr,5*o.pr]);
+      if(o.out)o.out.links=[];
+      for(const L2 of(b.links||[])){const a=proj(L2.A),c2=proj(L2.B),col=L2.l.color||INK,on=o.full&&selLink===L2.i;if(o.out)o.out.links.push({i:L2.i,a,b:c2});
+        ctx.save();ctx.globalAlpha=on?1:.85;ctx.strokeStyle=col;ctx.lineWidth=Math.max(1,(on?2.6:1.3)*o.pr);ctx.setLineDash(on?[]:[7*o.pr,5*o.pr]);
         ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(c2[0],c2[1]);ctx.stroke();ctx.setLineDash([]);
         if(o.full&&L2.l.show!==false){const t2=(L2.l.text?L2.l.text+' · ':'')+'Δ '+(L2.dv>0?'+':'')+L2.dv.toFixed(1)+' dB',mx=(a[0]+c2[0])/2,my=(a[1]+c2[1])/2;ctx.font=`600 ${fs*.7}px "Space Grotesk",sans-serif`;
           const w=ctx.measureText(t2).width;ctx.globalAlpha=.9;ctx.fillStyle=lt?'#fff':'#000';ctx.fillRect(mx-w/2-fs*.4,my-fs*.75,w+fs*.8,fs*1.1);ctx.fillStyle=col;ctx.textAlign='center';ctx.fillText(t2,mx,my+fs*.05);ctx.textAlign='left'}
@@ -608,7 +610,7 @@ document.addEventListener('mouseover',e=>{const el=on&&e.target.closest&&e.targe
   const[a,b]=el.dataset.ft.split('|');ftip.innerHTML=`<b>${a}</b>${b||''}`;ftip.hidden=false;const r=el.getBoundingClientRect();
   ftip.style.left=Math.max(8,Math.min(innerWidth-290,r.left-60))+'px';ftip.style.top=(r.bottom+8+ftip.offsetHeight>innerHeight?r.top-ftip.offsetHeight-8:r.bottom+8)+'px'});
 
-let bigOut={},markDrag=null,noteDrag=null,labelDrag=null,armLink=null,armNote=false,driftT=0,on=false,big=null,drag=null,dirty=true,lastSpin=0;
+let bigOut={},markDrag=null,noteDrag=null,labelDrag=null,armLink=null,selLink=null,armNote=false,driftT=0,on=false,big=null,drag=null,dirty=true,lastSpin=0;
 const view=makeView([0,0,10],[0,0,0]);
 const scr=()=>st.bg==='white'?'white':'black';   /* on screen: white when the picture is white, otherwise black */
 const dpr=()=>Math.min(2,window.devicePixelRatio||1);
@@ -651,6 +653,11 @@ function layout(){if(!on)return;
       if(st.ui==='build'&&e.type==='pointerup'){const xy=at(e);
         if(armNote){const d=bigOut.inv(...xy);(st.chart.notes=st.chart.notes||[]).push({x:d[0],y:d[1],text:''});armNote=false;st.chartDirty=true;save();paintBig();text();
           const el=panel.querySelector(`[data-nt="${st.chart.notes.length-1}"]`);if(el){el.scrollIntoView({block:'nearest'});el.focus()}return}
+        /* a click on one of your comparison lines selects it */
+        if(!armLink){const dseg=(p,a,c2)=>{const vx=c2[0]-a[0],vy=c2[1]-a[1],t=Math.max(0,Math.min(1,((p[0]-a[0])*vx+(p[1]-a[1])*vy)/(vx*vx+vy*vy||1)));return Math.hypot(p[0]-a[0]-t*vx,p[1]-a[1]-t*vy)};
+          const ln=(bigOut.links||[]).find(l=>dseg(xy,l.a,l.b)<8*dpr()),near=snap(xy,14*dpr());
+          if(ln&&!near){selLink=ln.i;st.selPt=null;paintBig();text();setTimeout(()=>{const el=$('ln-del');if(el)el.scrollIntoView({block:'center',behavior:'smooth'})},60);return}}   /* after the panel has put its scroll back */
+        selLink=null;
         const pt=snap(xy,22*dpr()),hitKey=pt&&pt[4]&&pt[4].x!=null?pt[4].x+'|'+pt[4].sv:null;
         if(armLink){if(hitKey&&hitKey!==armLink){(st.chart.links=st.chart.links||[]).push({a:armLink,b:hitKey});st.chartDirty=true;save()}armLink=null;paintBig();text();return}
         st.selPt=hitKey?{x:pt[4].x,sv:pt[4].sv}:null;paintBig();text();return}
@@ -674,7 +681,9 @@ function delMark(i){marks[big].splice(i,1);if(!marks[big].length)delete marks[bi
 function step(d){const T=shownTests(),i=T.findIndex(t=>t.id===big);if(T[i+d]){big=T[i+d].id;selMark=null;layout();text()}}
 const repaint=()=>{if(big!=null||ovMode())paintBig();else paintGrid()};
 new ResizeObserver(()=>{if(on)repaint()}).observe(host);
-addEventListener('keydown',e=>{if(!on||big==null||e.target.tagName==='INPUT')return;if((e.key==='Delete'||e.key==='Backspace')&&selMark!=null){delMark(selMark);return}
+addEventListener('keydown',e=>{if(on&&st.ui==='build'&&selLink!=null&&(e.key==='Delete'||e.key==='Backspace')&&!/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)){delLink(selLink);e.preventDefault();return}
+  if(on&&st.ui==='build'&&selLink!=null&&e.key==='Escape'){selLink=null;paintBig();text();return}
+  if(!on||big==null||e.target.tagName==='INPUT')return;if((e.key==='Delete'||e.key==='Backspace')&&selMark!=null){delMark(selMark);return}
   if(e.key==='Escape'){if(selMark!=null){selMark=null;paintBig();text();return}big=null;layout();text()}if(e.key==='ArrowLeft')step(-1);if(e.key==='ArrowRight')step(1)});
 
 /* ---------------------------------------------------------------- saving pictures */
@@ -713,6 +722,12 @@ const MODES=()=>`<div class="fd-chips fd-modes">${chip('ui','build','Chart build
 function pointsBox(recs){const c=st.chart,sel=st.selPt,xs=[...new Set(recs.map(r=>r[c.x]))].sort((a,b)=>vSort(c.x,a,b)),ser=c.by==='none'?[]:[...new Set(recs.map(r=>r[c.by]))].sort((a,b)=>vSort(c.by,a,b));
   const pname=(x,sv)=>vName(c.x,x)+(c.by==='none'||sv==null||sv==='all'?'':' · '+vName(c.by,sv));
   let h=`<h3>Points</h3><p style="font-size:12px;color:#8d8c92">Click a point on the chart to see what is behind it, hide it, or leave out a test. Notes and values by hand are saved with the chart.</p>`;
+  if(selLink!=null&&(c.links||[])[selLink]){const l=c.links[selLink],[ax,as]=l.a.split('|'),[bx,bs]=l.b.split('|');
+    h+=`<div class="fd-sum"><b>Selected line</b>${esc(pname(ax,as))} → ${esc(pname(bx,bs))}
+      <div class="fd-form" style="margin-top:6px"><label>Label<input id="ln-text" value="${esc(l.text||'')}" placeholder="Optional; Δ is added" maxlength="40"></label></div>
+      <div class="fd-chips"><small>Colour</small><button data-lnc="" aria-pressed="${!l.color}">Auto</button>${PCOLS.map(cl=>`<button data-lnc="${cl}" aria-pressed="${l.color===cl}" aria-label="Line colour ${cl}" class="sw-b" style="--c:${cl}"></button>`).join('')}</div>
+      <div class="fd-chips">${tog('ln-dv','Show Δ',l.show!==false,'Show the difference on the line.')}</div>
+      <div class="row"><button id="ln-del" style="border:1px solid #ff3b30;color:#ff6b62">Delete this line</button><button id="ln-unsel">Deselect</button></div><span style="font-size:11.5px;color:#8d8c92">Or press Delete. Click a line on the chart to select it.</span></div>`}
   if(sel){const R=recs.filter(r=>r[c.x]===sel.x&&(c.by==='none'||r[c.by]===sel.sv)),by=new Map();for(const r of R)(by.get(r.test)||by.set(r.test,[]).get(r.test)).push(r.v);
     const m=R.length?R.reduce((a,r)=>a+r.v,0)/R.length:null;
     h+=`<div class="fd-sum"><b>Selected · ${esc(pname(sel.x,sel.sv))}</b>${m!=null?`${m.toFixed(1)} dB, the average of ${R.length} readings from ${by.size} test${by.size>1?'s':''}:`:'No readings.'}
@@ -722,7 +737,7 @@ function pointsBox(recs){const c=st.chart,sel=st.selPt,xs=[...new Set(recs.map(r
   const hid=c.hide||[],ex=c.ex||[];
   if(hid.length)h+=`<div class="fd-chips"><small>Hidden points</small>${hid.map((k,i)=>{const[x,sv]=k.split('|');return`<button data-unh="${i}" ${tt('Bring back','Show this point again.')}>${esc(pname(x,sv))} ↺</button>`}).join('')}</div>`;
   if(ex.length)h+=`<div class="fd-chips"><small>Tests left out</small>${ex.map((id,i)=>`<button data-unx="${i}" ${tt('Bring back','Use this test again.')}>S${id} ↺</button>`).join('')}</div>`;
-  if((c.links||[]).length)h+=`<div class="fd-chips"><small>Comparison lines</small></div><ul class="fd-marks">${c.links.map((l,i)=>{const[ax,as]=l.a.split('|'),[bx,bs]=l.b.split('|');
+  if((c.links||[]).length)h+=`<div class="fd-chips"><small>Comparison lines · click one on the chart to select it</small></div><ul class="fd-marks">${c.links.map((l,i)=>{const[ax,as]=l.a.split('|'),[bx,bs]=l.b.split('|');
     return`<li><b>⇢</b><div><span>${esc(pname(ax,as))} → ${esc(pname(bx,bs))}</span><input data-lt="${i}" value="${esc(l.text||'')}" placeholder="Label (optional; Δ is added)" maxlength="40"></div><button data-lx="${i}" aria-label="Delete line">✕</button></li>`}).join('')}</ul>`;
   h+=`<div class="fd-chips"><small>Notes</small><button id="cb-note" ${armNote?'aria-pressed="true"':''} style="border:1px solid #55545a;color:#fff">${armNote?'Now click the chart…':'Add a note'}</button></div>
   ${(c.notes||[]).length?`<ul class="fd-marks">${c.notes.map((n,i)=>`<li><b>◆</b><div><input data-nt="${i}" value="${esc(n.text||'')}" placeholder="Write the note" maxlength="80"></div><button data-ntx="${i}" aria-label="Delete note">✕</button></li>`).join('')}</ul>`:''}
@@ -788,7 +803,12 @@ function lookWire(){const c=st.chart,sel=st.selPt;if(!sel||!$('pl-on'))return;co
   panel.querySelectorAll('[data-lc]').forEach(b=>b.onclick=()=>{if(b.dataset.lc)own().lcolor=b.dataset.lc;else delete own().lcolor;up()});
   $('pl-bold').onclick=()=>{own().lbold=!eff().lbold;up()};$('pl-plate').onclick=()=>{own().lplate=!eff().lplate;up()};
   $('pl-link').onclick=()=>{armLink=armLink?null:key;text()};if($('pl-resetall'))$('pl-resetall').onclick=()=>{delete c.lookAll;c.look={};up()}}
-function pointsWire(){lookWire();const c=st.chart,redo=()=>{st.chartDirty=true;save();text();layout()};
+function delLink(i){const c=st.chart;if(!c.links||!c.links[i])return;c.links.splice(i,1);selLink=null;st.chartDirty=true;save();paintBig();text()}
+function pointsWire(){lookWire();
+  if($('ln-del')){const c=st.chart,l=c.links[selLink],up=()=>{st.chartDirty=true;save();paintBig()};
+    $('ln-del').onclick=()=>delLink(selLink);$('ln-unsel').onclick=()=>{selLink=null;paintBig();text()};
+    $('ln-text').oninput=e=>{l.text=e.target.value;up()};$('ln-dv').onclick=()=>{l.show=l.show===false;up();text()};
+    panel.querySelectorAll('[data-lnc]').forEach(b=>b.onclick=()=>{if(b.dataset.lnc)l.color=b.dataset.lnc;else delete l.color;up();text()})}const c=st.chart,redo=()=>{st.chartDirty=true;save();text();layout()};
   panel.querySelectorAll('[data-exs]').forEach(b=>b.onchange=()=>{if(!b.checked){c.ex=[...(c.ex||[]),+b.dataset.exs];redo()}});
   if($('cb-hide'))$('cb-hide').onclick=()=>{c.hide=[...(c.hide||[]),st.selPt.x+'|'+st.selPt.sv];st.selPt=null;redo()};
   if($('cb-unsel'))$('cb-unsel').onclick=()=>{st.selPt=null;text();paintBig()};
@@ -796,7 +816,7 @@ function pointsWire(){lookWire();const c=st.chart,redo=()=>{st.chartDirty=true;s
   panel.querySelectorAll('[data-unx]').forEach(b=>b.onclick=()=>{c.ex.splice(+b.dataset.unx,1);redo()});
   $('cb-note').onclick=()=>{armNote=!armNote;text()};
   panel.querySelectorAll('[data-lt]').forEach(el=>el.oninput=()=>{c.links[+el.dataset.lt].text=el.value;st.chartDirty=true;save();paintBig()});
-  panel.querySelectorAll('[data-lx]').forEach(b=>b.onclick=()=>{c.links.splice(+b.dataset.lx,1);redo()});
+  panel.querySelectorAll('[data-lx]').forEach(b=>b.onclick=()=>delLink(+b.dataset.lx));
   panel.querySelectorAll('[data-nt]').forEach(el=>el.oninput=()=>{c.notes[+el.dataset.nt].text=el.value;st.chartDirty=true;save();paintBig()});
   panel.querySelectorAll('[data-ntx]').forEach(b=>b.onclick=()=>{c.notes.splice(+b.dataset.ntx,1);redo()});
   panel.querySelectorAll('[data-mnx]').forEach(b=>b.onclick=()=>{c.manual.splice(+b.dataset.mnx,1);redo()});
@@ -845,13 +865,13 @@ function builderPanel(){const c=st.chart,{recs,skip}=buildChart(),sel=(id,val,op
   $('cb-vals').onclick=()=>{C.vals=!C.vals;redo()};$('cb-lbl').onclick=()=>{C.nolabels=!C.nolabels;redo()};
   panel.querySelectorAll('[data-cf]').forEach(b=>b.onclick=()=>{const[v,x]=b.dataset.cf.split('|');C.f=C.f||CHF();const a=C.f[v]||[];C.f[v]=a.includes(x)?a.filter(y=>y!==x):[...a,x];redo()});
   panel.querySelectorAll('[data-ch]').forEach(b=>b.onclick=()=>{const id=b.dataset.ch,g=id[0]==='e'?CH_EX[+id.slice(1)]:charts[+id.slice(1)];
-    st.chart={...CH_DEF0,...JSON.parse(JSON.stringify(g.spec)),f:{...CHF(),...((g.spec.f)||{})}};st.selPt=null;st.chartName=g.name;st.chartDirty=id[0]==='e';chartView();save();text();layout()});
+    st.chart={...CH_DEF0,...JSON.parse(JSON.stringify(g.spec)),f:{...CHF(),...((g.spec.f)||{})}};st.selPt=null;selLink=null;st.chartName=g.name;st.chartDirty=id[0]==='e';chartView();save();text();layout()});
   let armed=null;panel.querySelectorAll('[data-chx]').forEach(b=>b.onclick=()=>{const i=+b.dataset.chx;if(armed!==i){armed=i;b.textContent='Delete?';return}charts.splice(i,1);saveCharts();text()});
   const keep=asNew=>{const nm=($('cb-name').value||'').trim();if(!nm){$('cb-msg').textContent='Give it a name first.';$('cb-name').focus();return}
     const i=charts.findIndex(g=>g.name===nm);if(asNew&&i>=0){$('cb-msg').textContent='That name is taken: change it.';return}
     const g={name:nm,spec:JSON.parse(JSON.stringify(st.chart))};if(i>=0)charts[i]=g;else charts.push(g);saveCharts();st.chartName=nm;st.chartDirty=false;save();text();$('cb-msg').textContent=i>=0?'Updated.':'Saved.'};
   $('cb-save').onclick=()=>keep(false);$('cb-saveas').onclick=()=>keep(true);
-  $('cb-new').onclick=()=>{st.chart={...CH_DEF0,f:CHF()};st.selPt=null;st.chartName='';st.chartDirty=false;chartView();save();text();layout()};
+  $('cb-new').onclick=()=>{st.chart={...CH_DEF0,f:CHF()};st.selPt=null;selLink=null;st.chartName='';st.chartDirty=false;chartView();save();text();layout()};
   panel.querySelectorAll('[data-bg]').forEach(b=>b.onclick=()=>{st.bg=b.dataset.bg;save();text();layout()});
   panel.querySelectorAll('[data-sc]').forEach(b=>b.onclick=()=>{st.scale=+b.dataset.sc;save();text()});
   $('fd-one').onclick=()=>saveOne();
