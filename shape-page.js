@@ -46,7 +46,7 @@ const ZIG={period:.6,fold:90};   /* zigzag skins fold every 0.3 m; 90° between 
 const zigDepth=a=>ZIG.period/2/Math.tan((a==null?ZIG.fold:a)*Math.PI/360);
 
 /* ---------------------------------------------------------------- state: joints V, cells C = [{F:[{v:[joint ids], skin}]}] */
-const KEY='sound-syntax-voronoi-v2',SKEY='sound-syntax-voronoi-saved-v1';
+const KEY='sound-syntax-voronoi-v2',SKEY='sound-syntax-voronoi-saved-v1',CKEY='sound-syntax-voronoi-clusters-v1';
 const st={autoCentre:true,clu:{maxSlope:12,paths:'route',bridgeW:1.5,fit:true,n:25,want:{core:1,quiet:18,collective:3,civic:1,fab:1,industrial:1},seeds:'even',gap:1,seed:1,use:{},units:[]},genMethod:'snake',genN:20,maxH:30,spacing:8,genClear:true,ctx:{streets:true,rail:true,buildings:true},mode:'unit',net:[],netSrc:'random',gap:4,netTool:'add',even:.5,jag:.4,lean:0,leanDir:0,roof:'peaked',roofAng:30,roofDir:0,W:7,D:7,H:5,vol:250,vmode:'persp',vstyle:'dark',dims:true,secAxis:'front',secPos:.5,show:{poles:true,joints:true,skins:true,floors:true,people:true,grid:true},minFloor:15,minWidth:2.5,storey:2.5,minClear:2.2,snap:true,items:[],add:'person',rot:0,nf:10,seed:1,tool:'move',h:.5,mat:'foam',shape:'flat',steep:.5,fold:90,turn:0,grow:5,vary:.5,tri:true,lock:true,jit:.4,V:[],C:[]};
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.V)&&Array.isArray(s.C))Object.assign(st,s);
   else{const o=JSON.parse(localStorage.getItem('sound-syntax-voronoi-v1')||'null');if(o&&Array.isArray(o.V)&&Array.isArray(o.F)){st.V=o.V;st.C=[{F:o.F.map(f=>({v:f.v,skin:f.skin?'fabric':null}))}]}}}catch(e){}
@@ -55,6 +55,10 @@ if(!['flat','zigzag','convex','concave'].includes(st.shape)||!SKINS[skinKey(st.s
 const KEEP_ITEMS=['person','floor','tree','grass'];st.items=(st.items||[]).filter(it=>KEEP_ITEMS.includes(it.type));if(!KEEP_ITEMS.includes(st.add))st.add='person';   /* doors, windows and stairs were removed */
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
 let saved=[];try{saved=JSON.parse(localStorage.getItem(SKEY)||'[]')||[]}catch(e){saved=[]}saved.forEach(x=>toFoam(x.C));
+/* named clusters (user): [{name, time, clu}], kept like the saved shapes (and in the database with serve.py) */
+let savedClu=[];try{savedClu=JSON.parse(localStorage.getItem(CKEY)||'[]')||[]}catch(e){savedClu=[]}
+const storeClu=()=>{try{localStorage.setItem(CKEY,JSON.stringify(savedClu));return true}catch(e){return false}};
+const whereSaved=()=>window.STORE&&STORE.server?(STORE.error?`<span style="color:#FF5A5A">Database not reachable (${esc(STORE.error)}): saved in this browser for now</span>`:'Saved to the database (sound-syntax.db)'):'Saved in this browser only. Start serve.py to keep it in the database.';
 const storeSaved=()=>{try{localStorage.setItem(SKEY,JSON.stringify(saved));return true}catch(e){return false}};
 let undo=[];const keep=()=>{undo.push(JSON.stringify({V:st.V,C:st.C,items:st.items,net:st.net}));if(undo.length>60)undo.shift()};
 
@@ -648,7 +652,7 @@ function renderSaved(){const box=$('vb-list');if(!box)return;const EX=window.VB_
     return`<div class="vb-card" ${ex?`data-ex="${i}"`:`data-i="${i}"`} data-tt="${esc(s.name)} · ${PODS[t].label}|${esc(s.about||('Saved '+new Date(s.time).toLocaleDateString()))}" style="--c:${PODS[t].col}">
       <img data-k="${esc(k)}" alt="${esc(s.name)}" ${u?`src="${u}"`:''}><div class="cap">${podDot(t)}<span>${esc(s.name)}</span></div>${ex?'':`<button class="dl${armed===i?' arm':''}" data-del="${i}" aria-label="Delete ${esc(s.name)}">${armed===i?'Delete?':'✕'}</button>`}</div>`};
   const mine=saved.map((s,i)=>[s,i]).filter(([s])=>f==='all'||podOf(s)===f),exs=EX.map((s,i)=>[s,i]).filter(([s])=>f==='all'||podOf(s)===f);
-  box.innerHTML=(mine.length?`<p class="vb-lib-h">Your shapes</p><div class="vb-gr">${mine.map(([s,i])=>card(s,i,false)).join('')}</div>`:'')+(exs.length?`<p class="vb-lib-h">Examples</p><div class="vb-gr">${exs.map(([s,i])=>card(s,i,true)).join('')}</div>`:'')+(!mine.length&&!exs.length?'<p class="vb-hint">Nothing of this type yet.</p>':'');
+  box.innerHTML=`<p class="vb-hint" style="margin:0 0 4px">${whereSaved()}</p>`+(mine.length?`<p class="vb-lib-h">Your shapes</p><div class="vb-gr">${mine.map(([s,i])=>card(s,i,false)).join('')}</div>`:'')+(exs.length?`<p class="vb-lib-h">Examples</p><div class="vb-gr">${exs.map(([s,i])=>card(s,i,true)).join('')}</div>`:'')+(!mine.length&&!exs.length?'<p class="vb-hint">Nothing of this type yet.</p>':'');
   box.querySelectorAll('[data-ex]').forEach(b=>b.onclick=()=>{const s=EX[+b.dataset.ex];keep();st.ptype=podOf(s);st.utype=podOf(s);st.V=JSON.parse(JSON.stringify(s.V));st.C=JSON.parse(JSON.stringify(s.C));st.items=JSON.parse(JSON.stringify(s.items||[]));selA=null;selJ=null;selF=[];selI=null;hover=null;changed();if(st.vmode!=='persp')setView(st.vmode);autoCentre()});
   box.querySelectorAll('[data-i]').forEach(b=>b.onclick=e=>{if(e.target.closest('[data-del]'))return;setTimeout(autoCentre,0);const s=saved[+b.dataset.i];keep();st.ptype=podOf(s);st.utype=podOf(s);st.V=JSON.parse(JSON.stringify(s.V));st.C=JSON.parse(JSON.stringify(s.C));st.items=JSON.parse(JSON.stringify(s.items||[])).filter(it=>KEEP_ITEMS.includes(it.type));selA=null;hover=null;changed()});
   box.querySelectorAll('[data-del]').forEach(b=>b.onclick=e=>{e.stopPropagation();const i=+b.dataset.del;if(armed!==i){armed=i;renderSaved();return}armed=-1;saved.splice(i,1);storeSaved();renderSaved()});
@@ -1325,7 +1329,10 @@ function renderClu(){const box=$('vb-clu');if(!box)return;if(st.mode!=='cluster'
     <div class="vb-stats"><div><b>${U.length}/${C.n}</b><span>Pods</span></div><div><b>${Math.round(vol).toLocaleString()}</b><span>m³</span></div><div><b>${(2*r).toFixed(1)}</b><span>m high</span></div><div><b>${env?Math.round(vol/env*100):0}%</b><span>filled</span></div></div>
     ${U.length<C.n?`<p class="vb-hint warn">Only ${U.length} of ${C.n} pods fit. Tick more shapes, save smaller ones, or lower the gap.</p>`:''}${Object.keys(PODS).filter(t=>(W2[t]||0)>0&&!cluPieces().some(pc=>pc.type===t)).map(t=>`<p class="vb-hint warn">No ${PODS[t].label} shapes are ticked, so none are in.</p>`).join('')}
     <h3>Pieces: saved shapes</h3><ul class="vb-list">${all.map(e=>{const used=(C.counts||{})[e.name]||0;return`<li><label class="vb-chk" style="margin:0"><input type="checkbox" data-use="${esc(e.name)}" ${(C.use||{})[e.name]!==false?'checked':''}> ${podDot(podOf(e))}${esc(e.name)}</label><span style="color:var(--mute);font-size:12px">${PODS[podOf(e)].label}</span><b style="color:${used?'#6CFFAE':'#55545a'};font-size:12px">${used?'× '+used:'–'}</b></li>`}).join('')}</ul>
-    <p class="vb-hint">A cluster only uses saved shapes. Save your own in Unit → Saved shapes and they appear here. Add the cluster to the plot from Network → Add → "The cluster".</p>`;
+    <p class="vb-hint">A cluster only uses saved shapes. Save your own in Unit → Saved shapes and they appear here. Add the cluster to the plot from Network → Add → "The cluster".</p>
+    <h3>Saved clusters</h3><div class="vb-n" style="gap:4px"><input id="vb-cname" type="text" placeholder="Cluster ${savedClu.length+1}" style="flex:1;min-width:0;background:transparent;border:1px solid #3a3a3f;color:inherit;padding:4px 6px;font:inherit"><button id="vb-csave">Save</button></div>
+    ${savedClu.length?`<ul class="vb-list">${savedClu.map((c,i)=>`<li><span style="flex:1">${esc(c.name)} <span style="color:#77767A">· ${(c.clu.units||[]).length} pods</span></span><button data-cl="${i}">Load</button><button data-cdel="${i}" aria-label="Delete ${esc(c.name)}">×</button></li>`).join('')}</ul>`:''}
+    <p class="vb-hint">${whereSaved()}</p>`;
   const again=()=>{makeCluster();draw();text();save();autoCentre()};
   box.querySelectorAll('[data-w]').forEach(bt=>bt.onclick=()=>{const t=bt.dataset.w,W3=cluWant(),tot=Object.values(W3).reduce((a,b)=>a+b,0)+(+bt.dataset.d);if(tot>60&&+bt.dataset.d>0)return;W3[t]=clamp((W3[t]||0)+(+bt.dataset.d),0,40);again()});
   $('vb-cg').oninput=()=>{C.gap=+$('vb-cg').value;$('vb-cg-v').textContent=C.gap+' m'};$('vb-cg').onchange=again;
@@ -1335,7 +1342,10 @@ function renderClu(){const box=$('vb-clu');if(!box)return;if(st.mode!=='cluster'
     $('vb-cbw').oninput=()=>{C.bridgeW=+$('vb-cbw').value;$('vb-cbw-v').textContent=C.bridgeW+' m'};$('vb-cbw').onchange=()=>{draw();save()};
     $('vb-cpeople').onchange=()=>{st.show.people=$('vb-cpeople').checked;const lb=document.querySelector('[data-l=people]');if(lb)lb.checked=st.show.people;draw();save()}}
   $('vb-cfit').onchange=()=>{C.fit=$('vb-cfit').checked;again()};
-  $('vb-cnew').onclick=()=>{C.seed++;again()}}
+  $('vb-cnew').onclick=()=>{C.seed++;again()};
+  $('vb-csave').onclick=()=>{if(!U.length)return;const name=$('vb-cname').value.trim()||'Cluster '+(savedClu.length+1);savedClu.push({name,time:new Date().toISOString(),clu:clone(C)});storeClu();renderClu()};
+  box.querySelectorAll('[data-cl]').forEach(b=>b.onclick=()=>{const c=savedClu[+b.dataset.cl];if(!c)return;st.clu=clone(c.clu);if(st.clu.route&&!st.clu.route.pieces)delete st.clu.route;draw();text();renderClu();save();autoCentre()});
+  box.querySelectorAll('[data-cdel]').forEach(b=>b.onclick=()=>{savedClu.splice(+b.dataset.cdel,1);storeClu();renderClu()})}
 /* the cluster on the plot: centred on p, every cell inside the curb, clear of the site and the network */
 function clusterAt(p,z=0){const U=st.clu.units.map(u=>({...clone(u),pos:[u.pos[0]+p[0],u.pos[1]+p[1],u.pos[2]+z]}));
   const low=U.filter(u=>baseOf(u)<z+.05),sup=z>.05&&low.length?low.reduce((a,u)=>a+roofSupport(levelPts(u.C[0].F.map(f=>f.v.map(i=>[u.V[i][0]+u.pos[0],u.V[i][1]+u.pos[1],u.V[i][2]+u.pos[2]])),z+.02),z),0)/low.length:1;

@@ -20,7 +20,7 @@ Interface sounds (twist, fill, page changes) are synthesised in the browser and 
 You need Python (or any static file server) and an internet connection, because Three.js is loaded from a CDN. Opening the HTML by double-click does not work. Serve the folder instead:
 
 ```bash
-python3 serve.py   # or: python -m http.server 8765 (no speaker volume control)
+python3 serve.py   # or: python -m http.server 8765 (no speaker volume control, data stays in the browser only)
 ```
 
 Then open http://127.0.0.1:8765/sound-sponge-lab-v03.html
@@ -31,7 +31,8 @@ Then open http://127.0.0.1:8765/sound-sponge-lab-v03.html
 sound-sponge-lab-v03.html   main page: layout, styling, navigation (SECTIONS and ORDER)
 cover.js                    cover page
 arduino-link.js             Web Serial link to pod_pair_test.ino ("Grid test")
-test-db.js                  local IndexedDB of finished tests
+test-db.js                  local IndexedDB of finished tests (copied to the database by serve.py)
+store.js                    keeps saved data in serve.py's SQLite database (sound-syntax.db, not in git) as well as the browser
 grid-serial.js              Web Serial link to grid_monitor.ino (JSON lines) + simulator
 grid-data.js                live grid state: smoothing, baseline, clipping, history, CSV
 grid-page.js                "Live grid" page: the 3 x 3 receivers in their real positions
