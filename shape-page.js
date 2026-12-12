@@ -45,10 +45,11 @@ const zigDepth=a=>ZIG.period/2/Math.tan((a==null?ZIG.fold:a)*Math.PI/360);
 
 /* ---------------------------------------------------------------- state: joints V, cells C = [{F:[{v:[joint ids], skin}]}] */
 const KEY='sound-syntax-voronoi-v2',SKEY='sound-syntax-voronoi-saved-v1';
-const st={storey:2.5,minClear:2.2,snap:true,items:[],add:'person',rot:0,rise:3,nf:10,seed:1,tool:'grow',h:.5,mat:'foam',shape:'flat',steep:.5,fold:90,turn:0,grow:5,vary:.5,tri:true,lock:true,jit:.4,V:[],C:[]};
+const st={storey:2.5,minClear:2.2,snap:true,items:[],add:'person',rot:0,nf:10,seed:1,tool:'grow',h:.5,mat:'foam',shape:'flat',steep:.5,fold:90,turn:0,grow:5,vary:.5,tri:true,lock:true,jit:.4,V:[],C:[]};
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.V)&&Array.isArray(s.C))Object.assign(st,s);
   else{const o=JSON.parse(localStorage.getItem('sound-syntax-voronoi-v1')||'null');if(o&&Array.isArray(o.V)&&Array.isArray(o.F)){st.V=o.V;st.C=[{F:o.F.map(f=>({v:f.v,skin:f.skin?'fabric':null}))}]}}}catch(e){}
 const toFoam=C=>(C||[]).forEach(c=>c.F.forEach(f=>{if(f.skin==='fabric')f.skin='foam'}));toFoam(st.C);if(st.mat==='fabric')st.mat='foam';if(!['plastic','foam'].includes(st.mat)){st.shape=st.mat.split('-')[0];st.mat=st.mat.split('-')[1]||'foam'}   /* fabric was merged into foam */
+st.items=(st.items||[]).filter(it=>it.type==='person'||it.type==='floor');if(!['person','floor'].includes(st.add))st.add='person';   /* doors, windows and stairs were removed */
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
 let saved=[];try{saved=JSON.parse(localStorage.getItem(SKEY)||'[]')||[]}catch(e){saved=[]}saved.forEach(x=>toFoam(x.C));
 const storeSaved=()=>{try{localStorage.setItem(SKEY,JSON.stringify(saved));return true}catch(e){return false}};
@@ -242,13 +243,12 @@ function draw(){disposeGroup(g);E=edges();const up=new THREE.Vector3(0,1,0),del=
   drawItems();
   if(hover&&hover.type==='face'&&st.C[hover.c]&&st.C[hover.c].F[hover.i])g.add(new THREE.Mesh(fan([[hover.c,hover.i]],false),hiMat))}
 
-/* ---------------------------------------------------------------- building pieces, low poly, in metres: a 1.75 m person, floor slabs
-   (a cell cut level at a height), doors (1.0 x 2.1 m) and windows (1.2 x 1.2 m) on a wall, straight stairs */
-const ITEMS={person:'Person',floor:'Floor',door:'Door',window:'Window',stairs:'Stairs'};
-const RISER=.175,TREAD=.28,SLAB=.2;
+/* ---------------------------------------------------------------- building pieces, low poly, in metres: a 1.75 m person and floor slabs
+   (a cell cut level at a height, with an optional loft opening) */
+const ITEMS={person:'Person',floor:'Floor'};
+const SLAB=.2;
 const im=o=>{const m=new THREE.MeshStandardMaterial(Object.assign({roughness:.8,metalness:0},o));m.shared=true;return m};
-const personMat=im({color:0xE4E4E4}),slabMat=im({color:0x9C9A96}),doorMat=im({color:0x5A5E66,roughness:.5,metalness:.3}),frameMat=im({color:0x2E3136,roughness:.5,metalness:.4}),
-  paneMat=im({color:0xA9D8FF,transparent:true,opacity:.35,roughness:.05,depthWrite:false}),stairMat=im({color:0xB0ADA6});
+const personMat=im({color:0xE4E4E4}),slabMat=im({color:0x9C9A96});
 /* a level cut through a cell: where its poles cross height z, wrapped in a convex outline */
 function section(c,z){const C=st.C[c];if(!C)return[];const pts=[],seen=new Set();
   for(const f of C.F)f.v.forEach((a,k)=>{const b=f.v[(k+1)%f.v.length],key=a<b?a+'|'+b:b+'|'+a;if(seen.has(key))return;seen.add(key);
@@ -261,7 +261,6 @@ const area2=P=>{let a=0;P.forEach((p,k)=>{const q=P[(k+1)%P.length];a+=p[0]*q[1]
 const box=(w,d,h,m,x,y,z)=>{const b=new THREE.Mesh(new THREE.BoxGeometry(w,d,h),m);b.position.set(x,y,z);return b};
 /* a group in metres, placed and turned in the frame's space */
 const placed=(p,rot)=>{const g2=new THREE.Group();g2.position.copy(T(p));g2.scale.setScalar(K);if(rot)g2.rotation.z=rot*Math.PI/180;return g2};
-const basisGroup=(p,u,n)=>{const g2=new THREE.Group(),m=new THREE.Matrix4().makeBasis(new THREE.Vector3(...u),new THREE.Vector3(...n),new THREE.Vector3(0,0,1));g2.quaternion.setFromRotationMatrix(m);g2.position.copy(T(p));g2.scale.setScalar(K);return g2};
 let itemMeshes=[],selI=null;   /* selI: floor picked with Shift + click in Add */
 const slabSel=im({color:0xFF9A4D,emissive:0x552200}),slabWarn=im({color:0xC0392B,emissive:0x330000}),
   railGlass=im({color:0xA9D8FF,transparent:true,opacity:.3,roughness:.05,depthWrite:false}),railSteel=im({color:0xB7BDC4,roughness:.38,metalness:.55});
@@ -291,33 +290,22 @@ function drawItems(){itemMeshes=[];
       g2=new THREE.Group();g2.scale.setScalar(K);const m=new THREE.Mesh(new THREE.ExtrudeGeometry(sh,{depth:SLAB,bevelEnabled:false}),idx===selI?slabSel:tight(it)?slabWarn:slabMat);m.position.z=it.z-SLAB;g2.add(m);
       if(edge){const[a,b]=edge,L=Math.hypot(b[0]-a[0],b[1]-a[1]),ang=Math.atan2(b[1]-a[1],b[0]-a[0]),r=new THREE.Group();r.position.set((a[0]+b[0])/2,(a[1]+b[1])/2,it.z);r.rotation.z=ang;
         r.add(box(L,.02,RAIL-.05,railGlass,0,0,(RAIL-.05)/2),box(L,.05,.05,railSteel,0,0,RAIL));const posts=Math.max(2,Math.ceil(L/1.5)+1);for(let k=0;k<posts;k++)r.add(box(.04,.04,RAIL,railSteel,-L/2+L*k/(posts-1),0,RAIL/2));g2.add(r)}}
-    else if(it.type==='door'){g2=basisGroup(it.p,it.u,it.n);g2.add(box(1.0,.05,2.1,doorMat,0,0,1.05),box(.06,.09,2.16,frameMat,-.53,0,1.08),box(.06,.09,2.16,frameMat,.53,0,1.08),box(1.12,.09,.06,frameMat,0,0,2.13),box(.04,.08,.04,frameMat,.38,.05,1.05))}
-    else if(it.type==='window'){g2=basisGroup(it.p,it.u,it.n);g2.add(box(1.2,.02,1.2,paneMat,0,0,0),box(1.3,.08,.06,frameMat,0,0,.63),box(1.3,.08,.06,frameMat,0,0,-.63),box(.06,.08,1.3,frameMat,-.63,0,0),box(.06,.08,1.3,frameMat,.63,0,0),box(.04,.06,1.2,frameMat,0,0,0))}
-    else if(it.type==='stairs'){g2=placed(it.p,it.rot);const n=Math.max(1,Math.round((it.rise||3)/RISER)),r=(it.rise||3)/n;
-      for(let k=0;k<n;k++)g2.add(box(TREAD,1.0,(k+1)*r,stairMat,(k+.5)*TREAD,0,(k+1)*r/2))}
     if(!g2)return;g2.traverse(o=>{if(o.isMesh){o.userData.item=idx;itemMeshes.push(o)}});g.add(g2)})}
 /* heights you can stand on in a cell: the ground and its floors */
-const levelsIn=c=>[0,...st.items.filter(it=>it.type==='floor'&&it.c===c).map(it=>it.z)];
 function placeItem(e){const t=st.add;
-  if(t==='person'||t==='stairs'){const hit=ray.intersectObjects(itemMeshes.filter(m=>st.items[m.userData.item].type==='floor'));let p;
+  if(t==='person'){const hit=ray.intersectObjects(itemMeshes.filter(m=>st.items[m.userData.item].type==='floor'));let p;
     if(hit.length){const q=view.root.worldToLocal(hit[0].point.clone());p=[r4(q.x/K),r4(q.y/K),st.items[hit[0].object.userData.item].z]}
     else{const w=new THREE.Vector3();if(!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),0),w))return null;const q=view.root.worldToLocal(w);p=[r4(q.x/K),r4(q.y/K),0]}
-    keep();st.items.push(t==='person'?{type:t,p,rot:st.rot}:{type:t,p,rot:st.rot,rise:st.rise});return true}
+    keep();st.items.push({type:t,p,rot:st.rot});return true}
   const h=find(e,['face']);if(!h)return null;const hit=ray.intersectObject(pick);if(!hit.length)return null;
   const q=view.root.worldToLocal(hit[0].point.clone()),P=[q.x/K,q.y/K,q.z/K],v=st.C[h.c].F[h.i].v,n=normalOf(v);
   if(t==='floor'){const z=snapZ(P[2],h.c);if(z<=0)return'Floors go above the ground: click higher up a wall.';if(section(h.c,z).length<3)return'That cell has no level there.';keep();st.items.push({type:'floor',c:h.c,z:r4(z),open:0,seed:1});return true}
-  if(Math.abs(n[2])>.7)return'Doors and windows go on walls, not on floors or roofs.';
-  const u=unit(cross([0,0,1],n)),nn=unit(cross(u,[0,0,1]));
-  if(t==='door'){const lv=levelsIn(h.c).filter(z=>z<=P[2]+.01),z=lv.length?Math.max(...lv):0,base=P[2]-z<2.3?z:P[2]-1.05;
-    keep();st.items.push({type:'door',p:[r4(P[0]+n[0]*.03),r4(P[1]+n[1]*.03),r4(base)],u:u.map(r4),n:nn.map(r4)});return true}
-  keep();st.items.push({type:'window',p:[r4(P[0]+n[0]*.03),r4(P[1]+n[1]*.03),r4(P[2])],u:u.map(r4),n:nn.map(r4)});return true}
+  return null}
 const clearTxt=it=>{const c=clear(it),w=v=>v<st.minClear?`<span style="color:#FF5A5A">${v.toFixed(2)} m</span>`:`${v.toFixed(2)} m`;return`Clear below ${w(c.below)} · above ${w(c.above)} (at the highest point)${tight(it)?`<br><span style="color:#FF5A5A">Under ${st.minClear} m clear</span>`:''}`};
 function itemTip(i){const it=st.items[i];if(!it)return'';
   if(it.type==='person')return'<b>Person</b>1.75 m tall';
   if(it.type==='floor')return`<b>Floor in cell ${it.c+1}</b>${it.z.toFixed(2)} m up · ${area2(floorShape(it).P).toFixed(1)} m²${it.open>0?` · ${Math.round(it.open*100)}% open (loft)`:''}<br>${clearTxt(it)}`;
-  if(it.type==='door')return'<b>Door</b>1.0 × 2.1 m';
-  if(it.type==='window')return'<b>Window</b>1.2 × 1.2 m glass';
-  const n=Math.max(1,Math.round((it.rise||3)/RISER));return`<b>Stairs</b>${n} risers of ${((it.rise||3)/n*100).toFixed(1)} cm · ${(n*TREAD).toFixed(2)} m long · rises ${(it.rise||3).toFixed(1)} m`}
+  return''}
 
 /* ---------------------------------------------------------------- pointer */
 const tip=document.createElement('div');tip.className='vb-tip';tip.hidden=true;stage.appendChild(tip);
@@ -399,7 +387,7 @@ style.textContent=`.vb-tip{position:absolute;z-index:5;max-width:300px;backgroun
 document.head.appendChild(style);
 const HINT={add:'',grow:'Click an outside face to grow a new cell from it. The two cells share that face.',poke:'Click a face to pull a joint out of it. It turns into triangles.',line:'Click two joints on the same face to add a pole between them.',
   move:'Click a joint to select it and move it with the arrow keys, or drag it. Joints on the ground slide along it.',skin:'Click a face to put this skin on it (again to take it off). Shift + click faces to select them, then change their skin and steepness live. Esc clears.',remove:'Click a pole to remove it: its two faces become one. Click a joint to remove it: its poles reconnect to the nearest joint.'};
-const ADDHINT={person:'Click the ground or a floor to stand a 1.75 m person there.',floor:'Click a wall of a cell near the height you want a floor. It fills the cell, level, snapped to a whole storey. Red means too little clear height. Shift + click a floor to set its height or cut a loft opening.',door:'Click a wall to put a door there. It sits on the ground or the floor below.',window:'Click a wall to put a window centred where you click.',stairs:'Click the ground or a floor to start a stair. It climbs in the Turn direction.'};
+const ADDHINT={person:'Click the ground or a floor to stand a 1.75 m person there.',floor:'Click a wall of a cell near the height you want a floor. It fills the cell, level, snapped to a whole storey. Red means too little clear height. Shift + click a floor to set its height or cut a loft opening.'};
 function hint(warn){if(!warn&&st.tool==='add'&&selI!=null&&st.items[selI]){const el=$('vb-hint');if(el){el.className='vb-hint';el.innerHTML=`<b style="color:#FF9A4D">Floor selected</b>. Height moves it live; it keeps filling the cell. Click away or Esc to let go.`}return}
   if(!warn&&st.tool==='add'){const el=$('vb-hint');if(el){el.className='vb-hint';el.textContent=ADDHINT[st.add]+' Remove takes pieces away.'}return}if(!warn&&st.tool==='skin'&&selF.length){const el=$('vb-hint');if(el){el.className='vb-hint';el.innerHTML=`<b style="color:#FF9A4D">${selF.length} face${selF.length>1?'s':''} selected</b>. Material, shape and steepness change ${selF.length>1?'them':'it'} live. Shift + click to add or drop a face, Esc to clear.`}return}
 if(!warn&&st.tool==='move'&&selJ!=null&&st.V[selJ]){const p=st.V[selJ],el=$('vb-hint');if(el){el.className='vb-hint';el.innerHTML=`<b style="color:#FF9A4D">Joint ${selJ+1}</b> · x ${p[0].toFixed(2)} · y ${p[1].toFixed(2)} · z ${p[2].toFixed(2)} m<br>← → ↑ ↓ move it across, Shift + ↑ ↓ moves it up or down. 10 cm a press, hold Alt for 1 cm. Esc lets go.`}return}
@@ -449,12 +437,12 @@ function renderOpts(){const box=$('vb-opts');if(!box)return;
     $('vb-fdel').onclick=()=>{keep();st.items.splice(selI,1);selI=null;changed();renderOpts()};return}
   if(st.tool==='add'){box.innerHTML=`<div class="vb-seg" id="vb-items">${Object.entries(ITEMS).map(([k,l])=>`<button data-v="${k}" aria-pressed="${k===st.add}">${l}</button>`).join('')}</div>`+
       (st.add==='floor'?slider('vb-sty','Storey',2.2,4.5,.1,st.storey,' m')+slider('vb-min','Min clear',1.8,3.2,.1,st.minClear,' m')+`<label class="vb-chk"><input type="checkbox" id="vb-snap" ${st.snap?'checked':''}> Snap floors to whole storeys</label>`:'')+
-      (st.add==='person'||st.add==='stairs'?slider('vb-rot','Turn',0,345,15,st.rot,'°'):'')+(st.add==='stairs'?slider('vb-rise','Rise',.5,6,.25,st.rise,' m'):'');
+      (st.add==='person'?slider('vb-rot','Turn',0,345,15,st.rot,'°'):'');
     $('vb-items').querySelectorAll('button').forEach(b=>b.onclick=()=>{st.add=b.dataset.v;renderOpts();hint();save()});
     if($('vb-sty')){$('vb-sty').oninput=()=>{st.storey=+$('vb-sty').value;$('vb-sty-v').textContent=st.storey+' m';save()};
       $('vb-min').oninput=()=>{st.minClear=+$('vb-min').value;$('vb-min-v').textContent=st.minClear+' m';draw();save()};$('vb-snap').onchange=()=>{st.snap=$('vb-snap').checked;save()}}
     if($('vb-rot'))$('vb-rot').oninput=()=>{st.rot=+$('vb-rot').value;$('vb-rot-v').textContent=st.rot+'°';save()};
-    if($('vb-rise'))$('vb-rise').oninput=()=>{st.rise=+$('vb-rise').value;$('vb-rise-v').textContent=st.rise+' m';save()};return}
+    return}
   if(st.tool==='poke'){box.innerHTML=slider('vb-h','In / out',-1,1.5,.05,st.h);$('vb-h').oninput=()=>{st.h=+$('vb-h').value;$('vb-h-v').textContent=st.h;save()};return}
   if(st.tool==='skin'){const k=skinKey(st.shape,st.mat),sk=SKINS[k];
     box.innerHTML=`<div class="vb-seg" id="vb-mats">${[['plastic','Plastic','#EFEDE8'],['foam','Foam','#E6E0D0'],['glass','Glass','#A9D8FF']].map(([v,l,c])=>`<button data-v="${v}" aria-pressed="${v===st.mat}"${v==='foam'?' title="Tested as foam; drawn as fiberglass cloth"':''}><i class="vb-sw" style="background:${c}"></i>${l}</button>`).join('')}</div>
@@ -477,14 +465,14 @@ function renderStats(){const box=$('vb-stats');if(!box)return;const L=E.map(e=>l
   <span>Poles</span> ${L.length?`${Math.min(...L).toFixed(2)} to ${Math.max(...L).toFixed(2)} m · ${L.reduce((a,b)=>a+b,0).toFixed(1)} m of steel`:'none'}<br>
   <span>Ground</span> ${st.V.filter((p,i)=>onGround(i)).length} joints with base plates<br>
   <span>Faces</span> ${Object.keys(sides).sort((a,b)=>a-b).map(n=>`${sides[n]} × ${n} sides`).join(' · ')}<br>
-  <span>Floors</span> ${(()=>{const fl=st.items.filter(i=>i.type==='floor');return fl.length?`${fl.length} · ${fl.reduce((a,i)=>a+area2(floorShape(i).P),0).toFixed(0)} m²${fl.some(tight)?` · <span style="color:#FF5A5A">${fl.filter(tight).length} under ${st.minClear} m clear</span>`:''}`:'none'})()} · <span>pieces</span> ${['person','door','window','stairs'].map(t=>[t,st.items.filter(i=>i.type===t).length]).filter(x=>x[1]).map(([t,n])=>`${n} ${ITEMS[t].toLowerCase()}${n>1&&t!=='stairs'?'s':''}`).join(' · ')||'none'}<br>
+  <span>Floors</span> ${(()=>{const fl=st.items.filter(i=>i.type==='floor');return fl.length?`${fl.length} · ${fl.reduce((a,i)=>a+area2(floorShape(i).P),0).toFixed(0)} m²${fl.some(tight)?` · <span style="color:#FF5A5A">${fl.filter(tight).length} under ${st.minClear} m clear</span>`:''}`:'none'})()} · <span>pieces</span> ${['person'].map(t=>[t,st.items.filter(i=>i.type===t).length]).filter(x=>x[1]).map(([t,n])=>`${n} ${ITEMS[t].toLowerCase()}${n>1&&t!=='stairs'?'s':''}`).join(' · ')||'none'}<br>
   <span>Skins</span> ${Object.keys(skins).length?Object.entries(skins).map(([k,n])=>`${n} ${SKINS[k].label.toLowerCase()}`).join(' · '):'none'}</p>`}
 function saveShape(){const el=$('vb-name'),name=(el.value||'').trim()||'Shape '+(saved.length+1);
   saved.unshift({name,time:new Date().toISOString(),V:st.V,C:st.C,items:st.items});saved=saved.slice(0,40);if(!storeSaved()){saved.shift();hint('Not saved: this browser is out of space.');return}el.value='';renderSaved()}
 let armed=-1;
 function renderSaved(){const box=$('vb-list');if(!box)return;
   box.innerHTML=saved.length?saved.map((s,i)=>`<li><button class="ld" data-i="${i}">${esc(s.name)}<small>${s.C.length} cell${s.C.length>1?'s':''} · ${new Date(s.time).toLocaleDateString()}</small></button><span></span><button class="dl${armed===i?' arm':''}" data-del="${i}" aria-label="Delete ${esc(s.name)}">${armed===i?'Delete?':'✕'}</button></li>`).join(''):'<li style="color:var(--mute);display:block">No saved shapes yet.</li>';
-  box.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{const s=saved[+b.dataset.i];keep();st.V=JSON.parse(JSON.stringify(s.V));st.C=JSON.parse(JSON.stringify(s.C));st.items=JSON.parse(JSON.stringify(s.items||[]));selA=null;hover=null;changed()});
+  box.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{const s=saved[+b.dataset.i];keep();st.V=JSON.parse(JSON.stringify(s.V));st.C=JSON.parse(JSON.stringify(s.C));st.items=JSON.parse(JSON.stringify(s.items||[])).filter(it=>it.type==='person'||it.type==='floor');selA=null;hover=null;changed()});
   box.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{const i=+b.dataset.del;if(armed!==i){armed=i;renderSaved();return}armed=-1;saved.splice(i,1);storeSaved();renderSaved()})}
 function exportObj(){let s='# Sound Syntax Voronoi builder, metres, z up\n';st.V.forEach(p=>s+=`v ${p[0]} ${p[1]} ${p[2]}\n`);
   E.forEach(e=>s+=`l ${e.a+1} ${e.b+1}\n`);st.C.forEach((c,ci)=>{s+=`g cell_${ci+1}\n`;c.F.forEach(f=>s+=`f ${f.v.map(i=>i+1).join(' ')}\n`)});
