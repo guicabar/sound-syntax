@@ -468,7 +468,9 @@ const drag={down:e=>(st.mode==='network'?netDrag:st.mode==='cluster'?cluDrag:uni
 /* ---------------------------------------------------------------- panel */
 const style=document.createElement('style');
 style.textContent=`.vb-tip{position:absolute;z-index:5;max-width:300px;background:rgba(6,6,8,.94);border:1px solid #3a3a40;padding:8px 10px;font-size:12px;line-height:1.45;color:#cfcec8;pointer-events:none}
-.vb-tip[hidden]{display:none}.vb-tip b{display:block;color:#fff;font-size:12.5px;margin-bottom:2px}.vb-tip small{color:#77767A}
+.vb-tip[hidden]{display:none}.vb-help>span:first-child::after,.vb-chk.vb-help::after{content:' ⓘ';color:#77767A;font-size:10px}
+.vb-tut{position:absolute;z-index:6;left:24px;bottom:24px;width:min(380px,calc(100% - 48px));background:rgba(6,6,8,.96);border:1px solid #F2F1EC;padding:14px 16px;color:#cfcec8;font-size:13px;line-height:1.5}.vb-tut[hidden]{display:none}.vb-tut>b{display:block;color:#fff;font-size:15px;margin:2px 0 6px}.vb-tut p b{color:#fff}.vb-tut small{color:#77767A;letter-spacing:.1em}.vb-tut p{margin:0 0 10px}
+.vb-tip b{display:block;color:#fff;font-size:12.5px;margin-bottom:2px}.vb-tip small{color:#77767A}
 .vb-seg{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 8px}.vb-seg button{border:1px solid #2a2a30;padding:7px 10px;font-size:11px;letter-spacing:.08em;color:#cfcec8}
 .vb-seg button[aria-pressed="true"]{background:#F2F1EC;color:#000;border-color:#F2F1EC;font-weight:700}.vb-seg button:hover{border-color:#fff}
 .vb-n{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mute);margin-bottom:8px}.vb-n b{font:700 15px var(--wide);color:#fff;min-width:24px;text-align:center}.vb-n button{border:1px solid #2a2a30;padding:2px 9px;font-size:14px}
@@ -505,6 +507,61 @@ const TOOLS={   /* in order of use: the everyday tools first */
   add:{name:'Add',svg:'<circle cx="8" cy="3" r="1.6"/><path d="M8 5v5M5.2 7h5.6M8 10l-2 4.5M8 10l2 4.5"/>',tip:'Click the ground or a floor to stand a 1.75 m person there, or click a wall to add a floor slab that fills the cell at a storey height.'},
   remove:{name:'Remove',svg:'<path d="M3 4.5h10M6.3 4.5V3h3.4v1.5M4.4 4.5l.7 9h5.8l.7-9"/>',tip:'Click a pole (its two faces join into one), a joint (its poles reconnect to the nearest joint), or a person or floor to delete it.'}};
 const ticon=d=>`<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+
+/* help on every control (user): title|text, by element id (or id:data-v for a button in a group). Put on the control (or
+   its slider row / tick box label) whenever the panel is drawn, unless it already has its own; an ⓘ marks rows that have it */
+const HELP={
+ 'vb-mode:unit':'Unit|Design one pod: its cells, skins, floors and people.','vb-mode:cluster':'Cluster|Pack saved pods into a dodecahedron, with even voids and a walkable path.','vb-mode:network':'Network|Place units and clusters on the Poblenou plot, or generate them.',
+ 'vb-new':'New cell|A fresh random cell that follows the rules (flat floor, headroom, size). Undo brings the old one back.','vb-undo':'Undo|Steps back one change.',
+ 'vb-mirror':'Mirror|Copies the whole frame across a vertical plane and joins the copy to it.','vb-jit':'Jitter|Moves every joint a little at random, by up to Jitter metres.','vb-j':'Jitter|How far Jitter moves each joint, at most.',
+ 'vb-lock':'Keep ground joints on the ground|Joints on the ground stay there when you move or jitter them, so the floor stays flat.',
+ 'vb-obj':'Export OBJ|Joints, poles and faces as an .obj file to open in Rhino.','vb-png':'Export PNG|The drawing area as a high-resolution picture, with dimensions if they are on.','vb-svg':'Export SVG|Linework for Illustrator; save as PDF from there.',
+ 'vb-dimchk':'Dimensions|Shows lengths and heights on the drawing.','vb-centre':'Centre (F)|Flies the camera to the middle of what you are working on.','vb-auto':'Centre on new shapes|Re-centres the camera when you make or load a shape or a cluster.',
+ 'vb-secax':'Section direction|Which way the section cuts through the shape.','vb-sp':'Cut at|Where the section cuts, from one side (0) to the other (1).',
+ 'vb-g':'Length|How far a grown cell reaches out from the face you click.','vb-v':'Variation|How much grown cells vary in shape: 0 is regular, 1 is wild.','vb-tri':'Triangulate the new cell|Splits the new cell\'s faces into triangles, for a faceted look.',
+ 'vb-h':'In / out|How far Poke pushes a face: below 0 pulls it in, above 0 pushes it out.','vb-st':'Steepness|How deep the convex or concave skin bulges.','vb-fa':'Fold angle|The angle of each zigzag fold: 90° is square, smaller is sharper.','vb-fr':'Fold turn|Turns the direction the zigzag folds run across the face.',
+ 'vb-unskin':'Remove skin from selected|Takes the skin off the faces you Shift-clicked.',
+ 'vb-sty':'Storey|The height from one floor to the next.','vb-min':'Min clear|The headroom a floor needs above it: lofts lower than this are not allowed.','vb-snap':'Snap floors to whole storeys|New floors go at whole storeys above the ground floor.',
+ 'vb-rot':'Turn|Which way the person or tree you place faces.','vb-fz':'Height|The height of the selected floor.','vb-fo':'Opening|How much of the floor is cut open, as a loft or a void with a glass railing.',
+ 'vb-fseed':'Shuffle opening|Cuts the floor opening in a new direction.','vb-fdel':'Delete floor|Removes the selected floor and what stands on it.',
+ 'vb-vol':'Volume|The size of new cells in cubic metres; their proportions are kept.',
+ 'vb-even':'Even|How regular new cells are: 1 spreads the points evenly, 0 leaves them random.','vb-jag':'Jagged|How sharp and irregular the faces of new cells are.',
+ 'vb-lean':'Lean|Tilts new cells by up to this angle.','vb-ld':'Lean dir|The compass direction new cells lean towards.','vb-roof':'Roof|The roof of new cells: peaked, flat or sloped.','vb-ra':'Roof angle|How steep a peaked or sloped roof is.','vb-rd':'Roof dir|The compass direction a sloped roof faces.',
+ 'vb-mf':'Floor at least|The smallest ground floor a new cell may have.','vb-mw':'Width at least|The narrowest the ground floor may be, so a person fits.',
+ 'vb-ptype':'Pod type|What kind of pod this is (home, collective, nature core...). It sets the colour and how clusters use it.','vb-name':'Name|A name for the shape you save.','vb-save':'Save|Saves the shape in the editor to your library as a new card.',
+ 'vb-libf':'Filter|Shows only one pod type in the library.',
+ 'vb-cg':'Void width|The even gap between pods inside a cluster.','vb-cfit':'Fit pods to each other|Trims each pod to its share of the dodecahedron, so neighbours have parallel walls and even voids, with floors at every storey.',
+ 'vb-cnew':'New cluster|A new random cluster from the same counts.','vb-cms':'Max slope|The steepest the path may climb. Steeper stretches are left out, so the path stops at a pod and starts again.','vb-cbw':'Path width|How wide the path deck is.',
+ 'vb-cpeople':'People|Shows or hides the people.','vb-cname':'Cluster name|A name for the cluster you save.','vb-csave':'Save cluster|Keeps this cluster in Saved clusters, to load again or place on the plot.',
+ 'vb-src':'Add|What a click on the plot, a roof or a unit adds.','vb-gap':'Gap|The clear space kept around every unit, from other units and existing buildings.',
+ 'vb-gn':'Units|How many units Generate makes.','vb-gh':'Max height|How high generated units may go (not used by Clusters).','vb-gs':'Spacing|The extra space between clusters, or between units for Spacious.','vb-gf':'Fill pods|How many library pods go into the gaps after the clusters.',
+ 'vb-gc':'Clear the network first|Starts Generate from an empty plot; untick to add to what is there.','vb-go':'Generate|Runs the chosen method. Press again to stop.',
+ 'vb-nundo':'Undo|Steps back one change to the network.','vb-nclear':'Clear network|Removes every unit (click twice).',
+ 'vb-nms':'Max slope|The steepest the network path may climb.','vb-npw':'Path width|How wide the network path deck is.','vb-npeople':'People|Shows or hides the people.',
+ 'vb-views:persp':'3D|The perspective view you can orbit.','vb-views:axo':'Axo|An axonometric drawing: parallel lines stay parallel.','vb-views:plan':'Plan|Looking straight down.','vb-views:front':'Front|The front elevation.','vb-views:right':'Right|The right side elevation.','vb-views:back':'Back|The back elevation.','vb-views:left':'Left|The left side elevation.','vb-views:section':'Section|Cuts through the shape to show inside; set the cut below.',
+ 'vb-style:dark':'Dark|Dark background, for working.','vb-style:white':'White|White background with dark lines, for drawings and exports.',
+ 'vb-W':'Width (W)|The width of new cells, in metres.','vb-D':'Depth (D)|The depth of new cells, in metres.','vb-H':'Height (H)|The height of new cells, in metres.',
+ 'layer:poles':'Poles|Shows or hides the steel poles.','layer:joints':'Joints|Shows or hides the joints.','layer:skins':'Skins|Shows or hides the skins on the faces.','layer:floors':'Floors|Shows or hides the floors.','layer:people':'People|Shows or hides the people and trees.','layer:paths':'Paths|Shows or hides the walkable path.','layer:grid':'Grid|Shows or hides the ground grid.',
+ 'vb-nname':'Network name|A name for the network you save.','vb-nsave':'Save network|Keeps this network in Saved networks, to load again.'};
+const helpFor=el=>{const g=el.closest&&el.closest('[id]');if(el.dataset&&el.dataset.v!==undefined&&el.parentElement&&el.parentElement.id&&HELP[el.parentElement.id+':'+el.dataset.v])return HELP[el.parentElement.id+':'+el.dataset.v];return el.id?HELP[el.id]:null};
+function applyHelp(root){root.querySelectorAll('[id^="vb-"],[id^="vb-"] > button,input[data-l],input[data-ctx],button[aria-label]').forEach(el=>{let h=helpFor(el);
+    if(!h&&el.dataset.l)h=HELP['layer:'+el.dataset.l];if(!h&&el.dataset.ctx)h=(el.closest('label')||el).textContent.trim()+'|Shows or hides this part of the site model.';if(!h&&el.getAttribute('aria-label'))h=el.getAttribute('aria-label')+'|';if(!h)return;
+  const t=el.type==='range'||el.type==='checkbox'?el.closest('label')||el:el;if(t.dataset.tt)return;t.dataset.tt=h;t.removeAttribute('title');t.classList.add('vb-help')})}
+new MutationObserver(()=>{if(!helpQ){helpQ=true;requestAnimationFrame(()=>{helpQ=false;applyHelp(panel)})}}).observe(panel,{childList:true,subtree:true});let helpQ=false;
+
+/* a short tutorial (user): shown once, the first time the builder opens; ? Tutorial brings it back */
+const TUT=[['Voronoi builder','Three tabs, in order of scale. <b>Unit</b>: design one pod. <b>Cluster</b>: pack pods into a dodecahedron. <b>Network</b>: place units and clusters on the Poblenou plot.'],
+ ['Moving around','Drag to orbit, Shift + drag to pan, scroll to zoom. Press <b>F</b> (or Centre) to fly back to the middle. The views (3D, Plan, Elevations, Section) are under Drawing.'],
+ ['Unit: shape a pod','<b>New cell</b> makes a pod that follows the rules (flat floor, headroom). The tools, in order of use: move joints, grow, poke, skin, add floors and people. Shift + click a face or floor to select it and change it live.'],
+ ['Your library','Pick a pod type, name it and <b>Save</b>. Click a card to load it. Examples can be edited (<b>Save over example</b>, ↺ restores) or hidden (✕).'],
+ ['Cluster','Pick a zone at the top (Neighbourhood, Commercial...) and set its pods. Tick the pieces to use. <b>Fit</b> gives even voids, the path walks past every pod, and <b>Save</b> keeps the cluster.'],
+ ['Network','Pick what to <b>Add</b> and click the plot, a roof or a unit. Or <b>Generate</b>: Clusters builds the clusters of every zone across the plot, then fills the gaps with library pods. Fit, floors, path and Save are below.'],
+ ['Help everywhere','Hover anything marked ⓘ (or any button) for what it does. With serve.py running, everything you save goes into the database.']];
+let tutI=-1;const tutBox=document.createElement('div');tutBox.className='vb-tut';tutBox.hidden=true;stage.appendChild(tutBox);
+function tut(i){tutI=i;if(i<0||i>=TUT.length){tutBox.hidden=true;st.tutDone=true;save();return}const[t,b]=TUT[i];tutBox.hidden=false;
+  tutBox.innerHTML=`<small>${i+1} / ${TUT.length}</small><b>${t}</b><p>${b}</p><div class="vb-seg"><button data-t="skip">${i===TUT.length-1?'Done':'Skip'}</button>${i?'<button data-t="back">Back</button>':''}${i<TUT.length-1?'<button data-t="next" style="background:#F2F1EC;color:#000;border-color:#F2F1EC;font-weight:700">Next</button>':''}</div>`;
+  tutBox.querySelectorAll('[data-t]').forEach(bt=>bt.onclick=()=>tut(bt.dataset.t==='next'?i+1:bt.dataset.t==='back'?i-1:-1))}
+
 /* panel tooltips: any element with data-tt="Title|text" */
 const ptt=document.createElement('div');ptt.className='vb-ptt';ptt.hidden=true;document.body.appendChild(ptt);
 document.addEventListener('mouseover',e=>{const el=e.target.closest&&e.target.closest('[data-tt]');if(!el||!shown){ptt.hidden=true;return}const[t,b]=el.dataset.tt.split('|');ptt.innerHTML=`<b>${t}</b>${b||''}`;ptt.hidden=false;
@@ -527,6 +584,7 @@ function text0(){
   panel.innerHTML=`<h2>Voronoi builder</h2>
   <p class="lead">${st.mode==='network'?'Place units on the plot, each with a void around it.':'Voronoi cells as a steel pole frame. Click to change them.'}</p>
   <div class="vb-seg" id="vb-mode"><button data-v="unit" aria-pressed="${st.mode==='unit'}" data-tt="Unit|Shape one unit: its cells, skins, floors and people.">Unit</button><button data-v="cluster" aria-pressed="${st.mode==='cluster'}" data-tt="Cluster|Pack saved shapes into a dodecahedron (25 by default), with your gap between them.">Cluster</button><button data-v="network" aria-pressed="${st.mode==='network'}" data-tt="Network|Place many units on the real plot, with a gap (void) between them.">Network</button></div>
+  <div class="vb-seg"><button id="vb-tut" data-tt="Tutorial|A short walk through the builder, a step at a time.">? Tutorial</button></div>
   <div id="vb-net"></div><div id="vb-clu"></div>
   <div class="vb-unitonly">
   <h3>Start</h3>
@@ -567,7 +625,7 @@ function text0(){
   <h3>Saved shapes</h3>
   <div class="vb-save"><select id="vb-ptype" aria-label="Pod type" style="background:#000;color:#fff;border:1px solid #3a3a3f;padding:4px;font:inherit;font-size:12px">${Object.entries(PODS).map(([k,v])=>`<option value="${k}"${k===(st.ptype||"quiet")?" selected":""}>${v.label}</option>`).join("")}</select><input id="vb-name" placeholder="Name this shape" maxlength="40"><button id="vb-save">Save</button></div>${st.exFrom&&EX_ORIG.some(e=>e.name===st.exFrom)?`<div class="vb-seg"><button id="vb-saveex" data-tt="Save over the example|Replaces the example &quot;${esc(st.exFrom)}&quot; with what's in the editor (same name and card). Its ↺ button brings the original back." style="background:#F2F1EC;color:#000;border-color:#F2F1EC;font-weight:700">Save over example: ${esc(st.exFrom)}</button></div>`:''}<div class="vb-lib-f" id="vb-libf"></div><div class="vb-grid" id="vb-list"></div></div>`;
   panel.querySelectorAll('.vb-unitonly').forEach(d=>d.hidden=st.mode!=='unit');renderClu();
-  $('vb-mode').querySelectorAll('button').forEach(b=>b.onclick=()=>setMode(b.dataset.v));renderNet();
+  $('vb-mode').querySelectorAll('button').forEach(b=>b.onclick=()=>setMode(b.dataset.v));$('vb-tut').onclick=()=>tut(0);renderNet();
   panel.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{const n=clamp(st.nf+ +b.dataset.n,4,24);if(n===st.nf)return;st.nf=n;const u=undo.slice();keep();const last=undo.pop();fresh();undo=u.concat([last]);text()});   /* same seed: one cut more or less; Undo brings back what was there */
   $('vb-new').onclick=()=>{st.seed++;fresh()};
   panel.querySelectorAll('[data-fold]').forEach(d=>d.ontoggle=()=>{st.ui=Object.assign({},st.ui,{[d.dataset.fold]:d.open});save()});
@@ -1506,8 +1564,8 @@ function addCluster(p,z=0){const SU=srcUnits();if(!SU.length)return'Make a clust
 /* ---------------------------------------------------------------- page */
 if(!st.V.length||!st.C.length)newCell();
 PAGES.shape={view,drag,
-  show(){shown=true;draw();text();setView(st.vmode);applyStyle()},
-  hide(){shown=false;ctxGroup.visible=false;selJ=null;ptt.hidden=true;tip.hidden=true;hudB.textContent='';renderer.clippingPlanes=[];view.scene.background=null;document.body.classList.remove('vb-white');dimSvg.innerHTML='';if(dragging){dragging=null;view.controls.enabled=true}},
+  show(){shown=true;draw();text();setView(st.vmode);applyStyle();if(!st.tutDone&&tutI<0)tut(0)},
+  hide(){shown=false;tutBox.hidden=true;tutI=-1;ctxGroup.visible=false;selJ=null;ptt.hidden=true;tip.hidden=true;hudB.textContent='';renderer.clippingPlanes=[];view.scene.background=null;document.body.classList.remove('vb-white');dimSvg.innerHTML='';if(dragging){dragging=null;view.controls.enabled=true}},
   trackers(){return[]},
   tick(){stepFly();fitOrtho();if(st.mode==='unit')drawDims();else dimSvg.innerHTML=''}};
 resize();
