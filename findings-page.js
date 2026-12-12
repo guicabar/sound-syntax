@@ -51,7 +51,7 @@ async function load(){try{const d=await db();tests=await new Promise((res,rej)=>
 let tests=[],loaded=false;
 
 const DEF={map:'phase',measure:'above',off:[],geo:[],mat:[],src:[],koff:[],mics:['mid','far'],bgPhase:false,
-  smooth:.85,depth:1.1,glow:.85,width:1.6,haze:0,mist:1,dust:.6,grain:1,drift:false,grid:true,gfill:false,ratio:'screen',plan:false,colors:{},theme:'brand',xlab:'text',ringAvg:false,layout:'sheet',ocol:'facade',oz:'facade',ui:'build',chartName:'',chartDirty:false,vmap:'sweep',
+  smooth:.85,depth:1.1,glow:.85,width:1.6,haze:0,mist:1,dust:.6,grain:1,drift:false,grid:true,gV:true,gH:true,gVB:false,gDash:false,gStr:1,gW:1,gN:5,gfill:false,ratio:'screen',plan:false,colors:{},theme:'brand',xlab:'text',ringAvg:false,layout:'sheet',ocol:'facade',oz:'facade',ui:'build',chartName:'',chartDirty:false,vmap:'sweep',
   chart:{y:'red',rec:'far',x:'facade',by:'none',f:{tone:[],facade:[],material:[],gap:[],angle:[],src:[]},vals:true,view:'flat'},gname:'',gdesc:'',gdirty:false,poiAuto:true,poiMine:true,poiLinks:true,colour:'white',same:false,axes:true,spin:false,cols:3,bg:'black',scale:2,yaw:.45,pitch:-.25,zoom:1};
 let st={...DEF};
 try{const o=JSON.parse(localStorage.getItem(KEY)||'null');if(o){if(o.width===.8&&o.glow===.45){delete o.width;delete o.glow}if(o.depth===.6)delete o.depth;st=Object.assign(st,o)}}catch(e){}   /* the old thin defaults give way to the new ones */
@@ -64,7 +64,7 @@ const saveMarks=()=>{try{localStorage.setItem(MKEY,JSON.stringify(marks))}catch(
 const GKEY='sound-syntax-findings-graphs-v1';let graphs=[];
 try{graphs=JSON.parse(localStorage.getItem(GKEY)||'[]')||[]}catch(e){graphs=[]}
 const saveGraphs=()=>{try{localStorage.setItem(GKEY,JSON.stringify(graphs))}catch(e){}};
-const GFIELDS=['map','measure','koff','mics','bgPhase','smooth','geo','mat','src','off','layout','ocol','oz','colour','depth','glow','width','haze','mist','dust','grain','grid','same','axes','poiAuto','poiMine','poiLinks','yaw','pitch','zoom','cols','bg','spin','drift','plan','vx','theme','xlab','ringAvg','colors','gfill','ratio'];
+const GFIELDS=['map','measure','koff','mics','bgPhase','smooth','geo','mat','src','off','layout','ocol','oz','colour','depth','glow','width','haze','mist','dust','grain','grid','same','axes','poiAuto','poiMine','poiLinks','yaw','pitch','zoom','cols','bg','spin','drift','plan','vx','theme','xlab','ringAvg','colors','gfill','ratio','gV','gH','gVB','gDash','gStr','gW','gN'];
 const ALL={geo:[],mat:[],src:[],off:[],koff:[]};
 /* starters, drafted: standard ones read like plain charts (flat, front-on, grid, little mist); experimental ones are for pictures */
 const STD={depth:0,yaw:0,pitch:0,zoom:1,glow:1,width:1.6,haze:0,mist:.5,dust:.2,grain:1,grid:true,axes:true,same:true,poiLinks:true,spin:false,drift:false};
@@ -281,7 +281,7 @@ const YHELP={above:'What the receiver heard minus the room with the speaker sile
   red:'Level of the matching bare test (same spacers, latest) minus this level, same tone and receiver. Positive = quieter than bare pods. Bare tests themselves are left out.',
   drop:'Middle receiver level minus far receiver level, same tone and round: how much the sound faded along the corridor (dB).'};
 /* a chart can carry its look (saved with it, applied when it is opened) */
-const CH_STYLE=['mist','dust','haze','glow','width','grain','grid','axes','bg','xlab','colors','theme','gfill','ratio'];
+const CH_STYLE=['mist','dust','haze','glow','width','grain','grid','axes','bg','xlab','colors','theme','gfill','ratio','gV','gH','gVB','gDash','gStr','gW','gN'];
 const PRES={mist:0,dust:0,haze:0,glow:1.25,width:2.4,grain:1,grid:true,axes:true,bg:'white'};
 const pres=(name,spec,desc)=>({group:'pres',name,spec:{vals:true,nolabels:true,lookAll:{marker:'dot',size:.8},view:'flat',desc,...spec,f:{src:['tone'],...(spec.f||{})},style:PRES}});   /* buzzer tones only; tick Source to add the sounds */
 const CH_PRES=[
@@ -506,8 +506,9 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
       const nice=r=>{const e=Math.pow(10,Math.floor(Math.log10(r))),f=r/e;return(f<1.5?1:f<3.5?2:f<7.5?5:10)*e},sp=nice(Rn/4),TV=[];for(let r=sp;r<Rn*.999;r+=sp)TV.push(r);
       ctx.save();ctx.beginPath();ctx.rect(fr.x,fr.y,fr.w,fr.h);ctx.clip();ctx.globalCompositeOperation='source-over';ctx.strokeStyle=INK;
       const poly=(a,al,lw)=>{ctx.globalAlpha=al;ctx.lineWidth=Math.max(.5,lw*o.pr);ctx.beginPath();a.forEach((q,i)=>i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]));ctx.stroke()};
-      TV.forEach(r=>poly(cyc(r/Rn,zb),.08,.6));poly(cyc(1,zb),.22,.8);   /* light, so the rings stand out */
-      for(let i=0;i<G.n;i++)poly([P([0,0,zb]),P([Math.cos(G.ang(i)),Math.sin(G.ang(i)),zb])],.08,.6);
+      const GS=st.gStr??1,GW=st.gW??1;if(st.gDash)ctx.setLineDash([4*o.pr*GW,4*o.pr*GW]);
+      if(st.gH!==false)TV.forEach(r=>poly(cyc(r/Rn,zb),Math.min(1,.08*GS),.6*GW));poly(cyc(1,zb),Math.min(1,.22*Math.min(1.6,GS)),.8*GW);   /* light, so the rings stand out */
+      if(st.gV!==false)for(let i=0;i<G.n;i++)poly([P([0,0,zb]),P([Math.cos(G.ang(i)),Math.sin(G.ang(i)),zb])],Math.min(1,(st.gVB?.32:.08)*GS),(st.gVB?1.7:.6)*GW);ctx.setLineDash([]);
       if(D>0){poly([P([0,0,-D]),P([0,0,D])],.35,.9);(b.zlab||b.zl||[]).forEach((_,i)=>poly(cyc(.03,nz(i)),.5,.9))}
       ctx.restore();
       if(o.full)gridLabels=()=>{ctx.save();const fz=fs*.62;ctx.font=`${fz}px "Space Grotesk",sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=INK;
@@ -526,18 +527,22 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
       const nice=r=>{const e=Math.pow(10,Math.floor(Math.log10(r))),f=r/e;return(f<1.5?1:f<3.5?2:f<7.5?5:10)*e};
       const tk=(lo,hi,n)=>{const st2=nice((hi-lo)/n),out=[];for(let v=Math.ceil(lo/st2-1e-9)*st2;v<=hi+1e-9;v+=st2)out.push(+v.toFixed(6));return out};
       const ints=(lo,hi)=>{const out=[];for(let v=Math.ceil(lo);v<=hi+1e-9;v++)out.push(v);return out};
-      const cz=sw||st.map==='decay'||!!b.zlab,TX=b.xt?b.xt.map(x=>x[0]):sw||b.cat?ints(rg.x[0],rg.x[1]):tk(rg.x[0],rg.x[1],5),TY=tk(rg.y[0],rg.y[1],5),TZ=cz?ints(rg.z[0],rg.z[1]):tk(rg.z[0],rg.z[1],4);
+      const cz=sw||st.map==='decay'||!!b.zlab,TX=b.xt?b.xt.map(x=>x[0]):sw||b.cat?ints(rg.x[0],rg.x[1]):tk(rg.x[0],rg.x[1],5),TY=tk(rg.y[0],rg.y[1],st.gN||5),TZ=cz?ints(rg.z[0],rg.z[1]):tk(rg.z[0],rg.z[1],4);
       const LX=v=>b.xt?(b.xt.find(x=>x[0]===v)||[0,fmt(v)])[1]:(sw||b.cat)&&b.xl?b.xl[v]:fmt(v),LZ=v=>b.zlab?(b.zlab[v]||''):cz&&b.zl?'R'+b.zl[v]:fmt(v);
       const far=(a,bb)=>P(a)[2]<P(bb)[2];   /* smaller = further from you */
       const zb=D>0?(far([0,0,D],[0,0,-D])?D:-D):0,yb=far([0,1,0],[0,-1,0])?1:-1,xb=far([1,0,0],[-1,0,0])?1:-1;
-      const seg=[],edge=[],ln=(a,c,e)=>(e?edge:seg).push(P(a),P(c));
-      for(const v of TX){const x=nx(v);ln([x,-1,zb],[x,1,zb]);if(D>0)ln([x,yb,-D],[x,yb,D])}
-      for(const v of TY){const y=ny(v);ln([-1,y,zb],[1,y,zb]);if(D>0)ln([xb,y,-D],[xb,y,D])}
-      if(D>0)for(const v of TZ){const z=nz(v);ln([-1,yb,z],[1,yb,z]);ln([xb,-1,z],[xb,1,z])}
+      const seg={v:[],h:[],z:[]},edge=[],ln=(a,c,e)=>(e===1?edge:seg[e||'z']).push(P(a),P(c));
+      for(const v of TX){const x=nx(v);ln([x,-1,zb],[x,1,zb],'v');if(D>0)ln([x,yb,-D],[x,yb,D],'v')}
+      for(const v of TY){const y=ny(v);ln([-1,y,zb],[1,y,zb],'h');if(D>0)ln([xb,y,-D],[xb,y,D],'h')}
+      if(D>0)for(const v of TZ){const z=nz(v);ln([-1,yb,z],[1,yb,z],'z');ln([xb,-1,z],[xb,1,z],'z')}
       for(const[a,c]of[[[-1,-1,zb],[1,-1,zb]],[[1,-1,zb],[1,1,zb]],[[1,1,zb],[-1,1,zb]],[[-1,1,zb],[-1,-1,zb]]])ln(a,c,1);
       if(D>0)for(const[a,c]of[[[-1,yb,-D],[1,yb,-D]],[[-1,yb,D],[1,yb,D]],[[-1,yb,-D],[-1,yb,D]],[[1,yb,-D],[1,yb,D]],[[xb,-1,-D],[xb,1,-D]],[[xb,-1,D],[xb,1,D]],[[xb,1,-D],[xb,1,D]]])ln(a,c,1);
       ctx.save();ctx.beginPath();ctx.rect(fr.x,fr.y,fr.w,fr.h);ctx.clip();ctx.globalCompositeOperation='source-over';ctx.strokeStyle=INK;
-      for(const[L,al,lw]of[[seg,.08,.6],[edge,.22,.8]]){ctx.globalAlpha=al;ctx.lineWidth=Math.max(.5,lw*o.pr);ctx.beginPath();for(let i=0;i<L.length;i+=2){ctx.moveTo(L[i][0],L[i][1]);ctx.lineTo(L[i+1][0],L[i+1][1])}ctx.stroke()}
+      /* your grid settings: which lines, how strong, how thick, bold verticals, dashed */
+      const GS=st.gStr??1,GW=st.gW??1;if(st.gDash)ctx.setLineDash([4*o.pr*GW,4*o.pr*GW]);
+      for(const[L,al,lw]of[[st.gV!==false?seg.v:[],st.gVB?.32:.08,st.gVB?1.7:.6],[st.gH!==false?seg.h:[],.08,.6],[seg.z,.08,.6],[edge,.22,.8]]){if(!L.length)continue;
+        ctx.globalAlpha=Math.min(1,al*(L===edge?Math.min(1.6,GS):GS));ctx.lineWidth=Math.max(.4,lw*GW*o.pr);ctx.beginPath();for(let i=0;i<L.length;i+=2){ctx.moveTo(L[i][0],L[i][1]);ctx.lineTo(L[i+1][0],L[i+1][1])}ctx.stroke()}
+      ctx.setLineDash([]);
       /* the sound matrix's ruler: a dashed line every 20 dB of reduction = one layer quieter */
       const BL=(b.bands||[]).filter(v=>v>=rg.y[0]&&v<=rg.y[1]);
       if(BL.length){ctx.setLineDash([6*o.pr,5*o.pr]);ctx.globalAlpha=.55;ctx.lineWidth=Math.max(.8,o.pr);ctx.beginPath();
@@ -930,7 +935,15 @@ function camBox(){const cur=camNow();
   ${views.length?`<div class="fd-chips"><small>Your angles</small>${views.map((v,i)=>`<span class="fd-vw"><button data-vw="${i}">${esc(v.name)}</button><button data-vwx="${i}" aria-label="Delete ${esc(v.name)}">✕</button></span>`).join('')}</div>`:''}
   <div class="fd-gsave" style="grid-template-columns:minmax(0,1fr) auto"><input id="vw-name" maxlength="30" placeholder="Name this angle"><button id="vw-save" ${tt('Save angle','Keeps the current turn, tilt, zoom and depth under this name.')}>Save angle</button></div>
   <div class="fd-save"><button id="vw-all" ${tt('A picture from every angle','Saves one PNG per angle (the presets and yours), named after the angle, with the background and size set under Picture. The browser may ask to allow several downloads.')}>A picture from every angle</button><span id="vw-msg" style="font-size:12px;color:#8d8c92"></span></div>`}
-function themeWire(){panel.querySelectorAll('[data-ratio]').forEach(b=>b.onclick=()=>{st.ratio=b.dataset.ratio;if(st.ui==='build')st.chartDirty=true;else st.gdirty=true;save();text();layout()});
+function gridCtl(){return`<h3>Grid</h3>
+  <div class="fd-chips">${tog('g-v','Vertical lines',st.gV!==false,'Lines up from each X value (spokes on the rings).')}${tog('g-h','Horizontal lines',st.gH!==false,'Lines across at the Y values (circles on the rings).')}${tog('g-vb','Bold verticals',!!st.gVB,'Stronger, thicker vertical lines, e.g. one per tone or façade.')}${tog('g-dash','Dashed',!!st.gDash,'Dashed grid lines.')}</div>
+  ${sl('g-str','Grid strength',0,3,.05,st.gStr??1,'How visible the grid is: 0 hides it, 1 is the usual light grid.',v=>(+v).toFixed(2))}
+  ${sl('g-w','Grid line width',.3,5,.05,st.gW??1,'Thickness of the grid lines.',v=>(+v).toFixed(2))}
+  ${sl('g-n','Horizontal lines (about)',2,12,1,st.gN||5,'Roughly how many dB lines across (rounded to tidy values).',v=>v)}`}
+function gridWire(){if(!$('g-v'))return;const up=re=>{if(st.ui==='build')st.chartDirty=true;else st.gdirty=true;save();if(re)text();repaint()};
+  for(const[id,k]of[['g-v','gV'],['g-h','gH'],['g-vb','gVB'],['g-dash','gDash']])$(id).onclick=()=>{st[k]=k==='gV'||k==='gH'?st[k]===false:!st[k];up(1)};
+  for(const[id,k,f]of[['g-str','gStr',2],['g-w','gW',2],['g-n','gN',0]]){const el=$(id);el.oninput=()=>{st[k]=+el.value;$(id+'-o').textContent=f?(+el.value).toFixed(f):el.value;up(0)}}}
+function themeWire(){gridWire();panel.querySelectorAll('[data-ratio]').forEach(b=>b.onclick=()=>{st.ratio=b.dataset.ratio;if(st.ui==='build')st.chartDirty=true;else st.gdirty=true;save();text();layout()});
   colourWire();panel.querySelectorAll('[data-xl]').forEach(b=>b.onclick=()=>{st.xlab=b.dataset.xl;if(st.ui==='build')st.chartDirty=true;else st.gdirty=true;save();text();repaint()});
   panel.querySelectorAll('[data-th]').forEach(b=>b.onclick=()=>{st.theme=b.dataset.th;applyTheme();save();text();layout()})}
 function camWire(){const go=()=>{cache.clear();text();layout()};
@@ -1057,6 +1070,7 @@ function builderPanel(){const c=st.chart,{recs,skip}=buildChart(),sel=(id,val,op
   ${['tone','facade','material','gap','angle','src'].map(frow).join('')}
   <div class="fd-sum"><b>This chart</b>${esc(chartSub(c))}.<br>Uses ${recs.length} readings from ${used} test${used===1?'':'s'}.${skip.bare?` ${skip.bare} bare test${skip.bare>1?'s':''} left out (they are the reference).`:''}${skip.nobare?` ${skip.nobare} test${skip.nobare>1?'s':''} left out: no bare test with the same spacers.`:''}${skip.ex?` ${skip.ex} test${skip.ex>1?'s':''} left out by you.`:''}${(c.hide||[]).length?` ${c.hide.length} point${c.hide.length>1?'s':''} hidden.`:''}${(c.manual||[]).length?` ${c.manual.length} value${c.manual.length>1?'s':''} added by hand (not averaged in).`:''}</div>
   <div class="fd-save"><button class="pri" id="cb-save">Save</button><button id="cb-saveas">Save as new</button><button id="cb-new">New chart</button><span id="cb-msg" style="font-size:12px;color:#8d8c92"></span></div>
+  ${gridCtl()}
   ${camBox()}
   <h3>Picture</h3>
   <div class="fd-chips"><small>Colours</small>${chip('th','brand','Export palette',st.theme!=='site','Blue #19398E, light blue #7A90C4 and orange #D97B42, with accents made from them: tones run blue → orange, middle receiver light blue, far receiver orange.')}${chip('th','site','Site colours',st.theme==='site','The colours used on the rest of the site.')}<span class="fd-pal">${['#0E2463','#19398E','#4A64A9','#7A90C4','#B9C6E3','#F0B48C','#D97B42','#A85524'].map(c=>`<i style="background:${c}"></i>`).join('')}</span></div>
@@ -1148,6 +1162,7 @@ function text0(){if(st.ui==='build'){builderPanel();return}const T=shownTests(),
   ${isAgg()||st.map==='sweep'||st.map==='decay'||st.map==='rings'?`<div class="fd-chips"><small>${st.map==='rings'?'Ring labels':'X labels'}</small>${chip('xl','text','Text',st.xlab==='text','Names along the axis.')}${chip('xl','slant','Slanted',st.xlab==='slant','Names tilted so long ones do not run into each other.')}${chip('xl','icon','Icons',st.xlab==='icon','A small drawing per category with the name under it: tone waves, receivers, façade profiles, material swatches, gaps.')}</div>`:''}
   <div class="fd-chips" id="fd-col"><small>Colour</small>${chip('col','white','White',st.colour==='white','White lines, like a print.')}${chip('col','tone','By tone',st.colour==='tone','Each tone or sound its own colour.')}${ph||st.map==='decay'?'':chip('col','receiver','By receiver',st.colour==='receiver','Middle teal, far pink.')}${chip('col','facade','By façade',st.colour==='facade','The façade colours used on the surface page.')}</div>
   <div class="row">${tog('fd-plan','Façade plan',st.plan,'A small plan of the corridor in the corner of each plot: the test\'s façade on both walls (as on the surface page), the gap, the speaker and both receivers. In the overlay, a plan beside each legend entry.')}${tog('fd-gfill','Fill the frame',!!st.gfill,'A flat, front-on plot stretches edge to edge, with the numbers on the border (Front under Camera, Depth 0).')}${tog('fd-grid','Grid',st.grid,'Metric grid on the back walls of the plot box, with X, Y and Z numbers along the edges (in the big view and saved pictures; the sheet shows the lines only).')}${tog('fd-same','Same scale',st.same,'Every test drawn on the same axes, so sizes can be compared. Off = each test fills its own frame.')}${tog('fd-axes','Axes and labels',st.axes,'The frame, axis names, numbers and test name. Off = the trace alone, also in saved pictures.')}${tog('fd-spin','Turn slowly',st.spin,'Turns the open test slowly (in the big view only).')}${tog('fd-drift','Drift',st.drift,'The dust keeps blowing off the open test (big view only), like the cover.')}<button id="fd-ang" ${tt('Reset angle','Back to the starting view. Turning the big view also turns the sheet, so saved sheets match it.')}>Reset angle</button></div>
+  ${gridCtl()}
   ${camBox()}
   <h3>Picture</h3>
   <div class="fd-chips"><small>Colours</small>${chip('th','brand','Export palette',st.theme!=='site','Blue #19398E, light blue #7A90C4 and orange #D97B42, with accents made from them: tones run blue → orange, middle receiver light blue, far receiver orange.')}${chip('th','site','Site colours',st.theme==='site','The colours used on the rest of the site.')}<span class="fd-pal">${['#0E2463','#19398E','#4A64A9','#7A90C4','#B9C6E3','#F0B48C','#D97B42','#A85524'].map(c=>`<i style="background:${c}"></i>`).join('')}</span></div>
