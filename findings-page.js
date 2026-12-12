@@ -219,7 +219,7 @@ const selKey=()=>st.ui==='build'?(st.selPt?st.selPt.x+'|'+st.selPt.sv:null):(st.
 const setSel=k=>{if(st.ui==='build'){if(k){const[x,sv]=k.split('|');st.selPt={x,sv}}else st.selPt=null}else st.vsel=k};
 function poiList(t,b){const out=[];if(b.none)return out;if(st.poiAuto)b.autos.forEach(a=>out.push({...a}));if(b.extra)b.extra.forEach(a=>out.push({...a}));
   if(st.ui!=='build'&&t){const ed=vxFor(t);   /* the visual views: every point gets a key and the look you gave it */
-    if(st.poiMine)(ed.pins||[]).forEach((q,i)=>{const v=b.polar?Math.hypot(q.at[0],q.at[1])+(b.polar.c0||0):q.at[1];out.push({kind:'pin',key:'pin|'+i,pinIdx:i,at:q.at,txt:(q.text?q.text+' · ':'')+v.toFixed(1)+' dB'})});
+    (ed.pins||[]).forEach((q,i)=>{const v=b.polar?Math.hypot(q.at[0],q.at[1])+(b.polar.c0||0):q.at[1];out.push({kind:'pin',nonum:true,key:'pin|'+i,pinIdx:i,at:q.at,txt:(q.text?q.text+' · ':'')+v.toFixed(1)+' dB'})});
     for(const p of out){p.key=p.key||(p.mine?'m'+t.id+'|'+p.idx:'a'+(p.grp||'')+'|'+String(p.txt).split(' · ')[0]);
       const own=(ed.look||{})[p.key]||{},lk={...(ed.lookAll||{}),...own};if(ed.nolabels&&own.label!==true)lk.label=false;p.look=lk}
     if(ed.nopoints)out.length=0}
@@ -600,7 +600,8 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
     /* points of interest, as in DAO's Gather: a dot in corner brackets, its number and what it means, joined by thin lines.
        On the sheet (o.full off) only the numbers */
     const proj=p=>P([nx(p[0]),ny(p[1]),nz(p[2])]),Q=poiList(t,b).map(p=>({...p,q:proj(p.at)}));
-    if(o.out){o.out.pts=Q;o.out.proj=proj;o.out.b=b;
+    if(o.out){o.out.pts=Q;o.out.proj=proj;o.out.b=b;o.out.L3=L3;o.out.P=P;
+      o.out.den=([x,y,z])=>[rg.x[0]+(x+1)/2*(rg.x[1]-rg.x[0]),rg.y[0]+(y+1)/2*(rg.y[1]-rg.y[0]),st.depth?rg.z[0]+(z/st.depth+1)/2*(rg.z[1]-rg.z[0]):(rg.z[0]+rg.z[1])/2];
       /* screen → chart units, on the middle layer: undo the turn and the perspective by a few rounds of refinement */
       o.out.zmid=(rg.z[0]+rg.z[1])/2;const zn=nz(o.out.zmid);o.out.inv=FILL?(sx,sy)=>{const x=(sx-(fx0+fx1)/2)/((fx1-fx0)/2),y=((fy0+fy1)/2-sy)/((fy1-fy0)/2);return[rg.x[0]+(x+1)/2*(rg.x[1]-rg.x[0]),rg.y[0]+(y+1)/2*(rg.y[1]-rg.y[0])]}:(sx,sy)=>{let x=0,y=0;for(let i=0;i<14;i++){const X1=x*XS,z1=-X1*syw+zn*cyw,z2=y*sp+z1*cp,k=3.4/(3.4+z2),tx=(sx-cx)/(k*R),ty=(cy-sy)/(k*R);
         const X2=Math.abs(cyw)>.05?(tx-zn*syw)/cyw:X1;x=X2/XS;const z1b=-X2*syw+zn*cyw;if(Math.abs(cp)>.05)y=(ty+z1b*sp)/cp}
@@ -735,7 +736,7 @@ document.addEventListener('mouseover',e=>{const el=on&&e.target.closest&&e.targe
   const[a,b]=el.dataset.ft.split('|');ftip.innerHTML=`<b>${a}</b>${b||''}`;ftip.hidden=false;const r=el.getBoundingClientRect();
   ftip.style.left=Math.max(8,Math.min(innerWidth-290,r.left-60))+'px';ftip.style.top=(r.bottom+8+ftip.offsetHeight>innerHeight?r.top-ftip.offsetHeight-8:r.bottom+8)+'px'});
 
-let bigOut={},markDrag=null,noteDrag=null,labelDrag=null,armLink=null,selLink=null,armNote=false,driftT=0,on=false,big=null,drag=null,dirty=true,lastSpin=0;
+let bigOut={},markDrag=null,noteDrag=null,labelDrag=null,armLink=null,selLink=null,armPin=false,hoverPin=null,pinDrag=null,armNote=false,driftT=0,on=false,big=null,drag=null,dirty=true,lastSpin=0;
 const view=makeView([0,0,10],[0,0,0]);
 const scr=()=>st.bg==='clear'?'black':st.bg;   /* on screen: the picture's background (black stands in for transparent) */
 const dpr=()=>Math.min(2,window.devicePixelRatio||1);
@@ -755,17 +756,23 @@ function layout(){if(!on)return;
     const snap=(xy,lim)=>{if(!bigOut.b||bigOut.b.none)return null;let best=null,bd=lim*lim;
       for(const S of bigOut.b.strands)for(const pt of S){const q=bigOut.proj(pt),d=(q[0]-xy[0])**2+(q[1]-xy[1])**2;if(d<bd){bd=d;best=pt}}return best};
     const snapLine=(xy,lim)=>{if(!bigOut.b||bigOut.b.none)return null;let best=null,bd=lim;
+      if(bigOut.L3){for(const L of bigOut.L3)for(let i=0;i<L.length-1;i++){const A=L[i],B=L[i+1],a=bigOut.P(A),c=bigOut.P(B),vx=c[0]-a[0],vy=c[1]-a[1];
+          const f=Math.max(0,Math.min(1,((xy[0]-a[0])*vx+(xy[1]-a[1])*vy)/(vx*vx+vy*vy||1))),d=Math.hypot(xy[0]-a[0]-f*vx,xy[1]-a[1]-f*vy);
+          if(d<bd){bd=d;best=bigOut.den([A[0]+(B[0]-A[0])*f,A[1]+(B[1]-A[1])*f,A[2]+(B[2]-A[2])*f])}}return best}
       for(const S of bigOut.b.strands)for(let i=0;i<S.length-1;i++){const A=S[i],B=S[i+1],a=bigOut.proj(A),c=bigOut.proj(B),vx=c[0]-a[0],vy=c[1]-a[1];
         const f=Math.max(0,Math.min(1,((xy[0]-a[0])*vx+(xy[1]-a[1])*vy)/(vx*vx+vy*vy||1))),d=Math.hypot(xy[0]-a[0]-f*vx,xy[1]-a[1]-f*vy);
         if(d<bd){bd=d;best=[A[0]+(B[0]-A[0])*f,A[1]+(B[1]-A[1])*f,A[2]+(B[2]-A[2])*f]}}return best};
     bc.onpointerdown=e=>{bc.setPointerCapture(e.pointerId);const xy=at(e);
+      if(st.ui!=='build'&&!armPin){const ph=(bigOut.pts||[]).find(p=>p.kind==='pin'&&Math.hypot(p.q[0]-xy[0],p.q[1]-xy[1])<14*dpr());if(ph){pinDrag={i:ph.pinIdx,moved:false};return}}
       {const lb=(bigOut.labels||[]).find(r=>xy[0]>=r.x-4&&xy[0]<=r.x+r.w+4&&xy[1]>=r.y-4&&xy[1]<=r.y+r.h+4);
         if(lb&&!armNote){labelDrag={key:lb.key,x0:xy[0],y0:xy[1],lb,moved:false};return}
         const nh=(bigOut.pts||[]).find(p=>p.kind==='note'&&Math.hypot(p.q[0]-xy[0],p.q[1]-xy[1])<14*dpr());if(nh&&!armNote){noteDrag={i:nh.noteIdx,moved:false};return}}
       const hit=(bigOut.pts||[]).find(p=>p.mine&&Math.hypot(p.q[0]-xy[0],p.q[1]-xy[1])<14*dpr());
       if(hit){markDrag={idx:hit.idx,moved:false};selMark=hit.idx;paintBig();return}
       drag={x:e.clientX,y:e.clientY,yaw:st.yaw,pitch:st.pitch,moved:false}};
-    bc.onpointermove=e=>{if(labelDrag){const xy=at(e),L=labelDrag,fsz=bigOut.fs;if(Math.hypot(xy[0]-L.x0,xy[1]-L.y0)<3&&!L.moved)return;L.moved=true;
+    bc.onpointermove=e=>{if(pinDrag){const pt=snapLine(at(e),1e9);if(pt){E().pins[pinDrag.i].at=pt;pinDrag.moved=true;paintBig()}return}
+      if(armPin&&!drag){hoverPin=snapLine(at(e),60*dpr());paintBig();return}
+      if(labelDrag){const xy=at(e),L=labelDrag,fsz=bigOut.fs;if(Math.hypot(xy[0]-L.x0,xy[1]-L.y0)<3&&!L.moved)return;L.moved=true;
         /* the label's offset from its point, in text sizes, so it stays put in pictures of any size */
         const c=E(),lk=((c.look=c.look||{})[L.key]=c.look[L.key]||{});lk.dx=(L.lb.lx+xy[0]-L.x0-L.lb.px)/fsz;lk.dy=(L.lb.ly+xy[1]-L.y0-L.lb.py)/fsz;paintBig();return}
       if(noteDrag){const d=bigOut.inv(...at(e));Object.assign(E().notes[noteDrag.i],{x:d[0],y:d[1]});noteDrag.moved=true;paintBig();return}
@@ -773,6 +780,7 @@ function layout(){if(!on)return;
       if(!drag)return;if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>4)drag.moved=true;if(!drag.moved)return;
       st.yaw=drag.yaw+(e.clientX-drag.x)*.008;st.pitch=Math.max(-1.5,Math.min(1.5,drag.pitch+(e.clientY-drag.y)*.008));paintBig(true)};
     bc.onpointerup=bc.onpointercancel=e=>{
+      if(pinDrag){const P2=pinDrag;pinDrag=null;if(P2.moved){touched();text()}else{st.vsel='pin|'+P2.i;selLink=null;paintBig();text()}return}
       if(labelDrag){const L=labelDrag;labelDrag=null;if(L.moved){touched();text();return}
         setSel(L.key);selLink=null;paintBig();text();return}
       if(noteDrag){const m=noteDrag.moved;noteDrag=null;if(m){touched();text()}return}
@@ -787,14 +795,15 @@ function layout(){if(!on)return;
           const ln=(bigOut.links||[]).find(l=>dseg(xy,l.a,l.b)<8*dpr()),near=snap(xy,14*dpr());
           if(ln&&!near){selLink=ln.i;setSel(null);paintBig();text();setTimeout(()=>{const el=$('ln-del');if(el)el.scrollIntoView({block:'center',behavior:'smooth'})},60);return}}   /* after the panel has put its scroll back */
         selLink=null;
-        if(st.ui!=='build'){   /* visual views: a labelled point is selected; anywhere else on the trace adds your own point (below) */
+        if(st.ui!=='build'&&armPin){const pt=snapLine(xy,60*dpr());armPin=false;hoverPin=null;
+          if(pt){(ED.pins=ED.pins||[]).push({at:pt,text:''});st.vsel='pin|'+(ED.pins.length-1);touched();setTimeout(()=>{const el=$('pin-t'+(ED.pins.length-1));if(el){el.scrollIntoView({block:'center'});el.focus()}},60)}
+          paintBig();text();return}
+        if(st.ui!=='build'){   /* visual views: a labelled point is selected; in a test's big view, anywhere else on the trace adds your own point (below) */
           const hp=(bigOut.pts||[]).find(p=>p.key&&p.kind!=='note'&&Math.hypot(p.q[0]-xy[0],p.q[1]-xy[1])<16*dpr());
           if(armLink){if(hp&&hp.key!==armLink){(ED.links=ED.links||[]).push({a:armLink,b:hp.key});touched()}armLink=null;paintBig();text();return}
           if(hp){st.vsel=hp.key;paintBig();text();return}
           if(st.vsel){st.vsel=null;paintBig();text();return}
-          /* overlay and focus charts: a click on a line drops your own point there */
-          if(big==null&&st.poiMine){const pt=snapLine(xy,18*dpr());if(pt){(ED.pins=ED.pins||[]).push({at:[pt[0],pt[1],pt[2]],text:''});st.vsel='pin|'+(ED.pins.length-1);touched();paintBig();text();
-            setTimeout(()=>{const el=$('pin-t'+(ED.pins.length-1));if(el){el.scrollIntoView({block:'center'});el.focus()}},60);return}}}
+        }
         else{
         const pt=snap(xy,22*dpr()),hitKey=pt&&pt[4]&&pt[4].x!=null?pt[4].x+'|'+pt[4].sv:null;
         if(armLink){if(hitKey&&hitKey!==armLink){(st.chart.links=st.chart.links||[]).push({a:armLink,b:hitKey});st.chartDirty=true;save()}armLink=null;paintBig();text();return}
@@ -817,13 +826,19 @@ const RATIOS={screen:null,'16:9':16/9,'4:3':4/3,'3:2':3/2,'1:1':1,'4:5':4/5};
 function plotBox(bc){const W=bc.clientWidth,H=bc.clientHeight,r=RATIOS[st.ratio];if(!r)return{x:0,y:0,w:W,h:H};const w=Math.min(W,H*r),h=w/r;return{x:(W-w)/2,y:(H-h)/2,w,h}}
 function paintBig(live){const bc=host.querySelector('.fd-bc');if(!bc)return;const cv=bc.querySelector('canvas'),p=dpr(),B=plotBox(bc),w=Math.round(B.w*p),h=Math.round(B.h*p);
   Object.assign(cv.style,{left:B.x+'px',top:B.y+'px',width:B.w+'px',height:B.h+'px'});
-  if(!w||!h)return;if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}bigOut={};draw(cv.getContext('2d'),w,h,curT(),{pr:p,bg:scr(),axes:st.axes,time:driftT,live:!!live,full:true,out:bigOut})}
+  if(!w||!h)return;if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}bigOut={};draw(cv.getContext('2d'),w,h,curT(),{pr:p,bg:scr(),axes:st.axes,time:driftT,live:!!live,full:true,out:bigOut});
+  /* "Add a point": a ring on the nearest line and the value it will get */
+  if(armPin&&hoverPin&&bigOut.proj){const g=cv.getContext('2d'),q=bigOut.proj(hoverPin),bp=bigOut.b&&bigOut.b.polar,v=bp?Math.hypot(hoverPin[0],hoverPin[1])+(bp.c0||0):hoverPin[1],dk=scr()==='white';
+    g.save();g.strokeStyle=dk?'#000':'#fff';g.lineWidth=2*p;g.beginPath();g.arc(q[0],q[1],9*p,0,7);g.stroke();g.beginPath();g.arc(q[0],q[1],2.5*p,0,7);g.fillStyle=g.strokeStyle;g.fill();
+    g.font=`600 ${12*p}px "Space Grotesk",sans-serif`;const tx=v.toFixed(1)+' dB',tw=g.measureText(tx).width;g.fillStyle=dk?'#fff':'#000';g.globalAlpha=.85;g.fillRect(q[0]+12*p,q[1]-26*p,tw+10*p,18*p);
+    g.globalAlpha=1;g.fillStyle=dk?'#000':'#fff';g.fillText(tx,q[0]+17*p,q[1]-12*p);g.restore()}}
 function focusMark(){const el=panel.querySelector(`[data-mk="${selMark}"]`);if(el){el.scrollIntoView({block:'nearest'});el.focus()}}
 function delMark(i){marks[big].splice(i,1);if(!marks[big].length)delete marks[big];selMark=null;saveMarks();paintBig();text()}
 function step(d){const T=shownTests(),i=T.findIndex(t=>t.id===big);if(T[i+d]){big=T[i+d].id;selMark=null;layout();text()}}
 const repaint=()=>{if(big!=null||ovMode())paintBig();else paintGrid()};
 new ResizeObserver(()=>{if(on)repaint()}).observe(host);
 addEventListener('keydown',e=>{if(on&&selLink!=null&&(e.key==='Delete'||e.key==='Backspace')&&!/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)){delLink(selLink);e.preventDefault();return}
+  if(on&&armPin&&e.key==='Escape'){armPin=false;hoverPin=null;paintBig();text();return}
   if(on&&selLink!=null&&e.key==='Escape'){selLink=null;paintBig();text();return}
   if(!on||big==null||e.target.tagName==='INPUT')return;if((e.key==='Delete'||e.key==='Backspace')&&selMark!=null){delMark(selMark);return}
   if(e.key==='Escape'){if(selMark!=null){selMark=null;paintBig();text();return}big=null;layout();text()}if(e.key==='ArrowLeft')step(-1);if(e.key==='ArrowRight')step(1)});
@@ -951,7 +966,7 @@ function lookWire(){const c=E(),key=selKey();if(!key||!$('pl-on'))return;const o
 function delLink(i){const c=E();if(!c.links||!c.links[i])return;c.links.splice(i,1);selLink=null;touched();paintBig();text()}
 function vxPanel(){if(big==null&&!ovMode())return`<h3>Look, lines and notes</h3><p style="font-size:12px;color:#8d8c92">Open a test (or use the overlay or a focus view) to style points, connect them and add notes.</p>`;
   const ed=E(),pts=bigOut.pts||[],pname=k=>{const p=pts.find(q=>q.key===k);return p?String(p.txt):k};
-  let h=`<h3>Look, lines and notes</h3><p style="font-size:12px;color:#8d8c92">Click a labelled point to style it or connect it to another; drag a label to move it. ${big==null?'Click a line elsewhere to add your own point. ':''}Turn off <b>Tone results</b> (under Points) to hide the automatic points. Kept with the saved graph, for this plot.</p>
+  let h=`<h3>Look, lines and notes</h3><p style="font-size:12px;color:#8d8c92">Click a labelled point to style it or connect it to another; drag a label to move it. Turn off <b>Tone results</b> (under Points) to hide the automatic points. Kept with the saved graph, for this plot.</p>
   <div class="fd-chips">${tog('vx-pts','Points',!ed.nopoints,'Show the points (markers and labels). Off = only the traces.')}${tog('vx-lbl','Labels',!ed.nolabels,'Show the labels. Off = markers only; one label can be turned back on in its look.')}</div>
   <div class="fd-form"><label>Title<input id="vx-title" maxlength="60" placeholder="${esc(big!=null?'S'+big:st.gname||'Usual title')}" value="${esc(ed.title||'')}"></label>
    <label>Description<textarea id="vx-desc" rows="2" maxlength="200" placeholder="Under the title; Enter for a new line">${esc(ed.desc||'')}</textarea></label>
@@ -964,12 +979,14 @@ function vxPanel(){if(big==null&&!ovMode())return`<h3>Look, lines and notes</h3>
       <div class="row"><button id="ln-del" style="border:1px solid #ff3b30;color:#ff6b62">Delete this line</button><button id="ln-unsel">Deselect</button></div><span style="font-size:11.5px;color:#8d8c92">Or press Delete. Click a line on the plot to select it.</span></div>`}
   if(st.vsel)h+=`<div class="fd-sum"><b>Selected · ${esc(pname(st.vsel))}</b></div>${lookBox(st.vsel)}`;
   if((ed.links||[]).length)h+=`<div class="fd-chips"><small>Comparison lines · click one on the plot to select it</small></div><ul class="fd-marks">${ed.links.map((l,i)=>`<li><b>⇢</b><div><span>${esc(pname(l.a))} → ${esc(pname(l.b))}</span><input data-lt="${i}" value="${esc(l.text||'')}" placeholder="Label (optional; Δ is added)" maxlength="40"></div><button data-lx="${i}" aria-label="Delete line">✕</button></li>`).join('')}</ul>`;
-  if(big==null)h+=`<div class="fd-chips"><small>Your points · click a line to add one</small></div>${(ed.pins||[]).length?`<ul class="fd-marks">${ed.pins.map((q,i)=>`<li class="${st.vsel==='pin|'+i?'on':''}"><b>●</b><div><input id="pin-t${i}" data-pt="${i}" value="${esc(q.text||'')}" placeholder="Label (the value is added)" maxlength="50"></div><button data-ptx="${i}" aria-label="Delete point">✕</button></li>`).join('')}</ul>`:'<p style="font-size:12px;color:#8d8c92;margin:0 0 8px">None yet.'+(st.poiMine?'':' Turn on My points (above) to add them.')+'</p>'}`;
+  h+=`<div class="fd-chips"><small>Your points</small><button id="vx-addpt" ${armPin?'aria-pressed="true"':''} style="border:1px solid #55545a;color:#fff">${armPin?'Now click a line… (Esc to stop)':'Add a point'}</button></div>`;
+  h+=`${(ed.pins||[]).length?`<ul class="fd-marks">${ed.pins.map((q,i)=>`<li class="${st.vsel==='pin|'+i?'on':''}"><b>●</b><div><input id="pin-t${i}" data-pt="${i}" value="${esc(q.text||'')}" placeholder="Label (the value is added)" maxlength="50"></div><button data-ptx="${i}" aria-label="Delete point">✕</button></li>`).join('')}</ul>`:'<p style="font-size:12px;color:#8d8c92;margin:0 0 8px">None yet. Press Add a point, then click on a line: it snaps to the nearest line and shows the value first. Drag a point to slide it along the lines.</p>'}`;
   h+=`<div class="fd-chips"><small>Notes</small><button id="cb-note" ${armNote?'aria-pressed="true"':''} style="border:1px solid #55545a;color:#fff">${armNote?'Now click the plot…':'Add a note'}</button></div>
   ${(ed.notes||[]).length?`<ul class="fd-marks">${ed.notes.map((n,i)=>`<li><b>◆</b><div><input data-nt="${i}" value="${esc(n.text||'')}" placeholder="Write the note" maxlength="80"></div><button data-ntx="${i}" aria-label="Delete note">✕</button></li>`).join('')}</ul>`:''}`;
   return h}
 function vxWire(){if(!$('vx-pts'))return;const ed=E(),redo=()=>{touched();paintBig();text()};
   $('vx-pts').onclick=()=>{ed.nopoints=!ed.nopoints;redo()};$('vx-lbl').onclick=()=>{ed.nolabels=!ed.nolabels;redo()};
+  $('vx-addpt').onclick=()=>{armPin=!armPin;armNote=false;armLink=null;hoverPin=null;text();paintBig()};
   $('vx-title').oninput=e=>{ed.title=e.target.value;touched();paintBig()};
   $('vx-desc').oninput=e=>{ed.desc=e.target.value;touched();paintBig()};$('vx-sub').onclick=()=>{ed.hideSub=!ed.hideSub;redo()};
   $('cb-note').onclick=()=>{armNote=!armNote;text()};
