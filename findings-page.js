@@ -276,7 +276,8 @@ function buildChart(){const c=st.chart,{recs,skip}=chartRecords(c);if(!recs.leng
     xs.forEach((x,xi)=>{if((c.hide||[]).includes(x+'|'+sv))return;   /* a hidden point: the line runs past it */
       const vs=recs.filter(r=>r[c.x]===x&&(c.by==='none'||r[c.by]===sv)).map(r=>r.v);if(!vs.length){cur=null;return}n+=vs.length;
       const v=mean(vs);if(!cur){cur=[];strands.push(cur)}cur.push([X(x,xi),v,si,col,{x,sv,n:vs.length}]);
-      if(c.vals)autos.push({grp:'s'+si,nonum:true,at:[X(x,xi),v,si],txt:`${v.toFixed(1)} dB · n ${vs.length}`})});
+      const key=x+'|'+sv,lk={...(c.lookAll||{}),...((c.look||{})[key]||{})};
+      if(c.vals||(c.look||{})[key])autos.push({grp:'s'+si,nonum:true,key,look:lk,at:[X(x,xi),v,si],txt:`${v.toFixed(1)} dB · n ${vs.length}`})});
     if(c.by!=='none')legend.push([col,`${vName(c.by,sv)} · n ${n}`])});
   /* values you typed in: hollow squares, never joined to the measured lines or averaged with them */
   const hand=(c.manual||[]).map((m,i)=>({m,i})).filter(({m})=>m.xv===c.x&&xs.includes(m.x)&&(c.by==='none'||m.bv===c.by));
@@ -287,7 +288,10 @@ function buildChart(){const c=st.chart,{recs,skip}=chartRecords(c);if(!recs.leng
   (c.notes||[]).forEach((n,i)=>extra.push({kind:'note',nonum:true,noteIdx:i,at:[n.x,n.y,zm],txt:n.text||'Note'}));
   hand.forEach(({m,i})=>{const si=c.by==='none'?0:ser.indexOf(m.sv);extra.push({kind:'hand',nonum:true,handIdx:i,at:[X(m.x,xs.indexOf(m.x)),m.v,si>=0?si:zm],txt:`${m.label?m.label+' · ':''}${(+m.v).toFixed(1)} dB · by hand`})});
   let sel=null;if(st.selPt){const S=strands.flat().find(p=>p[4]&&p[4].x===st.selPt.x&&p[4].sv===st.selPt.sv);if(S)sel=S}
-  const b={merged:true,cat:true,strands,rng,autos,extra,sel,find:()=>null,markTxt:()=>'',xl:xs.map(x=>vName(c.x,x)),xt:c.x==='gap'?xs.map(x=>[X(x),vName('gap',x)]):null,
+  /* lines you drew between two points, labelled with the difference (second minus first) */
+  const byKey=new Map(strands.flat().filter(p=>p[4]&&p[4].x!=null).map(p=>[p[4].x+'|'+p[4].sv,p]));
+  const links=(c.links||[]).map((l,i)=>{const A=byKey.get(l.a),B=byKey.get(l.b);return A&&B?{A,B,i,dv:B[1]-A[1],l}:null}).filter(Boolean);
+  const b={merged:true,cat:true,strands,rng,autos,extra,sel,links,find:()=>null,markTxt:()=>'',xl:xs.map(x=>vName(c.x,x)),xt:c.x==='gap'?xs.map(x=>[X(x),vName('gap',x)]):null,
     zlab:ser.length>1?ser.map(sv=>vName(c.by,sv)):['','',''],legend:legend.length?legend:null,
     ax:{x:VARS[c.x].toUpperCase(),y:YS[c.y].toUpperCase()+(c.y==='drop'?'':' · '+(c.rec==='mid'?'MIDDLE':'FAR'))+' dB',z:c.by==='none'?'':VARS[c.by].toUpperCase()}};
   return{b,recs,skip}}
@@ -489,20 +493,42 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
     if(Q.length){ctx.save();ctx.globalCompositeOperation='source-over';const h=Math.max(5*o.pr,7*u),used=[],halo=o.bg==='clear'?null:lt?'#fff':'#000';
       if(st.poiLinks&&Q.length>1){ctx.strokeStyle=INK;ctx.globalAlpha=.6;ctx.lineWidth=Math.max(.7,.8*o.pr);ctx.beginPath();Q.forEach((p,i)=>i&&Q[i-1].grp===p.grp?ctx.lineTo(p.q[0],p.q[1]):ctx.moveTo(p.q[0],p.q[1]));ctx.stroke()}
       const fsz=fs*(o.full?.66:.64);if('letterSpacing' in ctx)ctx.letterSpacing=(fsz*.16).toFixed(1)+'px';ctx.textAlign='left';
+      /* your comparison lines: dashed, with the difference at the middle */
+      for(const L2 of(b.links||[])){const a=proj(L2.A),c2=proj(L2.B),col=L2.l.color||INK;ctx.save();ctx.globalAlpha=.85;ctx.strokeStyle=col;ctx.lineWidth=Math.max(1,1.3*o.pr);ctx.setLineDash([7*o.pr,5*o.pr]);
+        ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(c2[0],c2[1]);ctx.stroke();ctx.setLineDash([]);
+        if(o.full&&L2.l.show!==false){const t2=(L2.l.text?L2.l.text+' · ':'')+'Δ '+(L2.dv>0?'+':'')+L2.dv.toFixed(1)+' dB',mx=(a[0]+c2[0])/2,my=(a[1]+c2[1])/2;ctx.font=`600 ${fs*.7}px "Space Grotesk",sans-serif`;
+          const w=ctx.measureText(t2).width;ctx.globalAlpha=.9;ctx.fillStyle=lt?'#fff':'#000';ctx.fillRect(mx-w/2-fs*.4,my-fs*.75,w+fs*.8,fs*1.1);ctx.fillStyle=col;ctx.textAlign='center';ctx.fillText(t2,mx,my+fs*.05);ctx.textAlign='left'}
+        ctx.restore()}
       if(b.sel&&o.full){const q=proj(b.sel);ctx.globalAlpha=1;ctx.strokeStyle=lt?'#000':'#fff';ctx.lineWidth=Math.max(1.5,2*o.pr);ctx.beginPath();ctx.arc(q[0],q[1],h*1.5,0,7);ctx.stroke()}
-      for(const p of Q){const[x,y]=p.q,sel=p.mine&&p.idx===selMark&&o.full,c=h*.45;ctx.globalAlpha=sel?1:.92;ctx.strokeStyle=ctx.fillStyle=sel?(lt?'#000':'#fff'):INK;
-        ctx.lineWidth=Math.max(1,o.pr*(sel?1.5:.9));
-        if(p.kind==='note'){ctx.beginPath();ctx.moveTo(x,y-h*.6);ctx.lineTo(x+h*.6,y);ctx.lineTo(x,y+h*.6);ctx.lineTo(x-h*.6,y);ctx.closePath();ctx.fill()}
+      if(o.out)o.out.labels=[];if(o.out)o.out.fs=fs;
+      for(const p of Q){const[x,y]=p.q,sel=p.mine&&p.idx===selMark&&o.full,lk=p.look||{},em=lk.emph||'normal',hh=h*(lk.size||1)*(em==='strong'?1.3:1),c=hh*.45,
+          pc=lk.color||(sel?(lt?'#000':'#fff'):INK),pa=em==='dim'?.35:em==='strong'||sel?1:.92;
+        ctx.globalAlpha=pa;ctx.strokeStyle=ctx.fillStyle=pc;ctx.lineWidth=Math.max(1,o.pr*(sel?1.5:.9)*(em==='strong'?1.8:1));
+        if(p.look){const mk=lk.marker||'brackets';   /* a chart point, drawn the way you set it */
+          if(em==='strong'){ctx.save();ctx.globalAlpha=.25;ctx.beginPath();ctx.arc(x,y,hh*1.4,0,7);ctx.fill();ctx.restore()}
+          if(mk==='dot'){ctx.beginPath();ctx.arc(x,y,hh*.45,0,7);ctx.fill()}
+          else if(mk==='ring'){ctx.beginPath();ctx.arc(x,y,hh*.6,0,7);ctx.stroke()}
+          else if(mk==='square'){ctx.strokeRect(x-hh*.55,y-hh*.55,hh*1.1,hh*1.1)}
+          else if(mk==='cross'){ctx.beginPath();ctx.moveTo(x-hh*.6,y-hh*.6);ctx.lineTo(x+hh*.6,y+hh*.6);ctx.moveTo(x+hh*.6,y-hh*.6);ctx.lineTo(x-hh*.6,y+hh*.6);ctx.stroke()}
+          else if(mk==='brackets'){ctx.beginPath();ctx.arc(x,y,Math.max(1.6,1.7*o.pr),0,7);ctx.fill();ctx.beginPath();for(const[sx,sy]of[[-1,-1],[1,-1],[1,1],[-1,1]]){const cx2=x+sx*hh,cy2=y+sy*hh;ctx.moveTo(cx2-sx*c,cy2);ctx.lineTo(cx2,cy2);ctx.lineTo(cx2,cy2-sy*c)}ctx.stroke()}}
+        else if(p.kind==='note'){ctx.beginPath();ctx.moveTo(x,y-h*.6);ctx.lineTo(x+h*.6,y);ctx.lineTo(x,y+h*.6);ctx.lineTo(x-h*.6,y);ctx.closePath();ctx.fill()}
         else if(p.kind==='hand'){ctx.lineWidth=Math.max(1.4,1.6*o.pr);ctx.strokeRect(x-h*.55,y-h*.55,h*1.1,h*1.1)}
         else{ctx.beginPath();ctx.arc(x,y,Math.max(1.6,1.7*o.pr),0,7);ctx.fill();
         ctx.beginPath();for(const[sx,sy]of[[-1,-1],[1,-1],[1,1],[-1,1]]){const cx2=x+sx*h,cy2=y+sy*h;ctx.moveTo(cx2-sx*c,cy2);ctx.lineTo(cx2,cy2);ctx.lineTo(cx2,cy2-sy*c)}ctx.stroke()}
-        const L=o.full?(p.note?[[p.num+'  '+p.note,600],[p.txt,400]]:[[(p.nonum?'':p.num+'  ')+p.txt,p.kind==='note'?700:400]]):[[p.nonum?'':p.num,600]];
-        ctx.font=`500 ${fsz}px "Space Grotesk",sans-serif`;const wMax=Math.max(...L.map(l=>ctx.measureText(l[0]).width)),lh=fsz*1.3;
-        let lx=Math.max(fr.x+4,Math.min(x-h,fr.x+fr.w-wMax-6)),ly=Math.max(fr.y+fsz*1.2,y-h-fsz*.6-(L.length-1)*lh);
-        while(used.some(r=>lx<r[0]+r[2]&&lx+wMax>r[0]&&ly-fsz<r[1]+r[3]&&ly+(L.length-1)*lh>r[1]-fsz))ly-=lh;used.push([lx,ly,wMax,(L.length-1)*lh]);
-        L.forEach(([s2,wt],i)=>{ctx.font=`${wt} ${fsz}px "Space Grotesk",sans-serif`;const yy=ly+i*lh;
-          if(halo){ctx.strokeStyle=halo;ctx.globalAlpha=.8;ctx.lineWidth=fsz*.3;ctx.lineJoin='round';ctx.strokeText(s2,lx,yy)}
-          ctx.globalAlpha=sel?1:(wt===400?.8:.95);ctx.fillStyle=sel?(lt?'#000':'#fff'):INK;ctx.fillText(s2,lx,yy)})}
+        const ptxt=p.look&&lk.text?(lk.addv?lk.text+' · '+p.txt:lk.text):p.txt,pw=em==='strong'||(p.look&&lk.lbold)?700:p.kind==='note'?700:400,fl=fsz*(p.look&&lk.lsize||1),lcol=p.look&&lk.lcolor||lk.color||(sel?(lt?'#000':'#fff'):INK);
+        const L=p.look&&lk.label===false?[]:o.full?(p.note?[[p.num+'  '+p.note,600],[p.txt,400]]:[[(p.nonum?'':p.num+'  ')+ptxt,pw]]):[[p.nonum?'':p.num,600]];
+        if(!L.length||!L[0][0])continue;
+        ctx.font=`500 ${fl}px "Space Grotesk",sans-serif`;const wMax=Math.max(...L.map(l=>ctx.measureText(l[0]).width)),lh=fl*1.3,moved=p.look&&(lk.dx!=null||lk.dy!=null);
+        let lx,ly;
+        if(moved){lx=x+lk.dx*fs;ly=y+lk.dy*fs;   /* a label you dragged: where you put it, with a thin line back to its point */
+          ctx.save();ctx.globalAlpha=pa*.6;ctx.strokeStyle=pc;ctx.lineWidth=Math.max(.7,.8*o.pr);ctx.beginPath();ctx.moveTo(x,y);const tx=Math.max(lx,Math.min(x,lx+wMax)),ty=ly+(L.length-1)*lh+fl*.25<y?ly+(L.length-1)*lh+fl*.3:ly-fl*1.05;ctx.lineTo(tx,ty);ctx.stroke();ctx.restore()}
+        else{lx=Math.max(fr.x+4,Math.min(x-h,fr.x+fr.w-wMax-6));ly=Math.max(fr.y+fl*1.2,y-h-fl*.6-(L.length-1)*lh);
+          while(used.some(r=>lx<r[0]+r[2]&&lx+wMax>r[0]&&ly-fl<r[1]+r[3]&&ly+(L.length-1)*lh>r[1]-fl))ly-=lh}
+        used.push([lx,ly,wMax,(L.length-1)*lh]);if(o.out&&p.key)o.out.labels.push({key:p.key,x:lx,y:ly-fl,w:wMax,h:L.length*lh,px:x,py:y,lx,ly});
+        if(p.look&&lk.lplate&&o.bg!=='clear'){ctx.save();ctx.globalAlpha=.85;ctx.fillStyle=lt?'#fff':'#000';ctx.fillRect(lx-fl*.4,ly-fl*1.05,wMax+fl*.8,(L.length-1)*lh+fl*1.5);ctx.strokeStyle=lcol;ctx.globalAlpha=.5;ctx.lineWidth=Math.max(.7,.8*o.pr);ctx.strokeRect(lx-fl*.4,ly-fl*1.05,wMax+fl*.8,(L.length-1)*lh+fl*1.5);ctx.restore()}
+        L.forEach(([s2,wt],i)=>{ctx.font=`${wt} ${fl}px "Space Grotesk",sans-serif`;const yy=ly+i*lh;
+          if(halo){ctx.strokeStyle=halo;ctx.globalAlpha=.8;ctx.lineWidth=fl*.3;ctx.lineJoin='round';ctx.strokeText(s2,lx,yy)}
+          ctx.globalAlpha=em==='dim'?.35:sel||em==='strong'?1:(wt===400?.8:.95);ctx.fillStyle=lcol;ctx.fillText(s2,lx,yy)})}
       if('letterSpacing' in ctx)ctx.letterSpacing='0px';ctx.restore()}
     if(o.axes&&!(st.grid&&o.full)&&!b.polar){ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;ctx.fillStyle=INK;ctx.font=`${fs*.82}px "Space Grotesk",sans-serif`;
       const f=v=>Math.abs(v)>=100?Math.round(v):Math.round(v*10)/10,ax=b.ax,yb=fr.y+fr.h+fs*1.05;
@@ -560,6 +586,9 @@ style.textContent=`html.pg-find #frame{display:none}
 .fd-form select,.fd-form input{background:#000;color:#fff;border:1px solid #3a3a3f;padding:5px 7px;font:inherit;font-size:13px;text-transform:none;letter-spacing:0}
 .fd-form select:disabled{opacity:.5}.fd-form p{margin:-4px 0 2px 118px;font-size:11.5px;color:#8d8c92;line-height:1.4}
 .fd-hand label{grid-template-columns:90px minmax(0,1fr)}
+.fd-vw{display:inline-flex}.fd-vw button[data-vwx]{color:#77767A;padding:5px 4px}
+.sw-b{width:20px;height:20px;padding:0;border:1px solid #3a3a3f!important;background:var(--c)!important}.sw-b[aria-pressed="true"]{outline:2px solid #fff;outline-offset:1px}
+.fd-lookbox .fd-chips{margin:6px 0}.fd-lookbox .fd-form{margin:4px 0}
 .fd-sum{border:1px solid #2c2c31;padding:8px 10px;font-size:12.5px;line-height:1.5;color:#c9c8c2;margin:8px 0}.fd-sum b{display:block;color:#fff;font-size:11px;letter-spacing:.14em;text-transform:uppercase;margin-bottom:3px}
 .fd-look summary{cursor:pointer;font:700 10px/1.4 var(--wide);letter-spacing:.2em;text-transform:uppercase;border-top:1px solid var(--line);padding-top:14px;margin:14px 0 8px}
 .fd-marks{list-style:none;margin:4px 0 8px;padding:0}.fd-marks li{display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-top:1px solid #1f1f23}
@@ -578,7 +607,7 @@ document.addEventListener('mouseover',e=>{const el=on&&e.target.closest&&e.targe
   const[a,b]=el.dataset.ft.split('|');ftip.innerHTML=`<b>${a}</b>${b||''}`;ftip.hidden=false;const r=el.getBoundingClientRect();
   ftip.style.left=Math.max(8,Math.min(innerWidth-290,r.left-60))+'px';ftip.style.top=(r.bottom+8+ftip.offsetHeight>innerHeight?r.top-ftip.offsetHeight-8:r.bottom+8)+'px'});
 
-let bigOut={},markDrag=null,noteDrag=null,armNote=false,driftT=0,on=false,big=null,drag=null,dirty=true,lastSpin=0;
+let bigOut={},markDrag=null,noteDrag=null,labelDrag=null,armLink=null,armNote=false,driftT=0,on=false,big=null,drag=null,dirty=true,lastSpin=0;
 const view=makeView([0,0,10],[0,0,0]);
 const scr=()=>st.bg==='white'?'white':'black';   /* on screen: white when the picture is white, otherwise black */
 const dpr=()=>Math.min(2,window.devicePixelRatio||1);
@@ -598,15 +627,22 @@ function layout(){if(!on)return;
     const snap=(xy,lim)=>{if(!bigOut.b||bigOut.b.none)return null;let best=null,bd=lim*lim;
       for(const S of bigOut.b.strands)for(const pt of S){const q=bigOut.proj(pt),d=(q[0]-xy[0])**2+(q[1]-xy[1])**2;if(d<bd){bd=d;best=pt}}return best};
     bc.onpointerdown=e=>{bc.setPointerCapture(e.pointerId);const xy=at(e);
-      if(st.ui==='build'){const nh=(bigOut.pts||[]).find(p=>p.kind==='note'&&Math.hypot(p.q[0]-xy[0],p.q[1]-xy[1])<14*dpr());if(nh&&!armNote){noteDrag={i:nh.noteIdx,moved:false};return}}
+      if(st.ui==='build'){const lb=(bigOut.labels||[]).find(r=>xy[0]>=r.x-4&&xy[0]<=r.x+r.w+4&&xy[1]>=r.y-4&&xy[1]<=r.y+r.h+4);
+        if(lb&&!armNote){labelDrag={key:lb.key,x0:xy[0],y0:xy[1],lb,moved:false};return}
+        const nh=(bigOut.pts||[]).find(p=>p.kind==='note'&&Math.hypot(p.q[0]-xy[0],p.q[1]-xy[1])<14*dpr());if(nh&&!armNote){noteDrag={i:nh.noteIdx,moved:false};return}}
       const hit=(bigOut.pts||[]).find(p=>p.mine&&Math.hypot(p.q[0]-xy[0],p.q[1]-xy[1])<14*dpr());
       if(hit){markDrag={idx:hit.idx,moved:false};selMark=hit.idx;paintBig();return}
       drag={x:e.clientX,y:e.clientY,yaw:st.yaw,pitch:st.pitch,moved:false}};
-    bc.onpointermove=e=>{if(noteDrag){const d=bigOut.inv(...at(e));Object.assign(st.chart.notes[noteDrag.i],{x:d[0],y:d[1]});noteDrag.moved=true;paintBig();return}
+    bc.onpointermove=e=>{if(labelDrag){const xy=at(e),L=labelDrag,fsz=bigOut.fs;if(Math.hypot(xy[0]-L.x0,xy[1]-L.y0)<3&&!L.moved)return;L.moved=true;
+        /* the label's offset from its point, in text sizes, so it stays put in pictures of any size */
+        const c=st.chart,lk=((c.look=c.look||{})[L.key]=c.look[L.key]||{});lk.dx=(L.lb.lx+xy[0]-L.x0-L.lb.px)/fsz;lk.dy=(L.lb.ly+xy[1]-L.y0-L.lb.py)/fsz;paintBig();return}
+      if(noteDrag){const d=bigOut.inv(...at(e));Object.assign(st.chart.notes[noteDrag.i],{x:d[0],y:d[1]});noteDrag.moved=true;paintBig();return}
       if(markDrag){const pt=snap(at(e),1e9);if(pt){Object.assign(marks[big][markDrag.idx],bigOut.b.markOf(pt));markDrag.moved=true;paintBig()}return}
       if(!drag)return;if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>4)drag.moved=true;if(!drag.moved)return;
       st.yaw=drag.yaw+(e.clientX-drag.x)*.008;st.pitch=Math.max(-1.5,Math.min(1.5,drag.pitch+(e.clientY-drag.y)*.008));paintBig(true)};
     bc.onpointerup=bc.onpointercancel=e=>{
+      if(labelDrag){const L=labelDrag;labelDrag=null;if(L.moved){st.chartDirty=true;save();text();return}
+        const[x,sv]=L.key.split('|');st.selPt={x,sv};paintBig();text();return}
       if(noteDrag){const m=noteDrag.moved;noteDrag=null;if(m){st.chartDirty=true;save();text()}return}
       if(markDrag){markDrag=null;saveMarks();text();focusMark();return}
       if(!drag)return;const moved=drag.moved;drag=null;
@@ -614,7 +650,9 @@ function layout(){if(!on)return;
       if(st.ui==='build'&&e.type==='pointerup'){const xy=at(e);
         if(armNote){const d=bigOut.inv(...xy);(st.chart.notes=st.chart.notes||[]).push({x:d[0],y:d[1],text:''});armNote=false;st.chartDirty=true;save();paintBig();text();
           const el=panel.querySelector(`[data-nt="${st.chart.notes.length-1}"]`);if(el){el.scrollIntoView({block:'nearest'});el.focus()}return}
-        const pt=snap(xy,22*dpr());st.selPt=pt&&pt[4]&&pt[4].x!=null?{x:pt[4].x,sv:pt[4].sv}:null;paintBig();text();return}
+        const pt=snap(xy,22*dpr()),hitKey=pt&&pt[4]&&pt[4].x!=null?pt[4].x+'|'+pt[4].sv:null;
+        if(armLink){if(hitKey&&hitKey!==armLink){(st.chart.links=st.chart.links||[]).push({a:armLink,b:hitKey});st.chartDirty=true;save()}armLink=null;paintBig();text();return}
+        st.selPt=hitKey?{x:pt[4].x,sv:pt[4].sv}:null;paintBig();text();return}
       const pt=e.type==='pointerup'&&st.poiMine&&big!=null?snap(at(e),28*dpr()):null;
       if(pt){(marks[big]=marks[big]||[]).push({...bigOut.b.markOf(pt),note:''});selMark=marks[big].length-1;saveMarks();paintBig();text();focusMark()}
       else if(selMark!=null){selMark=null;paintBig();text()}};
@@ -641,9 +679,9 @@ addEventListener('keydown',e=>{if(!on||big==null||e.target.tagName==='INPUT')ret
 /* ---------------------------------------------------------------- saving pictures */
 function download(cv,file){cv.toBlob(b=>{if(!b)return;const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=file;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)},'image/png')}
 const stamp=()=>new Date().toISOString().slice(0,16).replace(/[:T]/g,'-');
-function saveOne(){const t=curT();if(!t)return;const bc=host.querySelector('.fd-bc'),k=st.scale,w=Math.round(bc.clientWidth*k),h=Math.round(bc.clientHeight*k);
+function saveOne(angle){const t=curT();if(!t)return;const bc=host.querySelector('.fd-bc'),k=st.scale,w=Math.round(bc.clientWidth*k),h=Math.round(bc.clientHeight*k);
   const cv=document.createElement('canvas');cv.width=w;cv.height=h;const s0=selMark;selMark=null;draw(cv.getContext('2d'),w,h,t,{pr:k,bg:st.bg,axes:st.axes,time:driftT,full:true});selMark=s0;
-  download(cv,`findings-${big!=null?tag(t):(st.ui==='build'?st.chartName||'chart':st.gname||'overlay').replace(/[^\w-]+/g,'-')}-${st.map}-${st.bg}-${k}x-${stamp()}.png`)}
+  download(cv,`findings-${((big!=null?tag(t):(st.ui==='build'?st.chartName||'chart':st.gname||'overlay'))+(typeof angle==='string'?'-'+angle:'')).replace(/[^\p{L}\p{N}-]+/gu,'-')}-${st.ui==='build'?'chart':st.map}-${st.bg}-${k}x-${stamp()}.png`)}
 function saveSheet(){const T=shownTests();if(!T.length)return;const cols=Math.min(st.cols,T.length),rows=Math.ceil(T.length/cols);
   /* each cell 400 px × size, kept under the browser's largest canvas (16,000 px a side) */
   const cell=Math.floor(Math.min(400*st.scale,15000/cols,15000/rows)),gap=Math.round(cell*.02),k=cell/400*Math.max(1,st.scale/2);
@@ -678,10 +716,13 @@ function pointsBox(recs){const c=st.chart,sel=st.selPt,xs=[...new Set(recs.map(r
     const m=R.length?R.reduce((a,r)=>a+r.v,0)/R.length:null;
     h+=`<div class="fd-sum"><b>Selected · ${esc(pname(sel.x,sel.sv))}</b>${m!=null?`${m.toFixed(1)} dB, the average of ${R.length} readings from ${by.size} test${by.size>1?'s':''}:`:'No readings.'}
       <ul class="fd-list" style="max-height:160px">${[...by].map(([id,vs])=>`<li><input type="checkbox" checked data-exs="${id}" aria-label="Use S${id}"><span>S${id} · ${esc(setupTxt(tests.find(t=>t.id===+id).setup))} · ${(vs.reduce((a,v)=>a+v,0)/vs.length).toFixed(1)} dB · n ${vs.length}</span></li>`).join('')}</ul>
-      <div class="row"><button id="cb-hide" style="border:1px solid #55545a;color:#fff">Hide this point</button><button id="cb-unsel">Deselect</button></div><span style="font-size:11.5px;color:#8d8c92">Unticking a test leaves it out of the whole chart.</span></div>`}
+      <div class="row"><button id="cb-hide" style="border:1px solid #55545a;color:#fff">Hide this point</button><button id="cb-unsel">Deselect</button></div><span style="font-size:11.5px;color:#8d8c92">Unticking a test leaves it out of the whole chart.</span></div>
+    ${lookBox(sel.x+'|'+sel.sv)}`}
   const hid=c.hide||[],ex=c.ex||[];
   if(hid.length)h+=`<div class="fd-chips"><small>Hidden points</small>${hid.map((k,i)=>{const[x,sv]=k.split('|');return`<button data-unh="${i}" ${tt('Bring back','Show this point again.')}>${esc(pname(x,sv))} ↺</button>`}).join('')}</div>`;
   if(ex.length)h+=`<div class="fd-chips"><small>Tests left out</small>${ex.map((id,i)=>`<button data-unx="${i}" ${tt('Bring back','Use this test again.')}>S${id} ↺</button>`).join('')}</div>`;
+  if((c.links||[]).length)h+=`<div class="fd-chips"><small>Comparison lines</small></div><ul class="fd-marks">${c.links.map((l,i)=>{const[ax,as]=l.a.split('|'),[bx,bs]=l.b.split('|');
+    return`<li><b>⇢</b><div><span>${esc(pname(ax,as))} → ${esc(pname(bx,bs))}</span><input data-lt="${i}" value="${esc(l.text||'')}" placeholder="Label (optional; Δ is added)" maxlength="40"></div><button data-lx="${i}" aria-label="Delete line">✕</button></li>`}).join('')}</ul>`;
   h+=`<div class="fd-chips"><small>Notes</small><button id="cb-note" ${armNote?'aria-pressed="true"':''} style="border:1px solid #55545a;color:#fff">${armNote?'Now click the chart…':'Add a note'}</button></div>
   ${(c.notes||[]).length?`<ul class="fd-marks">${c.notes.map((n,i)=>`<li><b>◆</b><div><input data-nt="${i}" value="${esc(n.text||'')}" placeholder="Write the note" maxlength="80"></div><button data-ntx="${i}" aria-label="Delete note">✕</button></li>`).join('')}</ul>`:''}
   <div class="fd-chips"><small>Values by hand</small></div>
@@ -691,13 +732,70 @@ function pointsBox(recs){const c=st.chart,sel=st.selPt,xs=[...new Set(recs.map(r
    <label>Value (dB)<input id="cb-hv" type="number" step="0.1" placeholder="e.g. 12.5"></label><label>Label<input id="cb-hl" maxlength="40" placeholder="e.g. sound meter, real site"></label>
    <button id="cb-hadd" style="justify-self:start;border:1px solid #55545a;color:#fff">Add value</button></div>`;
   return h}
-function pointsWire(){const c=st.chart,redo=()=>{st.chartDirty=true;save();text();layout()};
+/* the look of the selected point: only how it is drawn, never its value */
+const PCOLS=['#F2F1EC','#35D8D0','#7FB2FF','#9A72FF','#FF4F8B','#FFD45E','#6CFFAE','#FF9F5A','#111114'];
+/* ---------------------------------------------------------------- camera angles: presets and your own, and a picture from each */
+const CAMS=[['front','Front',0,0],['three','Three-quarter',.55,-.32],['iso','Isometric',.785,-.615],['top','Top',0,-1.45],['side','Side',1.5,-.12],['low','Low angle',.45,.3],['back','Back three-quarter',2.5,-.32]];
+const VKEY='sound-syntax-findings-views-v1';let views=[];try{views=JSON.parse(localStorage.getItem(VKEY)||'[]')||[]}catch(e){views=[]}
+const saveViews=()=>{try{localStorage.setItem(VKEY,JSON.stringify(views))}catch(e){}};
+/* a flat chart has no depth, so any angle but Front gives it some */
+function goCam(yaw,pitch,zoom,depth){st.yaw=yaw;st.pitch=pitch;st.zoom=zoom||1;if(depth!=null)st.depth=depth;else if(!(yaw===0&&pitch===0)&&st.depth<.3)st.depth=1;
+  if(st.ui==='build'&&st.depth>0&&!(yaw===0&&pitch===0))st.chart.view='3d';save()}
+const camNow=()=>{const c=CAMS.find(([,,y,p])=>Math.abs(st.yaw-y)<.01&&Math.abs(st.pitch-p)<.01);return c?c[0]:null};
+function camBox(){const cur=camNow();
+  return`<h3>Camera</h3>
+  <div class="fd-chips"><small>Angles</small>${CAMS.map(([k,l])=>chip('cam',k,l,cur===k,'')).join('')}</div>
+  ${views.length?`<div class="fd-chips"><small>Your angles</small>${views.map((v,i)=>`<span class="fd-vw"><button data-vw="${i}">${esc(v.name)}</button><button data-vwx="${i}" aria-label="Delete ${esc(v.name)}">✕</button></span>`).join('')}</div>`:''}
+  <div class="fd-gsave" style="grid-template-columns:minmax(0,1fr) auto"><input id="vw-name" maxlength="30" placeholder="Name this angle"><button id="vw-save" ${tt('Save angle','Keeps the current turn, tilt, zoom and depth under this name.')}>Save angle</button></div>
+  <div class="fd-save"><button id="vw-all" ${tt('A picture from every angle','Saves one PNG per angle (the presets and yours), named after the angle, with the background and size set under Picture. The browser may ask to allow several downloads.')}>A picture from every angle</button><span id="vw-msg" style="font-size:12px;color:#8d8c92"></span></div>`}
+function camWire(){const go=()=>{cache.clear();text();layout()};
+  panel.querySelectorAll('[data-cam]').forEach(b=>b.onclick=()=>{const c=CAMS.find(x=>x[0]===b.dataset.cam);goCam(c[2],c[3],1);go()});
+  panel.querySelectorAll('[data-vw]').forEach(b=>b.onclick=()=>{const v=views[+b.dataset.vw];goCam(v.yaw,v.pitch,v.zoom,v.depth);go()});
+  panel.querySelectorAll('[data-vwx]').forEach(b=>b.onclick=()=>{views.splice(+b.dataset.vwx,1);saveViews();text()});
+  $('vw-save').onclick=()=>{const nm=$('vw-name').value.trim();if(!nm){$('vw-name').focus();return}const v={name:nm,yaw:st.yaw,pitch:st.pitch,zoom:st.zoom,depth:st.depth};
+    const i=views.findIndex(x=>x.name===nm);if(i>=0)views[i]=v;else views.push(v);saveViews();text()};
+  $('vw-all').onclick=async()=>{const t=curT();if(!t){$('vw-msg').textContent=' Open a test, the overlay or a chart first.';return}
+    const keep={yaw:st.yaw,pitch:st.pitch,zoom:st.zoom,depth:st.depth,cv:st.chart.view},list=CAMS.map(([k,l,y,p])=>({name:l,yaw:y,pitch:p,zoom:1})).concat(views);
+    for(let i=0;i<list.length;i++){const v=list[i];$('vw-msg').textContent=` ${i+1} / ${list.length}…`;goCam(v.yaw,v.pitch,v.zoom,v.depth);saveOne(v.name);await new Promise(r=>setTimeout(r,400))}
+    st.chart.view=keep.cv;delete keep.cv;Object.assign(st,keep);save();text();layout()}}
+function lookBox(key){const c=st.chart,own=(c.look||{})[key]||{},lk={...(c.lookAll||{}),...own};
+  return`<div class="fd-sum fd-lookbox"><b>Look of this point</b><span style="font-size:11.5px;color:#8d8c92">Only how it is drawn: the value stays the same. Drag its label on the chart to move it.</span>
+   <div class="fd-chips"><small>Label</small>${tog('pl-on','Show label',lk.label!==false,'Show or hide this point\'s label.')}${tog('pl-addv','Add the value',!!lk.addv,'Put the value (and n) after your text.')}${own.dx!=null?'<button id="pl-pos">Reset position</button>':''}</div>
+   <div class="fd-form"><label>Text<input id="pl-text" maxlength="60" placeholder="Default: value · n" value="${esc(lk.text||'')}"></label></div>
+   ${sl('pl-lsize','Label size',.6,2.5,.05,lk.lsize||1,'Size of this label\'s text.',v=>(+v).toFixed(2))}
+   <div class="fd-chips"><small>Label colour</small><button data-lc="" aria-pressed="${!lk.lcolor}">Same as point</button>${PCOLS.map(cl=>`<button data-lc="${cl}" aria-pressed="${lk.lcolor===cl}" aria-label="Label colour ${cl}" class="sw-b" style="--c:${cl}"></button>`).join('')}</div>
+   <div class="fd-chips"><small>Label style</small>${tog('pl-bold','Bold',!!lk.lbold,'Bold label text.')}${tog('pl-plate','Plate behind',!!lk.lplate,'A box behind the label so it reads over lines.')}</div>
+   <div class="fd-chips"><small>Marker</small>${[['brackets','Brackets'],['dot','Dot'],['ring','Ring'],['square','Square'],['cross','Cross'],['none','None']].map(([k,l])=>chip('pm',k,l,(lk.marker||'brackets')===k,'')).join('')}</div>
+   ${sl('pl-size','Size',.4,3,.05,lk.size||1,'Size of the marker.',v=>(+v).toFixed(2))}
+   <div class="fd-chips"><small>Colour</small><button data-pc="" aria-pressed="${!lk.color}">Auto</button>${PCOLS.map(cl=>`<button data-pc="${cl}" aria-pressed="${lk.color===cl}" aria-label="Colour ${cl}" class="sw-b" style="--c:${cl}"></button>`).join('')}</div>
+   <div class="fd-chips"><small>Emphasis</small>${[['normal','Normal'],['strong','Stand out'],['dim','Fade back']].map(([k,l])=>chip('pe',k,l,(lk.emph||'normal')===k,'')).join('')}</div>
+   <div class="row"><button id="pl-link" style="border:1px solid #55545a;color:#fff" ${tt('Connect to another point','Then click a second point on the chart: a dashed line joins them, labelled with the difference (second minus first).')}>${armLink?'Now click another point…':'Connect to another point'}</button></div>
+   <div class="row"><button id="pl-all" style="border:1px solid #55545a;color:#fff" ${tt('Apply to all points','Gives every point on this chart this marker, size, colour, emphasis and label style (not the text or position).')}>Apply to all points</button><button id="pl-reset">Reset this point</button>${c.lookAll?'<button id="pl-resetall">Reset all</button>':''}</div></div>`}
+function lookWire(){const c=st.chart,sel=st.selPt;if(!sel||!$('pl-on'))return;const key=sel.x+'|'+sel.sv,own=()=>((c.look=c.look||{})[key]=c.look[key]||{});
+  const up=()=>{st.chartDirty=true;save();paintBig();text()},eff=()=>({...(c.lookAll||{}),...own()});
+  $('pl-on').onclick=()=>{own().label=eff().label===false;up()};$('pl-addv').onclick=()=>{own().addv=!eff().addv;up()};
+  if($('pl-pos'))$('pl-pos').onclick=()=>{delete own().dx;delete own().dy;up()};
+  $('pl-text').oninput=e=>{own().text=e.target.value;st.chartDirty=true;save();paintBig()};
+  panel.querySelectorAll('[data-pm]').forEach(b=>b.onclick=()=>{own().marker=b.dataset.pm;up()});
+  panel.querySelectorAll('[data-pe]').forEach(b=>b.onclick=()=>{own().emph=b.dataset.pe;up()});
+  panel.querySelectorAll('[data-pc]').forEach(b=>b.onclick=()=>{own().color=b.dataset.pc;if(!b.dataset.pc)delete own().color;up()});
+  const sz=$('pl-size');sz.oninput=()=>{own().size=+sz.value;$('pl-size-o').textContent=(+sz.value).toFixed(2);st.chartDirty=true;save();paintBig()};
+  $('pl-all').onclick=()=>{const e=eff(),all={};const KS=['marker','size','color','emph','label','lsize','lcolor','lbold','lplate'];for(const k of KS)if(e[k]!=null)all[k]=e[k];c.lookAll=all;
+    for(const k in c.look){for(const q of KS)delete c.look[k][q]}up()};
+  $('pl-reset').onclick=()=>{delete c.look[key];up()};
+  const ls=$('pl-lsize');ls.oninput=()=>{own().lsize=+ls.value;$('pl-lsize-o').textContent=(+ls.value).toFixed(2);st.chartDirty=true;save();paintBig()};
+  panel.querySelectorAll('[data-lc]').forEach(b=>b.onclick=()=>{if(b.dataset.lc)own().lcolor=b.dataset.lc;else delete own().lcolor;up()});
+  $('pl-bold').onclick=()=>{own().lbold=!eff().lbold;up()};$('pl-plate').onclick=()=>{own().lplate=!eff().lplate;up()};
+  $('pl-link').onclick=()=>{armLink=armLink?null:key;text()};if($('pl-resetall'))$('pl-resetall').onclick=()=>{delete c.lookAll;c.look={};up()}}
+function pointsWire(){lookWire();const c=st.chart,redo=()=>{st.chartDirty=true;save();text();layout()};
   panel.querySelectorAll('[data-exs]').forEach(b=>b.onchange=()=>{if(!b.checked){c.ex=[...(c.ex||[]),+b.dataset.exs];redo()}});
   if($('cb-hide'))$('cb-hide').onclick=()=>{c.hide=[...(c.hide||[]),st.selPt.x+'|'+st.selPt.sv];st.selPt=null;redo()};
   if($('cb-unsel'))$('cb-unsel').onclick=()=>{st.selPt=null;text();paintBig()};
   panel.querySelectorAll('[data-unh]').forEach(b=>b.onclick=()=>{c.hide.splice(+b.dataset.unh,1);redo()});
   panel.querySelectorAll('[data-unx]').forEach(b=>b.onclick=()=>{c.ex.splice(+b.dataset.unx,1);redo()});
   $('cb-note').onclick=()=>{armNote=!armNote;text()};
+  panel.querySelectorAll('[data-lt]').forEach(el=>el.oninput=()=>{c.links[+el.dataset.lt].text=el.value;st.chartDirty=true;save();paintBig()});
+  panel.querySelectorAll('[data-lx]').forEach(b=>b.onclick=()=>{c.links.splice(+b.dataset.lx,1);redo()});
   panel.querySelectorAll('[data-nt]').forEach(el=>el.oninput=()=>{c.notes[+el.dataset.nt].text=el.value;st.chartDirty=true;save();paintBig()});
   panel.querySelectorAll('[data-ntx]').forEach(b=>b.onclick=()=>{c.notes.splice(+b.dataset.ntx,1);redo()});
   panel.querySelectorAll('[data-mnx]').forEach(b=>b.onclick=()=>{c.manual.splice(+b.dataset.mnx,1);redo()});
@@ -725,6 +823,7 @@ function builderPanel(){const c=st.chart,{recs,skip}=buildChart(),sel=(id,val,op
   ${['tone','facade','material','gap','angle','src'].map(frow).join('')}
   <div class="fd-sum"><b>This chart</b>${esc(chartSub(c))}.<br>Uses ${recs.length} readings from ${used} test${used===1?'':'s'}.${skip.bare?` ${skip.bare} bare test${skip.bare>1?'s':''} left out (they are the reference).`:''}${skip.nobare?` ${skip.nobare} test${skip.nobare>1?'s':''} left out: no bare test with the same spacers.`:''}${skip.ex?` ${skip.ex} test${skip.ex>1?'s':''} left out by you.`:''}${(c.hide||[]).length?` ${c.hide.length} point${c.hide.length>1?'s':''} hidden.`:''}${(c.manual||[]).length?` ${c.manual.length} value${c.manual.length>1?'s':''} added by hand (not averaged in).`:''}</div>
   <div class="fd-save"><button class="pri" id="cb-save">Save</button><button id="cb-saveas">Save as new</button><button id="cb-new">New chart</button><span id="cb-msg" style="font-size:12px;color:#8d8c92"></span></div>
+  ${camBox()}
   <h3>Picture</h3>
   <div class="fd-chips"><small>Background</small>${chip('bg','black','Black',st.bg==='black','')}${chip('bg','white','White',st.bg==='white','')}${chip('bg','clear','Transparent',st.bg==='clear','For laying over other images.')}</div>
   <div class="fd-chips"><small>Size</small>${[1,2,4].map(k=>chip('sc',k,k+'×',st.scale===k,'')).join('')}</div>
@@ -737,7 +836,7 @@ function builderPanel(){const c=st.chart,{recs,skip}=buildChart(),sel=(id,val,op
   <div class="row">${tog('fd-grid','Grid',st.grid,'Grid lines and numbers.')}${tog('fd-axes','Axes and labels',st.axes,'Frame, axis names, title.')}</div></details>
   <p style="font-size:11.5px;color:#77767A">Tests come from Live surface test. ${tests.length} saved.</p>`;
   const redo=()=>{st.chartDirty=true;save();text();layout()},C=st.chart;
-  panel.querySelectorAll('[data-ui]').forEach(b=>b.onclick=()=>setUi(b.dataset.ui));pointsWire();
+  panel.querySelectorAll('[data-ui]').forEach(b=>b.onclick=()=>setUi(b.dataset.ui));pointsWire();camWire();
   $('cb-name').oninput=e=>{st.chartName=e.target.value;st.chartDirty=true;save()};
   $('cb-y').onchange=e=>{C.y=e.target.value;redo()};if(!$('cb-rec').disabled)$('cb-rec').onchange=e=>{C.rec=e.target.value;redo()};
   $('cb-x').onchange=e=>{C.x=e.target.value;if(C.by===C.x)C.by='none';redo()};$('cb-by').onchange=e=>{C.by=e.target.value;redo()};
@@ -754,7 +853,7 @@ function builderPanel(){const c=st.chart,{recs,skip}=buildChart(),sel=(id,val,op
   $('cb-new').onclick=()=>{st.chart={...CH_DEF0,f:CHF()};st.selPt=null;st.chartName='';st.chartDirty=false;chartView();save();text();layout()};
   panel.querySelectorAll('[data-bg]').forEach(b=>b.onclick=()=>{st.bg=b.dataset.bg;save();text();layout()});
   panel.querySelectorAll('[data-sc]').forEach(b=>b.onclick=()=>{st.scale=+b.dataset.sc;save();text()});
-  $('fd-one').onclick=saveOne;
+  $('fd-one').onclick=()=>saveOne();
   $('fd-grid').onclick=()=>{st.grid=!st.grid;save();text();layout()};$('fd-axes').onclick=()=>{st.axes=!st.axes;save();text();layout()};
   for(const[id,k]of[['fd-lw','width'],['fd-gl','glow'],['fd-mi','mist'],['fd-du','dust']]){const el=$(id);el.oninput=()=>{st[k]=+el.value;$(id+'-o').textContent=(+el.value).toFixed(2);save();repaint()}}
   const det=panel.querySelector('.fd-look');det.open=!!st.lookOpen;det.ontoggle=()=>{st.lookOpen=det.open;save()}}
@@ -807,6 +906,7 @@ function text0(){if(st.ui==='build'){builderPanel();return}const T=shownTests(),
   ${sl('fd-cl','Columns',1,6,1,st.cols,'Tests per row on the sheet (and in the saved sheet).')}
   <div class="fd-chips" id="fd-col"><small>Colour</small>${chip('col','white','White',st.colour==='white','White lines, like a print.')}${chip('col','tone','By tone',st.colour==='tone','Each tone or sound its own colour.')}${ph||st.map==='decay'?'':chip('col','receiver','By receiver',st.colour==='receiver','Middle teal, far pink.')}${chip('col','facade','By façade',st.colour==='facade','The façade colours used on the surface page.')}</div>
   <div class="row">${tog('fd-plan','Façade plan',st.plan,'A small plan of the corridor in the corner of each plot: the test\'s façade on both walls (as on the surface page), the gap, the speaker and both receivers. In the overlay, a plan beside each legend entry.')}${tog('fd-grid','Grid',st.grid,'Metric grid on the back walls of the plot box, with X, Y and Z numbers along the edges (in the big view and saved pictures; the sheet shows the lines only).')}${tog('fd-same','Same scale',st.same,'Every test drawn on the same axes, so sizes can be compared. Off = each test fills its own frame.')}${tog('fd-axes','Axes and labels',st.axes,'The frame, axis names, numbers and test name. Off = the trace alone, also in saved pictures.')}${tog('fd-spin','Turn slowly',st.spin,'Turns the open test slowly (in the big view only).')}${tog('fd-drift','Drift',st.drift,'The dust keeps blowing off the open test (big view only), like the cover.')}<button id="fd-ang" ${tt('Reset angle','Back to the starting view. Turning the big view also turns the sheet, so saved sheets match it.')}>Reset angle</button></div>
+  ${camBox()}
   <h3>Picture</h3>
   <div class="fd-chips"><small>Background</small>${chip('bg','black','Black',st.bg==='black','Saved on black, like the screen.')}${chip('bg','white','White',st.bg==='white','Dark ink lines and mist on white, for print and light layouts. The screen shows it too.')}${chip('bg','clear','Transparent',st.bg==='clear','Saved with no background: only the lines and smoke, to lay over other images (screen or add blend mode works best).')}</div>
   <div class="fd-chips"><small>Size</small>${[1,2,4].map(k=>chip('sc',k,k+'×',st.scale===k,k===1?'Same size as on screen.':k+'× the size on screen, for print. A big sheet is kept under 15,000 px a side.')).join('')}</div>
@@ -815,7 +915,7 @@ function text0(){if(st.ui==='build'){builderPanel();return}const T=shownTests(),
   const set=(k,v)=>{st[k]=v;st.gdirty=true;save();cache.clear();text();layout()};
   const togArr=(k,v)=>{const a=st[k];set(k,a.includes(v)?a.filter(x=>x!==v):[...a,v])};
   panel.querySelectorAll('[data-map]').forEach(b=>b.onclick=()=>{if(st.map!==b.dataset.map){if((b.dataset.map==='phase'||b.dataset.map==='decay')&&st.colour==='receiver')st.colour='white';if(b.dataset.map==='decay'&&st.colour==='white')st.colour='tone';set('map',b.dataset.map)}});
-  panel.querySelectorAll('[data-ui]').forEach(b=>b.onclick=()=>setUi(b.dataset.ui));
+  panel.querySelectorAll('[data-ui]').forEach(b=>b.onclick=()=>setUi(b.dataset.ui));camWire();
   panel.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{const id=b.dataset.g,g=id[0]==='s'?STARTERS[+id.slice(1)]:graphs[+id.slice(1)];useGraph(g);text();layout()});
   panel.querySelectorAll('[data-gx]').forEach(b=>b.onclick=()=>{const i=+b.dataset.gx;if(gArmed!==i){gArmed=i;b.textContent='Delete?';return}gArmed=null;
     if(graphs[i]&&st.gname===graphs[i].name)st.gdirty=true;graphs.splice(i,1);saveGraphs();text()});
@@ -843,7 +943,7 @@ function text0(){if(st.ui==='build'){builderPanel();return}const T=shownTests(),
   /* sliders redraw as they move; smoothing also rebuilds the traces; columns re-lay the sheet */
   for(const[id,k,re]of[['fd-sm','smooth',1],['fd-dp','depth'],['fd-gl','glow'],['fd-lw','width'],['fd-mi','mist'],['fd-du','dust'],['fd-gr','grain'],['fd-hz','haze'],['fd-cl','cols',2]]){const el=$(id);if(!el)continue;
     el.oninput=()=>{st[k]=+el.value;st.gdirty=true;$(id+'-o').textContent=k==='cols'?el.value:(+el.value).toFixed(2);save();if(re===1)cache.clear();if(re===2)layout();else repaint()}}
-  if($('fd-one'))$('fd-one').onclick=saveOne;$('fd-sheet').onclick=saveSheet;$('fd-reload').onclick=()=>{loaded=false;layout();load()}}
+  if($('fd-one'))$('fd-one').onclick=()=>saveOne();$('fd-sheet').onclick=saveSheet;$('fd-reload').onclick=()=>{loaded=false;layout();load()}}
 
 PAGES.findings={view,drag:null,
   /* where the labelled points sit on screen (css px, relative to the plot), for scripted checks */
