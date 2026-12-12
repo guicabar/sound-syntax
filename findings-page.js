@@ -43,7 +43,7 @@ async function load(){try{const d=await db();tests=await new Promise((res,rej)=>
 let tests=[],loaded=false;
 
 const DEF={map:'phase',measure:'above',off:[],geo:[],mat:[],src:[],koff:[],mics:['mid','far'],bgPhase:false,
-  smooth:.85,depth:1.1,glow:.85,width:1.6,haze:0,mist:1,dust:.6,grain:1,drift:false,grid:true,layout:'sheet',ocol:'facade',oz:'facade',gname:'',gdesc:'',gdirty:false,poiAuto:true,poiMine:true,poiLinks:true,colour:'white',same:false,axes:true,spin:false,cols:3,bg:'black',scale:2,yaw:.45,pitch:-.25,zoom:1};
+  smooth:.85,depth:1.1,glow:.85,width:1.6,haze:0,mist:1,dust:.6,grain:1,drift:false,grid:true,plan:false,layout:'sheet',ocol:'facade',oz:'facade',gname:'',gdesc:'',gdirty:false,poiAuto:true,poiMine:true,poiLinks:true,colour:'white',same:false,axes:true,spin:false,cols:3,bg:'black',scale:2,yaw:.45,pitch:-.25,zoom:1};
 let st={...DEF};
 try{const o=JSON.parse(localStorage.getItem(KEY)||'null');if(o){if(o.width===.8&&o.glow===.45){delete o.width;delete o.glow}if(o.depth===.6)delete o.depth;st=Object.assign(st,o)}}catch(e){}   /* the old thin defaults give way to the new ones */
 /* your own points, per test: {map:'phase', ms, note} (a reading) or {map:'sweep', key:'tone|mic|round', note} */
@@ -55,7 +55,7 @@ const saveMarks=()=>{try{localStorage.setItem(MKEY,JSON.stringify(marks))}catch(
 const GKEY='sound-syntax-findings-graphs-v1';let graphs=[];
 try{graphs=JSON.parse(localStorage.getItem(GKEY)||'[]')||[]}catch(e){graphs=[]}
 const saveGraphs=()=>{try{localStorage.setItem(GKEY,JSON.stringify(graphs))}catch(e){}};
-const GFIELDS=['map','measure','koff','mics','bgPhase','smooth','geo','mat','src','off','layout','ocol','oz','colour','depth','glow','width','haze','mist','dust','grain','grid','same','axes','poiAuto','poiMine','poiLinks','yaw','pitch','zoom','cols','bg','spin','drift'];
+const GFIELDS=['map','measure','koff','mics','bgPhase','smooth','geo','mat','src','off','layout','ocol','oz','colour','depth','glow','width','haze','mist','dust','grain','grid','same','axes','poiAuto','poiMine','poiLinks','yaw','pitch','zoom','cols','bg','spin','drift','plan'];
 const ALL={geo:[],mat:[],src:[],off:[],koff:[]};
 /* starters, drafted: standard ones read like plain charts (flat, front-on, grid, little mist); experimental ones are for pictures */
 const STD={depth:0,yaw:0,pitch:0,zoom:1,glow:1,width:1.6,haze:0,mist:.5,dust:.2,grain:1,grid:true,axes:true,same:true,poiLinks:true,spin:false,drift:false};
@@ -198,7 +198,7 @@ function overlayT(){const T=shownTests(),parts=T.map(t=>({t,b:built(t)})).filter
   const strands=[],byF=st.oz==='facade'&&st.map!=='phase',layers=byF?GEOMS.filter(([k])=>parts.some(x=>x.t.setup.geometry===k)):null;
   /* with Z = façade, every test sits at its façade's depth; the layer's mean curve per series (receiver, or tone in Down the corridor) joins the next layer's */
   const lay=new Map();
-  parts.forEach(({t,b},i)=>{const[c,l]=ocol(t,i);legend.set(l,c);const zi=byF?layers.findIndex(g=>g[0]===t.setup.geometry):0;
+  parts.forEach(({t,b},i)=>{const[c,l]=ocol(t,i);if(!legend.has(l))legend.set(l,{c,su:st.ocol==='material'?null:t.setup});const zi=byF?layers.findIndex(g=>g[0]===t.setup.geometry):0;
     for(const S of b.strands){const N=S.map(p=>[p[0],p[1],byF?zi:p[2],p[4]&&p[4].mic==='far'?shade(c,.55):c,p[4]]);N.closed=S.closed;strands.push(N);
       if(byF)for(const p of N){const sk=st.map==='decay'?p[4].k:p[4].mic,ok=st.map==='sweep'?p[0]:st.map==='decay'?p[4].mic:p[4].k;
         const L=lay.get(zi)||new Map();lay.set(zi,L);const S2=L.get(sk)||{col:p[3],closed:S.closed,pts:new Map()};L.set(sk,S2);
@@ -214,11 +214,35 @@ function overlayT(){const T=shownTests(),parts=T.map(t=>({t,b:built(t)})).filter
           const line=(S,z)=>keys.map(k=>{const q=S.pts.get(k);return[q.x/q.n,q.y/q.n,z,S.col]});surf.push({A:line(a,zi),B:line(c,zi+1),closed:a.closed})}}}
     b={merged:true,strands,rng,ax:f.ax,autos:[],find:()=>null,markTxt:()=>'',polar:f.polar?{...f.polar,n:Math.max(...parts.map(x=>x.b.polar.n)),labels:parts.reduce((a,x)=>x.b.polar.n>a.length?x.b.polar.labels:a,[]),ang:i=>Math.PI/2-i/Math.max(...parts.map(x=>x.b.polar.n))*2*Math.PI}:null,
       xl:parts.reduce((a,x)=>x.b.xl&&x.b.xl.length>(a||[]).length?x.b.xl:a,null),zl:parts.reduce((a,x)=>x.b.zl&&x.b.zl.length>(a||[]).length?x.b.zl:a,null),
-      legend:[...legend].map(([l,c])=>[c,l]).concat(both?[['#77767A','darker = far receiver']]:[]),surf,zlab}
+      legend:[...legend].map(([l,v])=>[v.c,l,v.su]).concat(both?[['#77767A','darker = far receiver']]:[]),surf,zlab}
     if(byF)b.ax={...b.ax,z:'FAÇADE'}}
   return{id:0,_merged:b,_title:st.gname||'Overlay',_desc:st.gname?st.gdesc:'',_sub:T.length+' tests · '+{facade:'colour by façade',material:'colour by material',test:'colour by test'}[st.ocol],setup:{geometry:'bare',gap:0},rows:[],readings:[]}}
 const ovMode=()=>big==null&&st.layout==='overlay';
 const curT=()=>big!=null?tests.find(x=>x.id===big):ovMode()?overlayT():null;
+
+/* ---------------------------------------------------------------- the façade plan, as drawn on the surface page: the corridor
+   from above, both walls wearing the tested façade (profiles as in surface-page.js), the gap, the speaker and both receivers.
+   Mm to scale. The angle between the façades is not drawn there either, so it is only in the caption */
+const FAR_MM=415,MID_MM=205,WALL_MM=24;
+function recessMM(g,x){if(x<0||x>FAR_MM)return 0;const t=x/FAR_MM;
+  switch(g){case'zigzag':{const p=((x/30)%1+1)%1;return 9*Math.abs(2*p-1)}case'wave':return 4.5+4.5*Math.sin(2*Math.PI*x/40);
+    case'convex':return 12*(1-Math.sin(Math.PI*t));case'concave':return 12*Math.sin(Math.PI*t);default:return 0}}
+function drawPlan(ctx,x0,y0,w,h,su,o,col,small){const lt=o.bg==='white',INK=lt?'#111114':'#F2F1EC',half=su.gap/2,span=half+12+WALL_MM,L=FAR_MM+34;
+  if(lt&&(col==='#F2F1EC'||col==='#C9C4B8'))col='#55545a';
+  const sc=Math.min(w/L,h/(2*span)),X=mm=>x0+(w-L*sc)/2+(mm+30)*sc,Y=mm=>y0+h/2+mm*sc,sy=(x,sd)=>sd*(half+(su.geometry==='bare'?0:recessMM(su.geometry,x)));
+  ctx.save();const r=rnd(su.gap*31+su.geometry.length*7+(su.material||'').length),ds=Math.max(1,Math.round(o.pr*.9));
+  /* the wall bodies in mist, denser at the face */
+  ctx.globalCompositeOperation=lt?'multiply':'lighter';ctx.fillStyle=col;const nG=small?500:1600;
+  for(const sd of[-1,1])for(let i=0;i<nG;i++){const x=r()*FAR_MM,d=Math.pow(r(),1.6)*WALL_MM;ctx.globalAlpha=.08+.4*(1-d/WALL_MM);ctx.fillRect(X(x),Y(sy(x,sd)+sd*d),ds,ds)}
+  /* the faces as clean lines */
+  ctx.globalCompositeOperation='source-over';ctx.globalAlpha=.95;ctx.strokeStyle=col;ctx.lineWidth=Math.max(1,o.pr*(small?.8:1.1));ctx.lineJoin='round';
+  for(const sd of[-1,1]){ctx.beginPath();for(let x=0;x<=FAR_MM;x+=1.5){const yy=Y(sy(x,sd));x?ctx.lineTo(X(x),yy):ctx.moveTo(X(x),yy)}ctx.stroke()}
+  /* speaker at the open end, receivers on the axis */
+  ctx.fillStyle=INK;ctx.globalAlpha=.9;const ss=Math.max(3*o.pr,5*sc);ctx.beginPath();ctx.moveTo(X(-4),Y(0));ctx.lineTo(X(-4)-ss*1.2,Y(0)-ss);ctx.lineTo(X(-4)-ss*1.2,Y(0)+ss);ctx.closePath();ctx.fill();
+  for(const m of[MID_MM,FAR_MM]){ctx.beginPath();ctx.arc(X(m),Y(0),Math.max(1.6*o.pr,2.4*sc),0,7);ctx.fill()}
+  if(!small&&w>140*o.pr){const fz=Math.max(8*o.pr,w*.045);ctx.font=`${fz}px "Space Grotesk",sans-serif`;ctx.textAlign='center';ctx.globalAlpha=.7;
+    ctx.fillText('mid',X(MID_MM),Y(0)-fz*.7);ctx.fillText('far',X(FAR_MM)-fz*.4,Y(0)-fz*.7)}
+  ctx.restore()}
 
 /* ---------------------------------------------------------------- drawing */
 const FILTER=(()=>{try{return'filter' in document.createElement('canvas').getContext('2d')}catch(e){return false}})();
@@ -377,11 +401,19 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
     if(t._desc&&o.full){ctx.font=`${fs*.72}px "Space Grotesk",sans-serif`;ctx.fillStyle=lt?'#333':'#d8d7d2';const words=t._desc.split(' '),mw=fr.w*.42;let line='',y=fr.y+fs*3.6;
       const put=(l,yy)=>{if(o.bg!=='clear'){ctx.save();ctx.strokeStyle=lt?'#fff':'#000';ctx.globalAlpha=.85;ctx.lineWidth=fs*.35;ctx.lineJoin='round';ctx.strokeText(l,fr.x+fs*.6,yy);ctx.restore()}ctx.fillText(l,fr.x+fs*.6,yy)};
       for(const w of words){const tr=line?line+' '+w:w;if(ctx.measureText(tr).width>mw&&line){put(line,y);y+=fs*1.05;line=w}else line=tr}if(line)put(line,y)}
+    /* the façade plan in the bottom-right corner, on a plate */
+    if(st.plan&&!t._merged&&t.setup){const iw=Math.max(fr.w*.3,110*o.pr),ih=iw*.42,ix=fr.x+fr.w-iw-fs*.6,iy=fr.y+fr.h-ih-(o.full?fs*1.9:fs*.6);
+      if(o.bg!=='clear'){ctx.globalAlpha=.8;ctx.fillStyle=lt?'#fff':'#000';ctx.fillRect(ix-fs*.4,iy-fs*.4,iw+fs*.8,ih+(o.full?fs*2.1:fs*.8))}
+      ctx.globalAlpha=.55;ctx.strokeStyle=INK;ctx.lineWidth=Math.max(1,o.pr*.8);const c=fs*.6;ctx.beginPath();
+      for(const[a,bb]of[[ix,iy],[ix+iw,iy],[ix+iw,iy+ih],[ix,iy+ih]]){const sx=a===ix?1:-1,sy2=bb===iy?1:-1;ctx.moveTo(a,bb+sy2*c);ctx.lineTo(a,bb);ctx.lineTo(a+sx*c,bb)}ctx.stroke();
+      drawPlan(ctx,ix+fs*.3,iy+fs*.2,iw-fs*.6,ih-fs*.4,t.setup,o,gcol(t.setup.geometry),!o.full);
+      if(o.full){ctx.globalAlpha=.8;ctx.fillStyle=INK;ctx.font=`${fs*.62}px "Space Grotesk",sans-serif`;ctx.textAlign='left';ctx.fillText('FAÇADE · '+setupTxt(t.setup),ix,iy+ih+fs*1.05)}}
     /* legend in the top-right corner, on a dark (or light) plate so lines under it don't confuse it */
-    if(b.legend&&o.full){ctx.font=`${fs*.7}px "Space Grotesk",sans-serif`;const lh=fs*1.15,lw=Math.max(...b.legend.map(([,l])=>ctx.measureText(l).width))+fs*2.4,lx=fr.x+fr.w-lw-fs*.8;let y=fr.y+fs*1.4;
+    if(b.legend&&o.full){ctx.font=`${fs*.7}px "Space Grotesk",sans-serif`;const pl=st.plan,pw=pl?fs*6.4:0,lh=pl?fs*2.3:fs*1.15,lw=Math.max(...b.legend.map(([,l])=>ctx.measureText(l).width))+fs*2.4+pw,lx=fr.x+fr.w-lw-fs*.8;let y=fr.y+fs*(pl?1.9:1.4);
       if(o.bg!=='clear'){ctx.globalAlpha=.75;ctx.fillStyle=lt?'#fff':'#000';ctx.fillRect(lx-fs*.5,y-fs*.9,lw+fs*.9,b.legend.length*lh+fs*.5)}
-      for(const[c,l]of b.legend){ctx.globalAlpha=1;ctx.strokeStyle=c;ctx.lineWidth=Math.max(1.5,2*o.pr);ctx.beginPath();ctx.moveTo(lx,y);ctx.lineTo(lx+fs*1.4,y);ctx.stroke();
-        ctx.fillStyle=lt?'#222':'#e6e5e0';ctx.textAlign='left';ctx.fillText(l,lx+fs*1.9,y+fs*.25);y+=lh}}}
+      for(const[c,l,su]of b.legend){ctx.globalAlpha=1;ctx.strokeStyle=c;ctx.lineWidth=Math.max(1.5,2*o.pr);ctx.beginPath();ctx.moveTo(lx,y);ctx.lineTo(lx+fs*1.4,y);ctx.stroke();
+        if(pl&&su)drawPlan(ctx,lx+fs*1.8,y-fs*1,pw-fs*.6,fs*2,su,o,c,true);
+        ctx.fillStyle=lt?'#222':'#e6e5e0';ctx.globalAlpha=1;ctx.textAlign='left';ctx.fillText(l,lx+fs*1.9+pw,y+fs*.25);y+=lh}}}
   ctx.restore()}
 
 /* ---------------------------------------------------------------- stage */
@@ -544,7 +576,7 @@ function text(){if(!on)return;const T=shownTests(),ph=st.map==='phase';
   ${sl('fd-hz','Haze',0,1.5,.05,st.haze,'A soft blurred glow behind the trace (the earlier smoke). 0 = off.',v=>(+v).toFixed(2))}
   ${sl('fd-cl','Columns',1,6,1,st.cols,'Tests per row on the sheet (and in the saved sheet).')}
   <div class="fd-chips" id="fd-col"><small>Colour</small>${chip('col','white','White',st.colour==='white','White lines, like a print.')}${chip('col','tone','By tone',st.colour==='tone','Each tone or sound its own colour.')}${ph||st.map==='decay'?'':chip('col','receiver','By receiver',st.colour==='receiver','Middle teal, far pink.')}${chip('col','facade','By façade',st.colour==='facade','The façade colours used on the surface page.')}</div>
-  <div class="row">${tog('fd-grid','Grid',st.grid,'Metric grid on the back walls of the plot box, with X, Y and Z numbers along the edges (in the big view and saved pictures; the sheet shows the lines only).')}${tog('fd-same','Same scale',st.same,'Every test drawn on the same axes, so sizes can be compared. Off = each test fills its own frame.')}${tog('fd-axes','Axes and labels',st.axes,'The frame, axis names, numbers and test name. Off = the trace alone, also in saved pictures.')}${tog('fd-spin','Turn slowly',st.spin,'Turns the open test slowly (in the big view only).')}${tog('fd-drift','Drift',st.drift,'The dust keeps blowing off the open test (big view only), like the cover.')}<button id="fd-ang" ${tt('Reset angle','Back to the starting view. Turning the big view also turns the sheet, so saved sheets match it.')}>Reset angle</button></div>
+  <div class="row">${tog('fd-plan','Façade plan',st.plan,'A small plan of the corridor in the corner of each plot: the test\'s façade on both walls (as on the surface page), the gap, the speaker and both receivers. In the overlay, a plan beside each legend entry.')}${tog('fd-grid','Grid',st.grid,'Metric grid on the back walls of the plot box, with X, Y and Z numbers along the edges (in the big view and saved pictures; the sheet shows the lines only).')}${tog('fd-same','Same scale',st.same,'Every test drawn on the same axes, so sizes can be compared. Off = each test fills its own frame.')}${tog('fd-axes','Axes and labels',st.axes,'The frame, axis names, numbers and test name. Off = the trace alone, also in saved pictures.')}${tog('fd-spin','Turn slowly',st.spin,'Turns the open test slowly (in the big view only).')}${tog('fd-drift','Drift',st.drift,'The dust keeps blowing off the open test (big view only), like the cover.')}<button id="fd-ang" ${tt('Reset angle','Back to the starting view. Turning the big view also turns the sheet, so saved sheets match it.')}>Reset angle</button></div>
   <h3>Picture</h3>
   <div class="fd-chips"><small>Background</small>${chip('bg','black','Black',st.bg==='black','Saved on black, like the screen.')}${chip('bg','white','White',st.bg==='white','Dark ink lines and mist on white, for print and light layouts. The screen shows it too.')}${chip('bg','clear','Transparent',st.bg==='clear','Saved with no background: only the lines and smoke, to lay over other images (screen or add blend mode works best).')}</div>
   <div class="fd-chips"><small>Size</small>${[1,2,4].map(k=>chip('sc',k,k+'×',st.scale===k,k===1?'Same size as on screen.':k+'× the size on screen, for print. A big sheet is kept under 15,000 px a side.')).join('')}</div>
@@ -576,7 +608,7 @@ function text(){if(!on)return;const T=shownTests(),ph=st.map==='phase';
   if($('fd-pa'))$('fd-pa').onclick=()=>set('poiAuto',!st.poiAuto);if($('fd-pm'))$('fd-pm').onclick=()=>set('poiMine',!st.poiMine);if($('fd-pl'))$('fd-pl').onclick=()=>set('poiLinks',!st.poiLinks);
   panel.querySelectorAll('[data-mk]').forEach(el=>{const i=+el.dataset.mk;el.oninput=()=>{marks[big][i].note=el.value;saveMarks();paintBig()};el.onfocus=()=>{if(selMark!==i){selMark=i;paintBig();panel.querySelectorAll('.fd-marks li').forEach(li=>li.classList.toggle('on',li.contains(el)))}}});
   panel.querySelectorAll('[data-mkx]').forEach(b=>b.onclick=()=>delMark(+b.dataset.mkx));
-  if($('fd-drift'))$('fd-drift').onclick=()=>set('drift',!st.drift);$('fd-ang').onclick=()=>{st.yaw=DEF.yaw;st.pitch=DEF.pitch;st.zoom=1;save();repaint()};$('fd-grid').onclick=()=>set('grid',!st.grid);$('fd-same').onclick=()=>set('same',!st.same);$('fd-axes').onclick=()=>set('axes',!st.axes);$('fd-spin').onclick=()=>set('spin',!st.spin);
+  if($('fd-drift'))$('fd-drift').onclick=()=>set('drift',!st.drift);$('fd-ang').onclick=()=>{st.yaw=DEF.yaw;st.pitch=DEF.pitch;st.zoom=1;save();repaint()};$('fd-plan').onclick=()=>set('plan',!st.plan);$('fd-grid').onclick=()=>set('grid',!st.grid);$('fd-same').onclick=()=>set('same',!st.same);$('fd-axes').onclick=()=>set('axes',!st.axes);$('fd-spin').onclick=()=>set('spin',!st.spin);
   /* sliders redraw as they move; smoothing also rebuilds the traces; columns re-lay the sheet */
   for(const[id,k,re]of[['fd-sm','smooth',1],['fd-dp','depth'],['fd-gl','glow'],['fd-lw','width'],['fd-mi','mist'],['fd-du','dust'],['fd-gr','grain'],['fd-hz','haze'],['fd-cl','cols',2]]){const el=$(id);if(!el)continue;
     el.oninput=()=>{st[k]=+el.value;st.gdirty=true;$(id+'-o').textContent=k==='cols'?el.value:(+el.value).toFixed(2);save();if(re===1)cache.clear();if(re===2)layout();else repaint()}}
