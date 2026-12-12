@@ -43,13 +43,34 @@ async function load(){try{const d=await db();tests=await new Promise((res,rej)=>
 let tests=[],loaded=false;
 
 const DEF={map:'phase',measure:'above',off:[],geo:[],mat:[],src:[],koff:[],mics:['mid','far'],bgPhase:false,
-  smooth:.85,depth:.6,glow:.45,width:.8,haze:0,mist:1,dust:.6,grain:1,drift:false,grid:true,layout:'sheet',ocol:'facade',poiAuto:true,poiMine:true,poiLinks:true,colour:'white',same:false,axes:true,spin:false,cols:3,bg:'black',scale:2,yaw:.45,pitch:-.25,zoom:1};
+  smooth:.85,depth:.6,glow:.45,width:.8,haze:0,mist:1,dust:.6,grain:1,drift:false,grid:true,layout:'sheet',ocol:'facade',gname:'',gdesc:'',gdirty:false,poiAuto:true,poiMine:true,poiLinks:true,colour:'white',same:false,axes:true,spin:false,cols:3,bg:'black',scale:2,yaw:.45,pitch:-.25,zoom:1};
 let st={...DEF};
 try{const o=JSON.parse(localStorage.getItem(KEY)||'null');if(o)st=Object.assign(st,o)}catch(e){}
 /* your own points, per test: {map:'phase', ms, note} (a reading) or {map:'sweep', key:'tone|mic|round', note} */
 const MKEY='sound-syntax-findings-points-v1';let marks={},selMark=null;
 try{marks=JSON.parse(localStorage.getItem(MKEY)||'{}')||{}}catch(e){marks={}}
 const saveMarks=()=>{try{localStorage.setItem(MKEY,JSON.stringify(marks))}catch(e){}};
+/* graphs: a named set of choices (view, tests, tones, receivers, compare, look, angle). Starters are drafted here; your own are
+   kept in localStorage (and so in serve.py's database) */
+const GKEY='sound-syntax-findings-graphs-v1';let graphs=[];
+try{graphs=JSON.parse(localStorage.getItem(GKEY)||'[]')||[]}catch(e){graphs=[]}
+const saveGraphs=()=>{try{localStorage.setItem(GKEY,JSON.stringify(graphs))}catch(e){}};
+const GFIELDS=['map','measure','koff','mics','bgPhase','smooth','geo','mat','src','off','layout','ocol','colour','depth','glow','width','haze','mist','dust','grain','grid','same','axes','poiAuto','poiMine','poiLinks','yaw','pitch','zoom','cols','bg'];
+const ALL={geo:[],mat:[],src:[],off:[],koff:[]};
+const STARTERS=[
+ {name:'Façades vs bare',desc:'How much quieter each façade made the corridor than bare pods, tone by tone. Higher line = more sound taken out. Darker line = far receiver.',
+  set:{...ALL,map:'sweep',measure:'red',mics:['mid','far'],layout:'overlay',ocol:'facade',same:true,poiAuto:false}},
+ {name:'What reaches the far end',desc:'The level at the far receiver (41.5 cm from the speaker) above the room\'s background, one line per façade. Lower = quieter at the end of the corridor.',
+  set:{...ALL,map:'sweep',measure:'above',mics:['far'],layout:'overlay',ocol:'facade',same:true,poiAuto:false}},
+ {name:'Drop along the corridor',desc:'Each test on its own: middle receiver (teal) and far receiver (pink). The gap between the two lines is how much the sound dropped between them.',
+  set:{...ALL,map:'sweep',measure:'above',mics:['mid','far'],layout:'sheet',colour:'receiver',same:true,poiAuto:true}},
+ {name:'Materials compared',desc:'Reduction vs bare at the far receiver, coloured by material. Shows which material takes out more sound, and at which tones.',
+  set:{...ALL,map:'sweep',measure:'red',mics:['far'],layout:'overlay',ocol:'material',same:true,poiAuto:false}},
+ {name:'Spectrum fingerprint',desc:'Each façade as a ring: angle = tone, radius = level above background. A smaller ring is a quieter corridor; a dent shows the tone a façade works on.',
+  set:{...ALL,map:'rings',measure:'above',mics:['mid','far'],layout:'overlay',ocol:'facade',same:true,poiAuto:false}}];
+function useGraph(g){Object.assign(st,JSON.parse(JSON.stringify(g.set)));st.gname=g.name;st.gdesc=g.desc||'';st.gdirty=false;big=null;selMark=null;cache.clear();save()}
+function keepGraph(nm,desc){const set={};for(const k of GFIELDS)set[k]=JSON.parse(JSON.stringify(st[k]));const i=graphs.findIndex(g=>g.name===nm);
+  const g={name:nm,desc,set,time:new Date().toISOString()};if(i>=0)graphs[i]=g;else graphs.push(g);saveGraphs();st.gname=nm;st.gdesc=desc;st.gdirty=false;save();return i>=0}
 let saveT=0;const save=()=>{clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}},250)};
 
 const matOf=t=>t.setup.geometry==='bare'?'':t.setup.material;
@@ -152,7 +173,7 @@ function overlayT(){const T=shownTests(),parts=T.map(t=>({t,b:built(t)})).filter
     b={strands,rng,ax:f.ax,autos:[],find:()=>null,markTxt:()=>'',polar:f.polar?{...f.polar,n:Math.max(...parts.map(x=>x.b.polar.n)),labels:parts.reduce((a,x)=>x.b.polar.n>a.length?x.b.polar.labels:a,[]),ang:i=>Math.PI/2-i/Math.max(...parts.map(x=>x.b.polar.n))*2*Math.PI}:null,
       xl:parts.reduce((a,x)=>x.b.xl&&x.b.xl.length>(a||[]).length?x.b.xl:a,null),zl:parts.reduce((a,x)=>x.b.zl&&x.b.zl.length>(a||[]).length?x.b.zl:a,null),
       legend:[...legend].map(([l,c])=>[c,l]).concat(both?[['#77767A','darker = far receiver']]:[])}}
-  return{id:0,_merged:b,_title:'Overlay',_sub:T.length+' tests · '+{facade:'colour by façade',material:'colour by material',test:'colour by test'}[st.ocol],setup:{geometry:'bare',gap:0},rows:[],readings:[]}}
+  return{id:0,_merged:b,_title:st.gname||'Overlay',_desc:st.gname?st.gdesc:'',_sub:T.length+' tests · '+{facade:'colour by façade',material:'colour by material',test:'colour by test'}[st.ocol],setup:{geometry:'bare',gap:0},rows:[],readings:[]}}
 const ovMode=()=>big==null&&st.layout==='overlay';
 const curT=()=>big!=null?tests.find(x=>x.id===big):ovMode()?overlayT():null;
 
@@ -299,6 +320,9 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
   if(o.axes){ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;ctx.strokeStyle=INK;ctx.lineWidth=Math.max(1,o.pr);ctx.strokeRect(fr.x,fr.y,fr.w,fr.h);
     ctx.fillStyle=lt?'#000':'#fff';ctx.textAlign='left';ctx.font=`700 ${fs*1.15}px "Space Grotesk",sans-serif`;ctx.fillText(tag(t),fr.x+fs*.6,fr.y+fs*1.5);
     ctx.font=`${fs*.72}px "Space Grotesk",sans-serif`;ctx.fillStyle=lt?'#55545a':'#c9c8c2';ctx.fillText(t._sub!=null?t._sub:setupTxt(t.setup)+(kindOf(t)==='sound'?' · speaker':''),fr.x+fs*.6,fr.y+fs*2.5);
+    if(t._desc&&o.full){ctx.font=`${fs*.72}px "Space Grotesk",sans-serif`;ctx.fillStyle=lt?'#333':'#d8d7d2';const words=t._desc.split(' '),mw=fr.w*.42;let line='',y=fr.y+fs*3.6;
+      const put=(l,yy)=>{if(o.bg!=='clear'){ctx.save();ctx.strokeStyle=lt?'#fff':'#000';ctx.globalAlpha=.85;ctx.lineWidth=fs*.35;ctx.lineJoin='round';ctx.strokeText(l,fr.x+fs*.6,yy);ctx.restore()}ctx.fillText(l,fr.x+fs*.6,yy)};
+      for(const w of words){const tr=line?line+' '+w:w;if(ctx.measureText(tr).width>mw&&line){put(line,y);y+=fs*1.05;line=w}else line=tr}if(line)put(line,y)}
     if(b.legend&&o.full){ctx.font=`${fs*.7}px "Space Grotesk",sans-serif`;const lh=fs*1.15;let y=fr.y+fr.h-fs*.8-(b.legend.length-1)*lh;
       for(const[c,l]of b.legend){ctx.globalAlpha=1;ctx.strokeStyle=c;ctx.lineWidth=Math.max(1.5,2*o.pr);ctx.beginPath();ctx.moveTo(fr.x+fs*.6,y);ctx.lineTo(fr.x+fs*2,y);ctx.stroke();
         ctx.fillStyle=lt?'#222':'#e6e5e0';ctx.fillText(l,fr.x+fs*2.5,y+fs*.25);y+=lh}}}
@@ -321,6 +345,12 @@ style.textContent=`html.pg-find #frame{display:none}
 .fd-list{list-style:none;margin:4px 0 6px;padding:0;max-height:220px;overflow:auto;scrollbar-width:thin}
 .fd-list li{display:flex;gap:8px;align-items:center;font-size:12.5px;padding:3px 0;color:#c9c8c2}.fd-list input{accent-color:#F2F1EC}
 .fd-list li.out{opacity:.35}.fd-list i{display:inline-block;width:8px;height:8px;border-radius:50%;flex:none}
+.fd-graphs{display:grid;gap:6px;margin:0 0 10px}.fd-g{display:flex;border:1px solid #2c2c31}.fd-g.on{border-color:#F2F1EC}
+.fd-g>button[data-g]{flex:1;text-align:left;text-transform:none;letter-spacing:0;padding:8px 10px;color:#c9c8c2}.fd-g>button[data-g]:hover{background:#111114}
+.fd-g b{display:block;font:700 12.5px 'Space Grotesk',sans-serif;letter-spacing:.06em;color:#fff;text-transform:uppercase}.fd-g span{display:block;font-size:12px;line-height:1.4;margin:3px 0;color:#a9a8ad}
+.fd-g small{font-size:10.5px;letter-spacing:.08em;color:#77767A;text-transform:uppercase}.fd-g .x{color:#77767A;padding:6px 8px;text-transform:none}.fd-g .x:hover{color:#ff3b30}
+.fd-gsave{display:grid;gap:6px;margin:0 0 6px}.fd-gsave input,.fd-gsave textarea{background:#000;color:#fff;border:1px solid #3a3a3f;padding:5px 7px;font:inherit;font-size:12.5px;resize:vertical}
+.fd-gsave button{border:1px solid #55545a;color:#fff;justify-self:start}.fd-gsave span{font-size:12px;color:#8d8c92}
 .fd-marks{list-style:none;margin:4px 0 8px;padding:0}.fd-marks li{display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-top:1px solid #1f1f23}
 .fd-marks li.on b{color:#fff}.fd-marks b{font:700 12px 'Space Grotesk',sans-serif;color:#8d8c92;padding-top:2px}.fd-marks div{flex:1;min-width:0}
 .fd-marks span{display:block;font-size:11.5px;color:#8d8c92;margin-bottom:4px}.fd-marks input{width:100%;background:#000;color:#fff;border:1px solid #3a3a3f;padding:4px 6px;font:inherit;font-size:12.5px}
@@ -348,7 +378,7 @@ function layout(){if(!on)return;
   if(big!=null&&!T.some(t=>t.id===big))big=null;
   if(!T.length){host.innerHTML='<div class="fd-empty">No tests match the choices on the right.</div>';return}
   if(big!=null||st.layout==='overlay'){const t=big!=null?tests.find(x=>x.id===big):null,i=t?T.indexOf(t):-1;
-    host.innerHTML=!t?`<div class="fd-big"><div class="fd-bar"><b>Overlay</b><span>${T.length} tests in one plot · drag to turn, scroll to zoom, double-click to reset</span></div><div class="fd-bc"><canvas></canvas></div></div>`:`<div class="fd-big"><div class="fd-bar"><button id="fd-back" data-ft="Back to the sheet (Esc)|All shown tests side by side.">← Sheet</button><button id="fd-prev" ${i>0?'':'disabled'} data-ft="Previous test (←)|">‹</button><button id="fd-next" ${i<T.length-1?'':'disabled'} data-ft="Next test (→)|">›</button><b>${tag(t)}</b><span>${esc(setupTxt(t.setup))} · ${new Date(t.time).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})} · drag to turn, scroll to zoom, double-click to reset, click the trace to add a point</span></div><div class="fd-bc"><canvas></canvas></div></div>`;
+    host.innerHTML=!t?`<div class="fd-big"><div class="fd-bar"><b>${esc(st.gname||'Overlay')}</b><span>${T.length} tests in one plot · drag to turn, scroll to zoom, double-click to reset</span></div><div class="fd-bc"><canvas></canvas></div></div>`:`<div class="fd-big"><div class="fd-bar"><button id="fd-back" data-ft="Back to the sheet (Esc)|All shown tests side by side.">← Sheet</button><button id="fd-prev" ${i>0?'':'disabled'} data-ft="Previous test (←)|">‹</button><button id="fd-next" ${i<T.length-1?'':'disabled'} data-ft="Next test (→)|">›</button><b>${tag(t)}</b><span>${esc(setupTxt(t.setup))} · ${new Date(t.time).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})} · drag to turn, scroll to zoom, double-click to reset, click the trace to add a point</span></div><div class="fd-bc"><canvas></canvas></div></div>`;
     if(t){$('fd-back').onclick=()=>{big=null;selMark=null;layout();text()};$('fd-prev').onclick=()=>step(-1);$('fd-next').onclick=()=>step(1)}
     const bc=host.querySelector('.fd-bc');
     const at=e=>{const r=bc.getBoundingClientRect(),p=dpr();return[(e.clientX-r.left)*p,(e.clientY-r.top)*p]};
@@ -393,7 +423,7 @@ function download(cv,file){cv.toBlob(b=>{if(!b)return;const a=document.createEle
 const stamp=()=>new Date().toISOString().slice(0,16).replace(/[:T]/g,'-');
 function saveOne(){const t=curT();if(!t)return;const bc=host.querySelector('.fd-bc'),k=st.scale,w=Math.round(bc.clientWidth*k),h=Math.round(bc.clientHeight*k);
   const cv=document.createElement('canvas');cv.width=w;cv.height=h;const s0=selMark;selMark=null;draw(cv.getContext('2d'),w,h,t,{pr:k,bg:st.bg,axes:st.axes,time:driftT,full:true});selMark=s0;
-  download(cv,`findings-${big!=null?tag(t):'overlay'}-${st.map}-${st.bg}-${k}x-${stamp()}.png`)}
+  download(cv,`findings-${big!=null?tag(t):(st.gname||'overlay').replace(/[^\w-]+/g,'-')}-${st.map}-${st.bg}-${k}x-${stamp()}.png`)}
 function saveSheet(){const T=shownTests();if(!T.length)return;const cols=Math.min(st.cols,T.length),rows=Math.ceil(T.length/cols);
   /* each cell 400 px × size, kept under the browser's largest canvas (16,000 px a side) */
   const cell=Math.floor(Math.min(400*st.scale,15000/cols,15000/rows)),gap=Math.round(cell*.02),k=cell/400*Math.max(1,st.scale/2);
@@ -407,6 +437,9 @@ function saveSheet(){const T=shownTests();if(!T.length)return;const cols=Math.mi
 const tt=(a,b)=>`data-ft="${esc(a)}|${esc(b)}"`;
 const chip=(attr,v,label,pressed,help)=>`<button data-${attr}="${esc(v)}" aria-pressed="${pressed}" ${help?tt(label,help):''}>${esc(label)}</button>`;
 const sl=(id,label,min,max,stp,val,help,fmt=v=>v)=>`<div class="ctl" ${tt(label,help)}><label for="${id}" class="fd-help"><span>${label}</span></label><output id="${id}-o">${fmt(val)}</output><input type="range" id="${id}" min="${min}" max="${max}" step="${stp}" value="${val}"></div>`;
+function gcard(g,id,mine){const act=st.gname===g.name&&!st.gdirty;
+  return`<div class="fd-g${act?' on':''}"><button data-g="${id}"><b>${esc(g.name)}${act?'':st.gname===g.name?' · edited':''}</b><span>${esc(g.desc||'')}</span><small>${mine?'yours':'starter'} · ${{phase:'phase portrait',sweep:'frequency sweep',rings:'spectrum rings'}[g.set.map]} · ${g.set.layout==='overlay'?'overlay':'sheet'}</small></button>${mine?`<button class="x" data-gx="${id.slice(1)}" aria-label="Delete ${esc(g.name)}" ${tt('Delete','Removes this saved graph (click twice).')}>✕</button>`:''}</div>`}
+let gArmed=null;
 function pointsPanel(){
   if(big==null)return'<p style="font-size:12px;color:#8d8c92">Open a test to add your own points: click the trace and type a note. The sheet shows the point numbers, the big view and saved pictures the full labels.</p>';
   const t=tests.find(x=>x.id===big),Q=poiList(t,built(t)).filter(p=>p.mine);
@@ -419,6 +452,11 @@ function text(){if(!on)return;const T=shownTests(),ph=st.map==='phase';
   const allKeys=[...new Set(tests.filter(passes).flatMap(t=>keysOf(t).map(String)))],kt=tests.find(t=>keysOf(t).map(String).includes(allKeys[0]));
   panel.innerHTML=`<h2>Findings</h2>
   <p class="lead">Every saved surface test as a trace you can turn, compare and save as a picture.</p>
+  <h3>Graphs</h3>
+  <p style="font-size:12px;color:#8d8c92">Click one to show it. Starters are drafted to get you going; set up your own and save it with a name below.</p>
+  <div class="fd-graphs">${STARTERS.map((g,i)=>gcard(g,'s'+i,false)).join('')}${graphs.map((g,i)=>gcard(g,'u'+i,true)).join('')}</div>
+  <div class="fd-gsave"><input id="fd-gname" maxlength="40" placeholder="Name this graph" value="${esc(st.gname)}" aria-label="Graph name"><textarea id="fd-gdesc" rows="2" maxlength="240" placeholder="What it shows (optional, printed on the overlay)" aria-label="What the graph shows">${esc(st.gdesc)}</textarea>
+  <button id="fd-gsave" ${tt('Save graph','Keeps the current view, tests, tones, receivers, compare mode, look and angle under this name. Same name = replaced.')}>Save graph</button><span id="fd-gmsg"></span></div>
   <div class="row" id="fd-map">${chip('map','phase','Phase portrait',ph,'X = middle receiver dB, Y = far receiver dB, Z = time, from the live readings (about 8 a second). A façade that takes more sound out pulls the loops down and in.')}${chip('map','sweep','Frequency sweep',st.map==='sweep','X = tone (or sound), Y = the measured level, Z = round. One line per round and receiver.')}${chip('map','rings','Spectrum rings',st.map==='rings','Angle = tone (the first at the top, clockwise), radius = the level, Z = round. One closed ring per round and receiver: a façade that takes out more makes a smaller ring, and the gap between the middle and far rings is the drop.')}</div>
   <div class="fd-chips"><small>Compare</small>${chip('lay','sheet','Sheet',st.layout==='sheet','One small plot per test, side by side.')}${chip('lay','overlay','Overlay',st.layout==='overlay','All shown tests in one plot, a colour each (by façade, material or test), with a legend. The far receiver is a darker shade.')}</div>
   ${st.layout==='overlay'?`<div class="fd-chips"><small>Overlay colour</small>${chip('oc','facade','By façade',st.ocol==='facade','One colour per façade.')}${chip('oc','material','By material',st.ocol==='material','One colour per material.')}${chip('oc','test','By test',st.ocol==='test','One colour per test.')}</div>`:''}
@@ -454,9 +492,15 @@ function text(){if(!on)return;const T=shownTests(),ph=st.map==='phase';
   <div class="fd-chips"><small>Size</small>${[1,2,4].map(k=>chip('sc',k,k+'×',st.scale===k,k===1?'Same size as on screen.':k+'× the size on screen, for print. A big sheet is kept under 15,000 px a side.')).join('')}</div>
   <div class="fd-save">${big!=null||st.layout==='overlay'?`<button class="pri" id="fd-one" ${tt('Save this view','A PNG of the open test (or the overlay), at the angle you turned it to.')}>Save this view</button>`:''}<button id="fd-sheet" ${T.length?'':'disabled'} ${tt('Save sheet','A PNG of every shown test side by side, in the columns above.')}>Save sheet · ${T.length}</button></div>
   <p style="font-size:11.5px;color:#77767A">Tests come from Live surface test and are kept in this browser. ${tests.length} saved. <button id="fd-reload" style="padding:2px 4px" ${tt('Reload','Read the saved tests again.')}>Reload</button></p>`;
-  const set=(k,v)=>{st[k]=v;save();cache.clear();text();layout()};
+  const set=(k,v)=>{st[k]=v;st.gdirty=true;save();cache.clear();text();layout()};
   const togArr=(k,v)=>{const a=st[k];set(k,a.includes(v)?a.filter(x=>x!==v):[...a,v])};
   panel.querySelectorAll('[data-map]').forEach(b=>b.onclick=()=>{if(st.map!==b.dataset.map){if(b.dataset.map==='phase'&&st.colour==='receiver')st.colour='white';set('map',b.dataset.map)}});
+  panel.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{const id=b.dataset.g,g=id[0]==='s'?STARTERS[+id.slice(1)]:graphs[+id.slice(1)];useGraph(g);text();layout()});
+  panel.querySelectorAll('[data-gx]').forEach(b=>b.onclick=()=>{const i=+b.dataset.gx;if(gArmed!==i){gArmed=i;b.textContent='Delete?';return}gArmed=null;
+    if(graphs[i]&&st.gname===graphs[i].name)st.gdirty=true;graphs.splice(i,1);saveGraphs();text()});
+  $('fd-gsave').onclick=()=>{const nm=$('fd-gname').value.trim();if(!nm){$('fd-gmsg').textContent=' Give it a name first.';$('fd-gname').focus();return}
+    if(STARTERS.some(g=>g.name===nm)){$('fd-gmsg').textContent=' That is a starter name: pick another.';return}
+    const upd=keepGraph(nm,$('fd-gdesc').value.trim());text();layout();$('fd-gmsg').textContent=upd?' Updated.':' Saved.'};
   panel.querySelectorAll('[data-lay]').forEach(b=>b.onclick=()=>set('layout',b.dataset.lay));panel.querySelectorAll('[data-oc]').forEach(b=>b.onclick=()=>set('ocol',b.dataset.oc));
   panel.querySelectorAll('[data-meas]').forEach(b=>b.onclick=()=>set('measure',b.dataset.meas));
   panel.querySelectorAll('[data-geo]').forEach(b=>b.onclick=()=>togArr('geo',b.dataset.geo));
@@ -477,7 +521,7 @@ function text(){if(!on)return;const T=shownTests(),ph=st.map==='phase';
   if($('fd-drift'))$('fd-drift').onclick=()=>set('drift',!st.drift);$('fd-ang').onclick=()=>{st.yaw=DEF.yaw;st.pitch=DEF.pitch;st.zoom=1;save();repaint()};$('fd-grid').onclick=()=>set('grid',!st.grid);$('fd-same').onclick=()=>set('same',!st.same);$('fd-axes').onclick=()=>set('axes',!st.axes);$('fd-spin').onclick=()=>set('spin',!st.spin);
   /* sliders redraw as they move; smoothing also rebuilds the traces; columns re-lay the sheet */
   for(const[id,k,re]of[['fd-sm','smooth',1],['fd-dp','depth'],['fd-gl','glow'],['fd-lw','width'],['fd-mi','mist'],['fd-du','dust'],['fd-gr','grain'],['fd-hz','haze'],['fd-cl','cols',2]]){const el=$(id);if(!el)continue;
-    el.oninput=()=>{st[k]=+el.value;$(id+'-o').textContent=k==='cols'?el.value:(+el.value).toFixed(2);save();if(re===1)cache.clear();if(re===2)layout();else repaint()}}
+    el.oninput=()=>{st[k]=+el.value;st.gdirty=true;$(id+'-o').textContent=k==='cols'?el.value:(+el.value).toFixed(2);save();if(re===1)cache.clear();if(re===2)layout();else repaint()}}
   if($('fd-one'))$('fd-one').onclick=saveOne;$('fd-sheet').onclick=saveSheet;$('fd-reload').onclick=()=>{loaded=false;layout();load()}}
 
 PAGES.findings={view,drag:null,
