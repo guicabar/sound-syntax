@@ -55,19 +55,32 @@ const saveMarks=()=>{try{localStorage.setItem(MKEY,JSON.stringify(marks))}catch(
 const GKEY='sound-syntax-findings-graphs-v1';let graphs=[];
 try{graphs=JSON.parse(localStorage.getItem(GKEY)||'[]')||[]}catch(e){graphs=[]}
 const saveGraphs=()=>{try{localStorage.setItem(GKEY,JSON.stringify(graphs))}catch(e){}};
-const GFIELDS=['map','measure','koff','mics','bgPhase','smooth','geo','mat','src','off','layout','ocol','oz','colour','depth','glow','width','haze','mist','dust','grain','grid','same','axes','poiAuto','poiMine','poiLinks','yaw','pitch','zoom','cols','bg'];
+const GFIELDS=['map','measure','koff','mics','bgPhase','smooth','geo','mat','src','off','layout','ocol','oz','colour','depth','glow','width','haze','mist','dust','grain','grid','same','axes','poiAuto','poiMine','poiLinks','yaw','pitch','zoom','cols','bg','spin','drift'];
 const ALL={geo:[],mat:[],src:[],off:[],koff:[]};
+/* starters, drafted: standard ones read like plain charts (flat, front-on, grid, little mist); experimental ones are for pictures */
+const STD={depth:0,yaw:0,pitch:0,zoom:1,glow:1,width:1.6,haze:0,mist:.5,dust:.2,grain:1,grid:true,axes:true,same:true,poiLinks:true,spin:false,drift:false};
+const EXP={grid:true,axes:true,same:true,zoom:1,grain:1,poiAuto:false,poiLinks:false,bg:'black'};
 const STARTERS=[
- {name:'Façades vs bare',desc:'How much quieter each façade made the corridor than bare pods, tone by tone. Higher line = more sound taken out. Darker line = far receiver.',
-  set:{...ALL,map:'sweep',measure:'red',mics:['mid','far'],layout:'overlay',ocol:'facade',oz:'facade',depth:1,yaw:.62,pitch:-.36,zoom:1,same:true,poiAuto:false}},
- {name:'What reaches the far end',desc:'The level at the far receiver (41.5 cm from the speaker) above the room\'s background, one line per façade. Lower = quieter at the end of the corridor.',
-  set:{...ALL,map:'sweep',measure:'above',mics:['far'],layout:'overlay',ocol:'facade',oz:'facade',depth:1,yaw:.62,pitch:-.36,zoom:1,same:true,poiAuto:false}},
- {name:'Drop along the corridor',desc:'Each test on its own, one line per tone from the middle receiver (20.5 cm) to the far one (41.5 cm). A steeper line = that tone fades more along the corridor; the label gives its drop.',
-  set:{...ALL,map:'decay',measure:'above',mics:['mid','far'],layout:'sheet',colour:'tone',same:true,poiAuto:true}},
- {name:'Materials compared',desc:'Reduction vs bare at the far receiver, coloured by material. Shows which material takes out more sound, and at which tones.',
-  set:{...ALL,map:'sweep',measure:'red',mics:['far'],layout:'overlay',ocol:'material',oz:'facade',depth:1,yaw:.62,pitch:-.36,zoom:1,same:true,poiAuto:false}},
- {name:'Spectrum fingerprint',desc:'Each façade as a ring: angle = tone, radius = level above background. A smaller ring is a quieter corridor; a dent shows the tone a façade works on.',
-  set:{...ALL,map:'rings',measure:'above',mics:['mid','far'],layout:'overlay',ocol:'facade',oz:'facade',depth:.9,yaw:.35,pitch:-.3,zoom:1,same:true,poiAuto:false}}];
+ {group:'std',name:'Level by tone',desc:'One chart per test: how loud each tone was above the room, at the middle receiver (teal) and the far one (pink). The labels give each tone\'s level.',
+  set:{...ALL,...STD,map:'sweep',measure:'above',mics:['mid','far'],layout:'sheet',colour:'receiver',poiAuto:true}},
+ {group:'std',name:'Façades compared',desc:'Every façade on one chart: how much quieter than bare pods it made the far end, tone by tone. Higher line = more sound taken out.',
+  set:{...ALL,...STD,map:'sweep',measure:'red',mics:['far'],layout:'overlay',ocol:'facade',oz:'round',poiAuto:false}},
+ {group:'std',name:'What reaches the far end',desc:'The level at the far receiver (41.5 cm) above the room, one line per façade. Lower = quieter at the end of the corridor.',
+  set:{...ALL,...STD,map:'sweep',measure:'above',mics:['far'],layout:'overlay',ocol:'facade',oz:'round',poiAuto:false}},
+ {group:'std',name:'Drop along the corridor',desc:'One chart per test, a line per tone from the middle receiver (20.5 cm) to the far one (41.5 cm). Steeper = that tone fades more; the label gives its drop.',
+  set:{...ALL,...STD,map:'decay',measure:'above',mics:['mid','far'],layout:'sheet',colour:'tone',poiAuto:true}},
+ {group:'std',name:'Materials compared',desc:'Reduction vs bare at the far receiver, a colour per material. Shows which material takes out more sound, and at which tones.',
+  set:{...ALL,...STD,map:'sweep',measure:'red',mics:['far'],layout:'overlay',ocol:'material',oz:'round',poiAuto:false}},
+ {group:'exp',name:'Façade landscape',desc:'Every façade on its own layer in depth, joined by mist into one landscape. Valleys = façades that take out more sound.',
+  set:{...ALL,...EXP,map:'sweep',measure:'red',mics:['mid','far'],layout:'overlay',ocol:'facade',oz:'facade',depth:1.2,yaw:.62,pitch:-.36,zoom:1.15,glow:1,width:1.8,haze:.25,mist:1.6,dust:.55,spin:false,drift:true}},
+ {group:'exp',name:'Spectrum tunnel',desc:'Each façade as a ring of its tones, stacked into a tunnel that turns slowly. Smaller ring = quieter corridor.',
+  set:{...ALL,...EXP,map:'rings',measure:'above',mics:['mid','far'],layout:'overlay',ocol:'facade',oz:'facade',depth:1.1,yaw:.35,pitch:-.3,zoom:1.2,glow:.9,width:1.4,haze:.3,mist:1.8,dust:.7,spin:true,drift:true}},
+ {group:'exp',name:'Sound attractors',desc:'Each test\'s live readings as a looping trace in a fine mist, no axes: a sheet of attractors, one per test.',
+  set:{...ALL,...EXP,map:'phase',bgPhase:false,smooth:.93,layout:'sheet',colour:'white',same:false,depth:.8,yaw:.45,pitch:-.2,glow:.55,width:.6,haze:0,mist:2,dust:.75,grid:false,axes:false,spin:false,drift:false,cols:3}},
+ {group:'exp',name:'Corridor streaks',desc:'Each tone\'s drop down the corridor as a bold streak, a layer per façade, with the dust blowing off it.',
+  set:{...ALL,...EXP,map:'decay',measure:'above',mics:['mid','far'],layout:'overlay',ocol:'facade',oz:'facade',depth:1.4,yaw:.55,pitch:-.3,zoom:1.1,glow:1.4,width:3,haze:.2,mist:1.2,dust:.9,spin:false,drift:true}},
+ {group:'exp',name:'Ghost prints',desc:'Mist only, no lines, on white: every test\'s live readings layered into one cloud in the façade colours, for print.',
+  set:{...ALL,...EXP,map:'phase',bgPhase:true,smooth:.9,layout:'overlay',ocol:'facade',colour:'white',depth:.6,yaw:.3,pitch:-.15,glow:0,width:1,haze:0,mist:3,dust:.6,grid:false,axes:false,spin:false,drift:false,bg:'white'}}];
 function useGraph(g){Object.assign(st,JSON.parse(JSON.stringify(g.set)));st.gname=g.name;st.gdesc=g.desc||'';st.gdirty=false;big=null;selMark=null;cache.clear();save()}
 function keepGraph(nm,desc){const set={};for(const k of GFIELDS)set[k]=JSON.parse(JSON.stringify(st[k]));const i=graphs.findIndex(g=>g.name===nm);
   const g={name:nm,desc,set,time:new Date().toISOString()};if(i>=0)graphs[i]=g;else graphs.push(g);saveGraphs();st.gname=nm;st.gdesc=desc;st.gdirty=false;save();return i>=0}
@@ -364,9 +377,11 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
     if(t._desc&&o.full){ctx.font=`${fs*.72}px "Space Grotesk",sans-serif`;ctx.fillStyle=lt?'#333':'#d8d7d2';const words=t._desc.split(' '),mw=fr.w*.42;let line='',y=fr.y+fs*3.6;
       const put=(l,yy)=>{if(o.bg!=='clear'){ctx.save();ctx.strokeStyle=lt?'#fff':'#000';ctx.globalAlpha=.85;ctx.lineWidth=fs*.35;ctx.lineJoin='round';ctx.strokeText(l,fr.x+fs*.6,yy);ctx.restore()}ctx.fillText(l,fr.x+fs*.6,yy)};
       for(const w of words){const tr=line?line+' '+w:w;if(ctx.measureText(tr).width>mw&&line){put(line,y);y+=fs*1.05;line=w}else line=tr}if(line)put(line,y)}
-    if(b.legend&&o.full){ctx.font=`${fs*.7}px "Space Grotesk",sans-serif`;const lh=fs*1.15;let y=fr.y+fr.h-fs*.8-(b.legend.length-1)*lh;
-      for(const[c,l]of b.legend){ctx.globalAlpha=1;ctx.strokeStyle=c;ctx.lineWidth=Math.max(1.5,2*o.pr);ctx.beginPath();ctx.moveTo(fr.x+fs*.6,y);ctx.lineTo(fr.x+fs*2,y);ctx.stroke();
-        ctx.fillStyle=lt?'#222':'#e6e5e0';ctx.fillText(l,fr.x+fs*2.5,y+fs*.25);y+=lh}}}
+    /* legend in the top-right corner, on a dark (or light) plate so lines under it don't confuse it */
+    if(b.legend&&o.full){ctx.font=`${fs*.7}px "Space Grotesk",sans-serif`;const lh=fs*1.15,lw=Math.max(...b.legend.map(([,l])=>ctx.measureText(l).width))+fs*2.4,lx=fr.x+fr.w-lw-fs*.8;let y=fr.y+fs*1.4;
+      if(o.bg!=='clear'){ctx.globalAlpha=.75;ctx.fillStyle=lt?'#fff':'#000';ctx.fillRect(lx-fs*.5,y-fs*.9,lw+fs*.9,b.legend.length*lh+fs*.5)}
+      for(const[c,l]of b.legend){ctx.globalAlpha=1;ctx.strokeStyle=c;ctx.lineWidth=Math.max(1.5,2*o.pr);ctx.beginPath();ctx.moveTo(lx,y);ctx.lineTo(lx+fs*1.4,y);ctx.stroke();
+        ctx.fillStyle=lt?'#222':'#e6e5e0';ctx.textAlign='left';ctx.fillText(l,lx+fs*1.9,y+fs*.25);y+=lh}}}
   ctx.restore()}
 
 /* ---------------------------------------------------------------- stage */
@@ -479,7 +494,7 @@ const tt=(a,b)=>`data-ft="${esc(a)}|${esc(b)}"`;
 const chip=(attr,v,label,pressed,help)=>`<button data-${attr}="${esc(v)}" aria-pressed="${pressed}" ${help?tt(label,help):''}>${esc(label)}</button>`;
 const sl=(id,label,min,max,stp,val,help,fmt=v=>v)=>`<div class="ctl" ${tt(label,help)}><label for="${id}" class="fd-help"><span>${label}</span></label><output id="${id}-o">${fmt(val)}</output><input type="range" id="${id}" min="${min}" max="${max}" step="${stp}" value="${val}"></div>`;
 function gcard(g,id,mine){const act=st.gname===g.name&&!st.gdirty;
-  return`<div class="fd-g${act?' on':''}"><button data-g="${id}"><b>${esc(g.name)}${act?'':st.gname===g.name?' · edited':''}</b><span>${esc(g.desc||'')}</span><small>${mine?'yours':'starter'} · ${{phase:'phase portrait',sweep:'frequency sweep',rings:'spectrum rings',decay:'down the corridor'}[g.set.map]} · ${g.set.layout==='overlay'?'overlay':'sheet'}</small></button>${mine?`<button class="x" data-gx="${id.slice(1)}" aria-label="Delete ${esc(g.name)}" ${tt('Delete','Removes this saved graph (click twice).')}>✕</button>`:''}</div>`}
+  return`<div class="fd-g${act?' on':''}"><button data-g="${id}"><b>${esc(g.name)}${act?'':st.gname===g.name?' · edited':''}</b><span>${esc(g.desc||'')}</span><small>${mine?'yours':g.group==='exp'?'experimental':'standard'} · ${{phase:'phase portrait',sweep:'frequency sweep',rings:'spectrum rings',decay:'down the corridor'}[g.set.map]} · ${g.set.layout==='overlay'?'overlay':'sheet'}</small></button>${mine?`<button class="x" data-gx="${id.slice(1)}" aria-label="Delete ${esc(g.name)}" ${tt('Delete','Removes this saved graph (click twice).')}>✕</button>`:''}</div>`}
 let gArmed=null;
 function pointsPanel(){
   if(big==null)return'<p style="font-size:12px;color:#8d8c92">Open a test to add your own points: click the trace and type a note. The sheet shows the point numbers, the big view and saved pictures the full labels.</p>';
@@ -495,7 +510,9 @@ function text(){if(!on)return;const T=shownTests(),ph=st.map==='phase';
   <p class="lead">Every saved surface test as a trace you can turn, compare and save as a picture.</p>
   <h3>Graphs</h3>
   <p style="font-size:12px;color:#8d8c92">Click one to show it. Starters are drafted to get you going; set up your own and save it with a name below.</p>
-  <div class="fd-graphs">${STARTERS.map((g,i)=>gcard(g,'s'+i,false)).join('')}${graphs.map((g,i)=>gcard(g,'u'+i,true)).join('')}</div>
+  <div class="fd-chips"><small>Standard · easy to read</small></div><div class="fd-graphs">${STARTERS.map((g,i)=>g.group==='std'?gcard(g,'s'+i,false):'').join('')}</div>
+  <div class="fd-chips"><small>Experimental · for pictures</small></div><div class="fd-graphs">${STARTERS.map((g,i)=>g.group==='exp'?gcard(g,'s'+i,false):'').join('')}</div>
+  ${graphs.length?`<div class="fd-chips"><small>Yours</small></div><div class="fd-graphs">${graphs.map((g,i)=>gcard(g,'u'+i,true)).join('')}</div>`:''}
   <div class="fd-gsave"><input id="fd-gname" maxlength="40" placeholder="Name this graph" value="${esc(st.gname)}" aria-label="Graph name"><textarea id="fd-gdesc" rows="2" maxlength="240" placeholder="What it shows (optional, printed on the overlay)" aria-label="What the graph shows">${esc(st.gdesc)}</textarea>
   <button id="fd-gsave" ${tt('Save graph','Keeps the current view, tests, tones, receivers, compare mode, look and angle under this name. Same name = replaced.')}>Save graph</button><span id="fd-gmsg"></span></div>
   <div class="row" id="fd-map">${chip('map','phase','Phase portrait',ph,'X = middle receiver dB, Y = far receiver dB, Z = time, from the live readings (about 8 a second). A façade that takes more sound out pulls the loops down and in.')}${chip('map','sweep','Frequency sweep',st.map==='sweep','X = tone (or sound), Y = the measured level, Z = round. One line per round and receiver.')}${chip('map','decay','Down the corridor',st.map==='decay','X = distance from the speaker (middle receiver 20.5 cm, far 41.5 cm), Y = the level, one line per tone. The slope is the drop: a steep line is a tone that fades fast along the corridor.')}${chip('map','rings','Spectrum rings',st.map==='rings','Angle = tone (the first at the top, clockwise), radius = the level, Z = round. One closed ring per round and receiver: a façade that takes out more makes a smaller ring, and the gap between the middle and far rings is the drop.')}</div>
