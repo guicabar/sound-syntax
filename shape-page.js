@@ -45,7 +45,7 @@ const zigDepth=a=>ZIG.period/2/Math.tan((a==null?ZIG.fold:a)*Math.PI/360);
 
 /* ---------------------------------------------------------------- state: joints V, cells C = [{F:[{v:[joint ids], skin}]}] */
 const KEY='sound-syntax-voronoi-v2',SKEY='sound-syntax-voronoi-saved-v1';
-const st={ctx:{streets:true,rail:true,buildings:true},mode:'unit',net:[],netSrc:'random',gap:4,netTool:'add',even:.5,jag:.4,lean:0,leanDir:0,roof:'peaked',roofAng:30,roofDir:0,W:7,D:7,H:5,vol:250,vmode:'persp',vstyle:'dark',dims:true,secAxis:'front',secPos:.5,show:{poles:true,joints:true,skins:true,floors:true,people:true,grid:true},minFloor:15,minWidth:2.5,storey:2.5,minClear:2.2,snap:true,items:[],add:'person',rot:0,nf:10,seed:1,tool:'move',h:.5,mat:'foam',shape:'flat',steep:.5,fold:90,turn:0,grow:5,vary:.5,tri:true,lock:true,jit:.4,V:[],C:[]};
+const st={clu:{n:25,seeds:'even',gap:1,seed:1,use:{},units:[]},genMethod:'snake',genN:20,maxH:30,spacing:8,genClear:true,ctx:{streets:true,rail:true,buildings:true},mode:'unit',net:[],netSrc:'random',gap:4,netTool:'add',even:.5,jag:.4,lean:0,leanDir:0,roof:'peaked',roofAng:30,roofDir:0,W:7,D:7,H:5,vol:250,vmode:'persp',vstyle:'dark',dims:true,secAxis:'front',secPos:.5,show:{poles:true,joints:true,skins:true,floors:true,people:true,grid:true},minFloor:15,minWidth:2.5,storey:2.5,minClear:2.2,snap:true,items:[],add:'person',rot:0,nf:10,seed:1,tool:'move',h:.5,mat:'foam',shape:'flat',steep:.5,fold:90,turn:0,grow:5,vary:.5,tri:true,lock:true,jit:.4,V:[],C:[]};
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.V)&&Array.isArray(s.C))Object.assign(st,s);
   else{const o=JSON.parse(localStorage.getItem('sound-syntax-voronoi-v1')||'null');if(o&&Array.isArray(o.V)&&Array.isArray(o.F)){st.V=o.V;st.C=[{F:o.F.map(f=>({v:f.v,skin:f.skin?'fabric':null}))}]}}}catch(e){}
 const toFoam=C=>(C||[]).forEach(c=>c.F.forEach(f=>{if(f.skin==='fabric')f.skin='foam'}));toFoam(st.C);if(st.mat==='fabric')st.mat='foam';if(!['plastic','foam','glass'].includes(st.mat)){const[x,y]=st.mat.split('-');if(y){st.shape=x;st.mat=y}else st.mat='foam'}
@@ -274,7 +274,7 @@ function skinGeo(list,rep){const pos=[],uv=[],grp=[];   /* grp: which dome each 
   for(let i=0;i<pos.length;i++){if(grp[i]<0)continue;const k=key(i),a=acc.get(k)||[0,0,0];a[0]+=N.getX(i);a[1]+=N.getY(i);a[2]+=N.getZ(i);acc.set(k,a)}
   for(let i=0;i<pos.length;i++){if(grp[i]<0)continue;const a=acc.get(key(i)),l=Math.hypot(a[0],a[1],a[2])||1;N.setXYZ(i,a[0]/l,a[1]/l,a[2]/l)}
   N.needsUpdate=true;return geo}
-function draw(){disposeGroup(g);disposeGroup(gHover);if(st.mode==='network'){drawNet();return}E=edges();const up=new THREE.Vector3(0,1,0),del=st.tool==='remove';
+function draw(){disposeGroup(g);disposeGroup(gHover);if(st.mode==='network'){drawNet();return}if(st.mode==='cluster'){drawCluster();return}E=edges();const up=new THREE.Vector3(0,1,0),del=st.tool==='remove';
   E.forEach((e,i)=>{if(!st.show.poles)return;const a=T(st.V[e.a]),b=T(st.V[e.b]),d=b.clone().sub(a),hot=hover&&hover.type==='edge'&&hover.i===i;
     const m=new THREE.Mesh(poleGeo,hot?(del?steelDel:steelHi):steel);m.position.copy(a).add(b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(up,d.clone().normalize());m.scale.set(1,d.length(),1);g.add(m)});
   st.V.forEach((p,i)=>{if(!st.show.joints)return;const hot=hover&&hover.type==='joint'&&hover.i===i,m=new THREE.Mesh(nodeGeo,selA===i||selJ===i?steelSel:hot?(del?steelDel:steelHi):steel);m.position.copy(T(p));if(hot||selA===i||selJ===i)m.scale.setScalar(1.6);g.add(m);
@@ -368,7 +368,7 @@ function find(e,want){const r=aim(e),m=[e.clientX-r.left,e.clientY-r.top];
   if(want.includes('face')&&pick){const h=ray.intersectObject(pick);if(h.length){const[c,i]=pick.geometry.userData.face[h[0].faceIndex];return{type:'face',c,i}}}
   return null}
 const fmt=v=>(v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(1);
-function tipHtml(h){if(!h)return'';if(h.type==='ground'){if(!gPrev)return'';return gPrev.cell&&!gPrev.bad?`<b>${gPrev.bld?'Existing building':'Plot'}</b>Click to place ${st.netSrc==='random'?`the cell shown: ${gPrev.cell.C[0].F.length} faces, ${Math.round(cellVol(gPrev.cell))} m³`:'this unit here'}`:`<b>${gPrev.bld?'Existing building':'Plot'}</b><span style="color:#FF5A5A">${esc(gPrev.msg)}</span>`}if(h.type==='net'){const u=st.net[h.u];return st.netTool==='remove'?`<b>Unit ${h.u+1}</b>Click to remove it`:`<b>Unit ${h.u+1}</b>${unitOk(u)?'':'<span style="color:#FF5A5A">Outside the plot</span><br>'}${st.net[h.u]&&withUnit(st.net[h.u],()=>normalOf(st.net[h.u].C[h.c].F[h.i].v))[2]<-.5?'This face points down: nothing can go below it':(st.netSrc==='random'&&st.netTool==='add'?(()=>{const pv=previewFor(h);if(!pv||!pv.cell)return pv?pv.msg:'';const n=pv.cell.C[0].F.length;return`Click to place the cell shown: ${n} faces, ${Math.round(cellVol(pv.cell))} m³${pv.cell.full?'':' (less than the target: not more room here)'}`})():`Click to add a unit off this face, ${st.gap} m away`)}<br><small>Double-click to fly to this unit</small>`}if(h.type==='item')return itemTip(h.i);
+function tipHtml(h){if(!h)return'';if(h.type==='ground'){if(!gPrev)return'';return gPrev.cell&&!gPrev.bad?`<b>${gPrev.bld?'Existing building':'Plot'}</b>Click to place ${st.netSrc==='cluster'?`the cluster here (${st.clu.units.length} pieces)`:st.netSrc==='random'?`the cell shown: ${gPrev.cell.C[0].F.length} faces, ${Math.round(cellVol(gPrev.cell))} m³`:'this unit here'}`:`<b>${gPrev.bld?'Existing building':'Plot'}</b><span style="color:#FF5A5A">${esc(gPrev.msg)}</span>`}if(h.type==='net'){const u=st.net[h.u];return st.netTool==='remove'?`<b>Unit ${h.u+1}</b>Click to remove it`:`<b>Unit ${h.u+1}</b>${unitOk(u)?'':'<span style="color:#FF5A5A">Outside the plot</span><br>'}${st.net[h.u]&&withUnit(st.net[h.u],()=>normalOf(st.net[h.u].C[h.c].F[h.i].v))[2]<-.5?'This face points down: nothing can go below it':(st.netSrc==='random'&&st.netTool==='add'?(()=>{const pv=previewFor(h);if(!pv||!pv.cell)return pv?pv.msg:'';const n=pv.cell.C[0].F.length;return`Click to place the cell shown: ${n} faces, ${Math.round(cellVol(pv.cell))} m³${pv.cell.full?'':' (less than the target: not more room here)'}`})():`Click to add a unit off this face, ${st.gap} m away`)}<br><small>Double-click to fly to this unit</small>`}if(h.type==='item')return itemTip(h.i);
   if(h.type==='joint'){const n=E.filter(e=>e.a===h.i||e.b===h.i).length;return`<b>Joint ${h.i+1}</b>${n} poles meet here · ${onGround(h.i)?'on the ground (base plate)':st.V[h.i][2].toFixed(2)+' m above ground'}`}
   if(h.type==='edge'){const e=E[h.i],L=len(sub(st.V[e.a],st.V[e.b])),d=dihedral(e);return`<b>Pole ${e.a+1}–${e.b+1}</b>${L.toFixed(2)} m${d==null?'':`<br>${d.toFixed(0)}° between its two faces${d>180?' (folds in)':''}`}`}
   const f=st.C[h.c].F[h.i],tw=twinOf(h.c,h.i),sk=f.skin&&SKINS[f.skin],fx=sk&&sk.fx&&FX[sk.fx];
@@ -416,7 +416,8 @@ function applySel(off){const k=skinKey(st.shape,st.mat);
   draw();renderStats();save()}
 addEventListener('keydown',e=>{if(!shown||e.key!=='Escape')return;if(st.tool==='skin'&&selF.length){selF=[];draw();renderOpts();hint()}if(st.tool==='add'&&selI!=null){selI=null;draw();renderOpts();hint()}});
 
-const drag={down:e=>st.mode==='network'?netDrag.down(e):unitDrag.down(e),move:e=>st.mode==='network'?netDrag.move(e):unitDrag.move(e),up:e=>st.mode==='network'?netDrag.up(e):unitDrag.up(e)};
+const cluDrag={down(){return false},move(){},up(){}};
+const drag={down:e=>(st.mode==='network'?netDrag:st.mode==='cluster'?cluDrag:unitDrag).down(e),move:e=>(st.mode==='network'?netDrag:st.mode==='cluster'?cluDrag:unitDrag).move(e),up:e=>(st.mode==='network'?netDrag:st.mode==='cluster'?cluDrag:unitDrag).up(e)};
 
 /* ---------------------------------------------------------------- panel */
 const style=document.createElement('style');
@@ -466,12 +467,12 @@ if(!warn&&st.tool==='move'&&selJ!=null&&st.V[selJ]){const p=st.V[selJ],el=$('vb-
 const el=$('vb-hint');if(!el)return;el.className='vb-hint'+(warn?' warn':'');el.textContent=warn||(st.tool==='line'&&selA!=null?`Joint ${selA+1} picked. Now click another joint on the same face.`:HINT[st.tool]);if(!warn&&TOOLS[st.tool])el.insertAdjacentHTML('afterbegin',`<b style="color:#fff">${TOOLS[st.tool].name}</b> · `)}
 const slider=(id,label,min,max,step,val,unit)=>`<label class="vb-row"><span>${label}</span><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${val}"><b id="${id}-v">${val}${unit||''}</b></label>`;
 function text(){
-  hudL.innerHTML=st.mode==='network'?`<div class="layername">Voronoi network</div><div style="color:var(--mute)">Units on the Poblenou plot, ${Math.round(SITE_AREA).toLocaleString()} m²</div>`:'<div class="layername">Voronoi builder</div><div style="color:var(--mute)">Steel pole frame · cells about 7 × 7 × 5 m</div>';hudR.innerHTML='';
+  hudL.innerHTML=st.mode==='cluster'?`<div class="layername">Voronoi cluster</div><div style="color:var(--mute)">${st.clu.units.length} saved shapes in a dodecahedron</div>`:st.mode==='network'?`<div class="layername">Voronoi network</div><div style="color:var(--mute)">Units on the Poblenou plot, ${Math.round(SITE_AREA).toLocaleString()} m²</div>`:'<div class="layername">Voronoi builder</div><div style="color:var(--mute)">Steel pole frame · cells about 7 × 7 × 5 m</div>';hudR.innerHTML='';
   hudB.textContent='Drag to orbit · Shift + drag to pan · scroll to zoom · hover for lengths and angles';
   panel.innerHTML=`<h2>Voronoi builder</h2>
   <p class="lead">${st.mode==='network'?'Place units on the plot, each with a void around it.':'Voronoi cells as a steel pole frame. Click to change them.'}</p>
-  <div class="vb-seg" id="vb-mode"><button data-v="unit" aria-pressed="${st.mode==='unit'}" data-tt="Unit|Shape one unit: its cells, skins, floors and people.">Unit</button><button data-v="network" aria-pressed="${st.mode==='network'}" data-tt="Network|Place many units on the real plot, with a gap (void) between them.">Network</button></div>
-  <div id="vb-net"></div>
+  <div class="vb-seg" id="vb-mode"><button data-v="unit" aria-pressed="${st.mode==='unit'}" data-tt="Unit|Shape one unit: its cells, skins, floors and people.">Unit</button><button data-v="cluster" aria-pressed="${st.mode==='cluster'}" data-tt="Cluster|Pack saved shapes into a dodecahedron (25 by default), with your gap between them.">Cluster</button><button data-v="network" aria-pressed="${st.mode==='network'}" data-tt="Network|Place many units on the real plot, with a gap (void) between them.">Network</button></div>
+  <div id="vb-net"></div><div id="vb-clu"></div>
   <div class="vb-unitonly">
   <h3>Start</h3>
   <div class="vb-n"><span>Faces</span><button data-n="-1" aria-label="Fewer faces">−</button><b>${st.nf}</b><button data-n="1" aria-label="More faces">+</button>
@@ -508,7 +509,7 @@ function text(){
   <h3>Shape</h3><div id="vb-stats"></div>
   <h3>Saved shapes</h3>
   <div class="vb-save"><input id="vb-name" placeholder="Name this shape" maxlength="40"><button id="vb-save">Save</button></div><ul class="vb-list" id="vb-list"></ul></div>`;
-  panel.querySelectorAll('.vb-unitonly').forEach(d=>d.hidden=st.mode==='network');
+  panel.querySelectorAll('.vb-unitonly').forEach(d=>d.hidden=st.mode!=='unit');renderClu();
   $('vb-mode').querySelectorAll('button').forEach(b=>b.onclick=()=>setMode(b.dataset.v));renderNet();
   panel.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{const n=clamp(st.nf+ +b.dataset.n,4,24);if(n===st.nf)return;st.nf=n;const u=undo.slice();keep();const last=undo.pop();fresh();undo=u.concat([last]);text()});   /* same seed: one cut more or less; Undo brings back what was there */
   $('vb-new').onclick=()=>{st.seed++;fresh()};
@@ -631,7 +632,8 @@ const VIEWS={persp:'3D',axo:'Axo',plan:'Plan',front:'Front',right:'Right',back:'
 const LOOK={axo:{d:[1,-1,1],up:[0,0,1]},plan:{d:[0,0,1],up:[0,1,0]},front:{d:[0,-1,0],up:[0,0,1]},right:{d:[1,0,0],up:[0,0,1]},back:{d:[0,1,0],up:[0,0,1]},left:{d:[-1,0,0],up:[0,0,1]}};
 const toWorld=v=>new THREE.Vector3(v[0],v[2],-v[1]);   /* the frame's z-up axes in the scene's y-up axes */
 let perspSaved=null,orthoHalf=1;
-function bounds(){if(st.mode==='network'){const P=[...SITE.map(q=>[q[0],q[1],0]),...st.net.flatMap(u=>u.V.map(q=>[q[0]+u.pos[0],q[1]+u.pos[1],q[2]]))];const lo=[0,1,2].map(a=>Math.min(...P.map(p=>p[a]))),hi=[0,1,2].map(a=>Math.max(...P.map(p=>p[a])));return{lo,hi,c:lo.map((v,a)=>(v+hi[a])/2)}}
+function bounds(){if(st.mode==='cluster'&&st.clu.units.length){const P=st.clu.units.flatMap(u=>u.V.map(q=>[q[0]+u.pos[0],q[1]+u.pos[1],q[2]+u.pos[2]]));const lo=[0,1,2].map(a=>Math.min(...P.map(p=>p[a]))),hi=[0,1,2].map(a=>Math.max(...P.map(p=>p[a])));return{lo,hi,c:lo.map((v,a)=>(v+hi[a])/2)}}
+  if(st.mode==='network'){const P=[...SITE.map(q=>[q[0],q[1],0]),...st.net.flatMap(u=>u.V.map(q=>[q[0]+u.pos[0],q[1]+u.pos[1],q[2]]))];const lo=[0,1,2].map(a=>Math.min(...P.map(p=>p[a]))),hi=[0,1,2].map(a=>Math.max(...P.map(p=>p[a])));return{lo,hi,c:lo.map((v,a)=>(v+hi[a])/2)}}
   const P=st.V.concat(st.items.filter(i=>i.p).map(i=>i.p));const lo=[0,1,2].map(a=>Math.min(...P.map(p=>p[a]))),hi=[0,1,2].map(a=>Math.max(...P.map(p=>p[a])));return{lo,hi,c:lo.map((v,a)=>(v+hi[a])/2)}}
 function secPlane(){const b=bounds(),a=st.secAxis==='front'?1:0,pos=b.lo[a]+(b.hi[a]-b.lo[a])*st.secPos;return{a,pos}}
 function setView(m){const was=st.vmode;st.vmode=m;renderer.clippingPlanes=[];
@@ -649,7 +651,7 @@ let styleSaved=null;
 function applyStyle(){const white=st.vstyle==='white';
   if(!styleSaved)styleSaved=STYLE_MATS().map(([m,o])=>[m,Object.fromEntries(Object.keys(o).map(k=>[k,m[k]&&m[k].isColor?m[k].getHex():m[k]]))]);
   STYLE_MATS().forEach(([m,o],i)=>{const src=white?o:styleSaved[i][1];for(const[k,v]of Object.entries(src)){if(k==='color')m.color.setHex(v);else m[k]=v}m.needsUpdate=true});
-  view.scene.background=white?new THREE.Color(0xffffff):null;grid.material.transparent=true;grid.material.opacity=white?.12:.6;grid.visible=st.show.grid&&st.mode==='unit';
+  view.scene.background=white?new THREE.Color(0xffffff):null;grid.material.transparent=true;grid.material.opacity=white?.12:.6;grid.visible=st.show.grid&&st.mode!=='network';
   document.body.classList.toggle('vb-white',white&&shown);styleCtx()}
 /* dimensions on the flat views: overall sizes and floor levels */
 const dimSvg=document.createElementNS('http://www.w3.org/2000/svg','svg');dimSvg.id='vb-dims';stage.appendChild(dimSvg);
@@ -814,9 +816,9 @@ function fitClip(F,skip,base=0){F=cutFaces(F,[0,0,-1],-base);
 const levelPts=(F,z)=>{const pts=[];for(const P of F)P.forEach((A,k)=>{const B=P[(k+1)%P.length];if((A[2]-z)*(B[2]-z)<0){const t=(z-A[2])/(B[2]-A[2]);pts.push([A[0]+(B[0]-A[0])*t,A[1]+(B[1]-A[1])*t])}});return pts.length>2?hull2(pts):[]};
 /* a reasonable floor (user): a flat floor of at least the floor rules' size and width, with Min clear headroom over most
    of it. On the ground the floor is the ground; higher up the cell is cut level where the floor is big enough */
-function floorCut(F,base=0){if(F.length<4)return[];const zs=F.flat().map(p=>p[2]),z0=Math.min(...zs),z1=Math.max(...zs);
+function floorCut(F,base=0,lift=false){if(F.length<4)return[];   /* lift: a cell on the ground with too small a ground floor may take its floor higher up instead */const zs=F.flat().map(p=>p[2]),z0=Math.min(...zs),z1=Math.max(...zs);
   const ok=z=>{const S=levelPts(F,z+.02);if(S.length<3)return false;const A=area2(S);return A>=st.minFloor&&widthOf(S)>=st.minWidth&&levelArea(F,z+st.minClear)>=HEAD_SHARE*A};
-  if(z0<base+.05)return ok(base)?F:[];
+  if(z0<base+.05){if(ok(base))return F;if(!lift)return[]}
   for(let z=z0;z<=z0+.5*(z1-z0);z+=.2)if(ok(z))return cutFaces(F,[0,0,-1],-z);
   return[]}
 /* weld polygons into a unit */
@@ -854,9 +856,18 @@ function tetrisFrom(Pf,n,skip,base,rnd){const pc=Pf.reduce((a,p)=>add(a,mul(p,1/
    there, trimmed to the site, given a reasonable floor and scaled until it holds the target volume. Tries a few cells */
 function groundCell(p){return cellAt(p,0)}
 /* on a roof at height base, a cell must stand mostly (60%) on the roof */
-function cellAt(p,base){for(let t=0;t<6;t++){const raw=sourceUnitRandom();if(!raw)continue;const P=raw.C[0].F.map(f=>f.v.map(i=>raw.V[i]));
+/* a pool of ready-made New cells for the current settings, reused turned to a random angle, so placing and generating
+   don't build a new cell from scratch every time. Refreshed when a setting changes or after 30 uses */
+let pool=null;
+function poolCell(){const key=JSON.stringify([st.W,st.D,st.H,st.vol,st.even,st.jag,st.lean,st.leanDir,st.roof,st.roofAng,st.roofDir,st.minFloor,st.minWidth,st.minClear]);
+  if(!pool||pool.key!==key||pool.uses>30){pool={key,uses:0,cells:[]};for(let k=0;k<12;k++){const c=sourceUnitRandom();if(c)pool.cells.push(c)}}
+  pool.uses++;const c=pool.cells[Math.floor(Math.random()*pool.cells.length)];if(!c)return null;const a=Math.random()*Math.PI*2,ca=Math.cos(a),sa=Math.sin(a);
+  return{...c,V:c.V.map(q=>[q[0]*ca-q[1]*sa,q[0]*sa+q[1]*ca,q[2]])}}
+/* clear ground around a point: no building or rail within the gap + 2 m */
+const roomy=(p,base)=>!obClash([[p[0]-st.gap-2,p[1]-st.gap-2,base],[p[0]+st.gap+2,p[1]-st.gap-2,base],[p[0]+st.gap+2,p[1]+st.gap+2,base+2.5],[p[0]-st.gap-2,p[1]+st.gap+2,base+2.5]].map((q,k)=>k<2?q:q));
+function cellAt(p,base){for(let t=0;t<4;t++){const raw=poolCell();if(!raw)continue;const P=raw.C[0].F.map(f=>f.v.map(i=>raw.V[i]));
     const make=s=>{const F=floorCut(fitClip(P.map(Q=>Q.map(q=>[p[0]+q[0]*s,p[1]+q[1]*s,base+q[2]*s])),-1,base),base);if(!F.length||obClash(F.flat()))return[];if(base>.05&&roofSupport(levelPts(F,base+.02),base)<.6)return[];return F};
-    let best=null,bv=0;for(let s=.5;s<=2.2;s+=.1){const F=make(s),v=volOf(F);if(v>=st.vol)return polysToUnit(trimTop(F,base));if(v>bv){bv=v;best=F}}
+    let best=null,bv=0,hits=0;for(let s=.5;s<=2.2;s+=.1){const F=make(s),v=volOf(F);if(v>=st.vol)return polysToUnit(trimTop(F,base));if(v>bv){bv=v;best=F}if(!F.length&&s>.8&&++hits>2)break}   /* growing further won't help once it keeps hitting things */
     if(best&&bv>=Math.min(40,.35*st.vol))return polysToUnit(best)}
   return null}
 const areaPoly=P=>len(P.reduce((a,p,k)=>{const q=P[(k+1)%P.length];return add(a,[(p[1]-q[1])*(p[2]+q[2]),(p[2]-q[2])*(p[0]+q[0]),(p[0]-q[0])*(p[1]+q[1])])},[0,0,0]))/2;
@@ -867,7 +878,7 @@ function previewFor(h){if(!h||st.netTool!=='add'||st.netSrc!=='random')return nu
   if(n[2]<-.5){preview={k,cell:null,msg:'That face points down: nothing can go below it.'};return preview}
   const rnd=rngOf((st.seed+1)*7919+st.net.length*104729+h.i*131+h.u*31);const cell=tetrisCell(h.u,st.net[h.u].C[h.c].F[h.i].v,rnd);
   preview={k,cell,msg:cell?'':'Not enough room off this face.'};return preview}
-function addBeside(ui,fv){const host=st.net[ui],n=withUnit(host,()=>normalOf(fv)),c=withUnit(host,()=>centroidOf(fv));
+function addBeside(ui,fv){if(st.net.length>=MAXU)return`${MAXU} units is the most a network can have.`;const host=st.net[ui],n=withUnit(host,()=>normalOf(fv)),c=withUnit(host,()=>centroidOf(fv));
   if(n[2]<-.5)return'That face points down: there is nothing to stand on below it.';
   let u;
   if(st.netSrc==='random'){const h=netHover&&netHover.u===ui?netHover:null,pv=h?previewFor(h):null;u=pv&&pv.cell?clone(pv.cell):null;
@@ -881,9 +892,9 @@ function addBeside(ui,fv){const host=st.net[ui],n=withUnit(host,()=>normalOf(fv)
   if(clashes(u,host))return`Too close to another unit (gap ${st.gap} m).`;
   if(!unitOk(u))return'That would go past the edge of the plot. Units must stay inside it.';
   keep();st.net.push(u);flyTo(u);return null}
-function addOnBuilding(b){const near=gPrev&&gPrev.bld&&Math.hypot(b.p[0]-gPrev.p[0],b.p[1]-gPrev.p[1],b.p[2]-gPrev.p[2])<=1.5?gPrev:bldPreview(b);gPrev=null;
+function addOnBuilding(b){if(st.net.length>=MAXU)return`${MAXU} units is the most a network can have.`;if(st.netSrc==='cluster'){gPrev=null;return b.n[2]>.7?addCluster([b.p[0],b.p[1]],b.p[2]):'A cluster goes on open ground or a roof.'}const near=gPrev&&gPrev.bld&&Math.hypot(b.p[0]-gPrev.p[0],b.p[1]-gPrev.p[1],b.p[2]-gPrev.p[2])<=1.5?gPrev:bldPreview(b);gPrev=null;
   if(!near||!near.cell||near.bad)return near?near.msg:'';const u=clone(near.cell);delete u.plane;delete u.full;if(st.netSrc==='random')st.seed++;keep();st.net.push(u);flyTo(u);return null}
-function addAt(p){const near=gPrev&&Math.hypot(p[0]-gPrev.p[0],p[1]-gPrev.p[1])<=1.5?gPrev:null;gPrev=null;
+function addAt(p){if(st.net.length>=MAXU)return`${MAXU} units is the most a network can have.`;if(st.netSrc==='cluster')return addCluster(p);const near=gPrev&&Math.hypot(p[0]-gPrev.p[0],p[1]-gPrev.p[1])<=1.5?gPrev:null;gPrev=null;
   if(near&&near.cell&&!near.bad){const u=clone(near.cell);if(st.netSrc==='random')st.seed++;keep();st.net.push(u);flyTo(u);return null}if(near&&!near.cell)return near.msg;
   if(st.netSrc==='random'){const u=groundCell(p);if(!u)return'Not enough room here for a cell with a reasonable floor.';st.seed++;keep();st.net.push(u);flyTo(u);return null}
   const u=sourceUnit(null);if(!u)return st.netSrc==='copy'?'Copy needs a unit to copy.':'Pick something to add first.';u.pos=[r4(p[0]),r4(p[1]),0];
@@ -908,14 +919,17 @@ function drawNet(){netPicks=[];
   if(CURB)g.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(CURB.map(q=>T([q[0],q[1],.05]))),new THREE.LineBasicMaterial({color:st.vstyle==='white'?0x999999:0x55545a,transparent:true,opacity:.6})));
 
   if(!MODEL){const fill=new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(SITE.map(q=>new THREE.Vector2(q[0]*K,q[1]*K)))),new THREE.MeshBasicMaterial({color:st.vstyle==='white'?0xf2f2f2:0x15151a,transparent:true,opacity:.9,depthWrite:false}));fill.position.z=.005;g.add(fill)}
-  st.net.forEach((u,ui)=>withUnit(u,()=>{const E2=edges(),up=new THREE.Vector3(0,1,0);
-    if(st.show.poles)E2.forEach(e=>{const a=T(st.V[e.a]),b=T(st.V[e.b]),d=b.clone().sub(a),m=new THREE.Mesh(poleGeo,steel);m.position.copy(a).add(b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(up,d.clone().normalize());m.scale.set(1,d.length(),1);g.add(m)});
-    if(st.show.joints)st.V.forEach((p,i)=>{const m=new THREE.Mesh(nodeGeo,steel);m.position.copy(T(p));g.add(m);if(p[2]<GROUND){const pl=new THREE.Mesh(plateGeo,plateMat);pl.rotation.x=Math.PI/2;pl.position.set(p[0]*K,p[1]*K,.006);g.add(pl)}});
+  /* all the steel of the network in three instanced meshes, so hundreds of units stay quick to draw */
+  const poleM=[],nodeM=[],plateM=[],o3=new THREE.Object3D(),up=new THREE.Vector3(0,1,0);
+  st.net.forEach((u,ui)=>withUnit(u,()=>{const E2=edges();
+    if(st.show.poles)E2.forEach(e=>{const a=T(st.V[e.a]),b=T(st.V[e.b]),d=b.clone().sub(a);o3.position.copy(a).add(b).multiplyScalar(.5);o3.quaternion.setFromUnitVectors(up,d.clone().normalize());o3.scale.set(1,d.length(),1);o3.updateMatrix();poleM.push(o3.matrix.clone())});
+    if(st.show.joints)st.V.forEach(p=>{o3.position.copy(T(p));o3.quaternion.identity();o3.scale.set(1,1,1);o3.updateMatrix();nodeM.push(o3.matrix.clone());if(p[2]<GROUND){o3.position.set(p[0]*K,p[1]*K,.006);o3.rotation.set(Math.PI/2,0,0);o3.updateMatrix();plateM.push(o3.matrix.clone());o3.rotation.set(0,0,0)}});
     const by={},seen=new Set();st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>{if(!f.skin||!SKINS[f.skin]||f.tw)return;const k=sig(f.v);if(seen.has(k))return;seen.add(k);(by[SKINS[f.skin].kind]=by[SKINS[f.skin].kind]||[]).push([ci,fi])}));
     const REP={plastic:1,glass:1,cloth:glass.userData.rep};if(st.show.skins)for(const[k,list]of Object.entries(by))g.add(new THREE.Mesh(skinGeo(list,REP[k]),skinMat[k]));
     drawItems(g);
     const all=[];st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>all.push([ci,fi])));const pk=new THREE.Mesh(fan(all,true),pickMat);pk.userData.unit=ui;g.add(pk);netPicks.push(pk);
-    const F=hull2(st.V.map(q=>[q[0],q[1]])),zb=Math.min(...st.V.map(q=>q[2]));g.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(F.map(q=>T([q[0],q[1],zb+.04]))),new THREE.LineBasicMaterial({color:unitOk(u)?0x6CFFAE:0xFF5A5A,transparent:true,opacity:.7})))}));
+    const F=hull2(st.V.map(q=>[q[0],q[1]])),zb=Math.min(...st.V.map(q=>q[2]));if(st.net.length<=150)g.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(F.map(q=>T([q[0],q[1],zb+.04]))),new THREE.LineBasicMaterial({color:unitOk(u)?0x6CFFAE:0xFF5A5A,transparent:true,opacity:.7})))}));
+  for(const[geo,mat,list]of[[poleGeo,steel,poleM],[nodeGeo,steel,nodeM],[plateGeo,plateMat,plateM]]){if(!list.length)continue;const im=new THREE.InstancedMesh(geo,mat,list.length);list.forEach((m,k)=>im.setMatrixAt(k,m));im.instanceMatrix.needsUpdate=true;g.add(im)}
   itemMeshes=[]}
 /* the hover highlight lives in its own group, so moving the mouse doesn't rebuild the network */
 const gHover=new THREE.Group();view.root.add(gHover);
@@ -924,7 +938,7 @@ const ghostLine=new THREE.LineBasicMaterial({color:0x6CFFAE,transparent:true,opa
 /* hovering the plot: once the mouse rests, the cell a click would place there, in green (red: it doesn't fit) */
 let gPrev=null,gTimer=null;const badMat=new THREE.MeshBasicMaterial({color:0xFF5A5A,transparent:true,opacity:.18,depthWrite:false,side:THREE.DoubleSide});badMat.shared=true;
 const badLine=new THREE.LineBasicMaterial({color:0xFF5A5A});badLine.shared=true;
-function groundPreview(p){if(st.netTool!=='add')return null;if(!inPlot(p))return{p,cell:null,msg:'Outside the block: place units inside the curb line.'};
+function groundPreview(p){if(st.netTool!=='add')return null;if(st.netSrc==='cluster'){const r=clusterAt(p);return{p,cell:r.merged,bad:r.bad,msg:r.bad||''}}if(!inPlot(p))return{p,cell:null,msg:'Outside the block: place units inside the curb line.'};
   if(obClash([[p[0],p[1],0],[p[0]+.01,p[1],0],[p[0],p[1]+.01,.1]]))return{p,cell:null,msg:'That is an existing building or the rail: pick open ground.'};
   if(st.netSrc==='random'){const c=groundCell(p);return{p,cell:c,msg:c?'':'Not enough room here for a cell with a reasonable floor.'}}
   const u=sourceUnit(null);if(!u)return{p,cell:null,msg:st.netSrc==='copy'?'Copy needs a unit: click one of its faces.':'Pick something to add first.'};
@@ -952,6 +966,7 @@ function wallCell(b,rnd){const n=unit([b.n[0],b.n[1],0]),a=[-n[1],n[0],0],out=ad
   let depth=F.length?Math.max(...F.flat().map(q=>dot(n,q)))-dot(n,Pf[0]):0;for(let d=.5;d<depth;d+=.5){const G=fitClip([Pf.map(q=>add(q,mul(n,d-.5))),Pf.map(q=>add(q,mul(n,d)))].concat(Pf.map((x,k)=>{const y=Pf[(k+1)%4];return[add(x,mul(n,d-.5)),add(y,mul(n,d-.5)),add(y,mul(n,d)),add(x,mul(n,d))]})),-1,base);if(G.length&&obClash(G.flat())){depth=d-.5;break}}
   return{none:true,depth:Math.max(0,depth)}}
 function bldPreview(b){if(st.netTool!=='add')return null;const roof=b.n[2]>.7,wall=Math.abs(b.n[2])<.45;
+  if(st.netSrc==='cluster'){if(!roof)return{p:b.p,cell:null,msg:'A cluster goes on open ground or a roof.'};const r=clusterAt([b.p[0],b.p[1]],b.p[2]);return{p:b.p,cell:r.merged,bad:r.bad,msg:r.bad||'',clu:[b.p[0],b.p[1],b.p[2]]}}
   if(!roof&&!wall)return{p:b.p,cell:null,msg:'Pick a roof or a wall of the building.'};
   if(st.netSrc==='random'){const rnd=rngOf((st.seed+1)*7919+Math.round(b.p[0]*3)*31+Math.round(b.p[1]*3)*17);let c=roof?cellAt([b.p[0],b.p[1]],b.p[2]):wallCell(b,rnd),why='';
     if(c&&c.none){why=`Only ${c.depth.toFixed(1)} m of open ground in front of this wall after the ${st.gap} m gap; a floor needs ${st.minWidth} m. Try a roof.`;c=null}
@@ -971,18 +986,66 @@ const netDrag={down(e){downAt=[e.clientX,e.clientY];return false},
     else if(h)msg=addBeside(h.u,st.net[h.u].C[h.c].F[h.i].v);
     else{const b=bldFind(e);if(b)msg=addOnBuilding(b);else{const p=groundAt(e);if(!p)return;msg=addAt(p)}}
     netMsg=msg||'';netHover=null;draw();renderNet();save()}};
+/* ---------------------------------------------------------------- seeding (user): generate many units at once by a method.
+   Every unit is a random cell made with the same fitting as a click (gap, plot, buildings, floor rules), and none may
+   reach above Max height. At most MAXU units in a network */
+const MAXU=900,GEN={snake:'Snake',greedy:'Greedy',spacious:'Spacious',random:'Random'};
+const GENTIP={snake:'Starts on the ground, then grows off the last unit, turning each step and stepping up every few, so it snakes and spirals upward.',
+  greedy:'Tries several spots each step and keeps the biggest, lowest cell closest to the rest, filling the space from the bottom up.',
+  spacious:'Only on open ground and roofs, always as far as possible from the other units, and never closer than Spacing.',
+  random:'Each step picks a random spot (a face of a unit, open ground or a roof) and keeps the cell if it fits.'};
+let gen=null;
+const topOf=u=>P3(u)[2]+Math.max(...u.V.map(q=>q[2])),baseOf=u=>P3(u)[2]+Math.min(...u.V.map(q=>q[2]));
+const centreOf=u=>{const F=footprint(u);return[F.reduce((a,q)=>a+q[0],0)/F.length,F.reduce((a,q)=>a+q[1],0)/F.length]};
+const obKind=p=>{if(!OB)return 0;const i=Math.floor((p[0]-OB.x0)/OB.R),j=Math.floor((p[1]-OB.y0)/OB.R);if(i<0||j<0||i>=OB.W||j>=OB.H)return 0;return OB.top[j*OB.W+i]<-1e8?0:OB.kind[j*OB.W+i]};
+function plotPoint(want){const xs=SITE.map(q=>q[0]),ys=SITE.map(q=>q[1]);for(let t=0;t<200;t++){const p=[Math.min(...xs)+Math.random()*(Math.max(...xs)-Math.min(...xs)),Math.min(...ys)+Math.random()*(Math.max(...ys)-Math.min(...ys))];
+    if(!inPlot(p))continue;const k=obKind(p);if(want==='ground'&&k===0)return p;if(want==='roof'&&k===1)return p}return null}
+const fits=c=>c&&!c.none&&topOf(c)<=st.maxH+1e-6?c:null;
+function tryFace(ui,ci,fi){const f=st.net[ui].C[ci].F[fi],n=withUnit(st.net[ui],()=>normalOf(f.v));if(n[2]<-.5)return null;const c=fits(tetrisCell(ui,f.v,rngOf((++st.seed)*7919)));if(c){delete c.plane;delete c.full}return c}
+function tryAt(p){if(!p)return null;const k=obKind(p),base=k===1?obTop(p):0;if(k===0&&!roomy(p,0))return null;return fits(k===1?cellAt(p,base):k===0?groundCell(p):null)}
+const facesOf=ui=>st.net[ui].C.flatMap((c,ci)=>c.F.map((f,fi)=>[ci,fi]));
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+function genStep(){const m=st.genMethod,N=st.net.length;
+  if(m==='snake'){if(!gen.chain.length||gen.restart){gen.restart=false;for(let t=0;t<10;t++){const c=tryAt(plotPoint('ground'))||(t>5?tryAt(plotPoint('roof')):null);if(c){gen.chain.push(N);return c}}return null}
+    const climb=gen.step%4===3;
+    for(let back=0;back<Math.min(6,gen.chain.length);back++){const ui=gen.chain[gen.chain.length-1-back],d=[Math.cos(gen.theta),Math.sin(gen.theta)];
+      const fs=facesOf(ui).map(([ci,fi])=>{const n=withUnit(st.net[ui],()=>normalOf(st.net[ui].C[ci].F[fi].v)),h=Math.hypot(n[0],n[1])||1;return{ci,fi,sc:(n[0]*d[0]+n[1]*d[1])/h*(1-Math.abs(n[2]))+(climb?2:.15)*n[2]}}).sort((a,b)=>b.sc-a.sc).slice(0,4);
+      for(const f of fs){const c=tryFace(ui,f.ci,f.fi);if(c){gen.chain.push(N);gen.theta+=Math.PI*50/180;gen.step++;return c}}}
+    gen.restart=true;return null}
+  if(m==='random'){const r=Math.random();if(N&&r<.6){const ui=Math.floor(Math.random()*N),fs=facesOf(ui),[ci,fi]=fs[Math.floor(Math.random()*fs.length)];return tryFace(ui,ci,fi)}return tryAt(plotPoint(r<.8?'ground':'roof'))}
+  const cands=[];
+  if(m==='greedy'){const cen=N?st.net.map(centreOf).reduce((a,q)=>[a[0]+q[0]/N,a[1]+q[1]/N],[0,0]):[0,0];
+    if(N){const low=st.net.map((u,i)=>[baseOf(u),i]).sort((a,b)=>a[0]-b[0]).slice(0,Math.max(3,Math.ceil(N*.3)));for(let k=0;k<3;k++){const ui=low[Math.floor(Math.random()*low.length)][1],fs=facesOf(ui),[ci,fi]=fs[Math.floor(Math.random()*fs.length)];const c=tryFace(ui,ci,fi);if(c)cands.push(c)}}
+    for(const w of['ground','roof']){const c=tryAt(plotPoint(w));if(c)cands.push(c)}
+    let best=null,bs=-1e9;for(const c of cands){const q=centreOf(c),sc=cellVol(c)-3*baseOf(c)-.3*Math.hypot(q[0]-cen[0],q[1]-cen[1]);if(sc>bs){bs=sc;best=c}}return best}
+  /* spacious: the farthest open spot, then the farthest cell that keeps Spacing */
+  const cs=st.net.map(centreOf),far=p=>cs.length?Math.min(...cs.map(q=>Math.hypot(q[0]-p[0],q[1]-p[1]))):1e9;
+  const pts=[];for(let k=0;k<10;k++){const p=plotPoint(Math.random()<.5?'ground':'roof');if(p&&far(p)>=st.spacing)pts.push(p)}
+  pts.sort((a,b)=>far(b)-far(a));for(const p of pts.slice(0,3)){const c=tryAt(p);if(c&&(!cs.length||Math.min(...st.net.map(o=>{const A=footprint(c),B=footprint(o);let d=1e9;for(const a of A)for(const b of B)d=Math.min(d,Math.hypot(a[0]-b[0],a[1]-b[1]));return d}))>=st.spacing))return c}
+  return null}
+function runGen(){if(gen){gen.stop=true;return}const want=Math.min(st.genN,MAXU-(st.genClear?0:st.net.length));if(want<=0){netMsg=`The network already has ${MAXU} units, the most it can have.`;renderNet();return}
+  keep();if(st.genClear)st.net=[];gen={stop:false,made:0,fails:0,chain:[],theta:Math.random()*Math.PI*2,step:0,restart:false,want};gPrev=null;netHover=null;renderNet();
+  const tick=()=>{if(!gen)return;if(gen.stop||gen.made>=gen.want||gen.fails>=40||st.net.length>=MAXU){const g2=gen;gen=null;netMsg=`${GEN[st.genMethod]}: made ${g2.made} of ${g2.want} unit${g2.want>1?'s':''}${g2.made<g2.want&&!g2.stop?' (no more room that fits the rules and the max height)':g2.stop?' (stopped)':''}.`;draw();renderNet();save();return}
+    const t0=performance.now();while(performance.now()-t0<120&&gen.made<gen.want&&gen.fails<40){const c=genStep();if(c){st.net.push(c);gen.made++;gen.fails=0}else gen.fails++}
+    if(performance.now()-(gen.drawn||0)>1500){gen.drawn=performance.now();draw()}renderNet();setTimeout(tick,0)};setTimeout(tick,30)}
 function netStats(){let vol=0,foot=0,floor=0,out=0;
   for(const u of st.net){withUnit(u,()=>{vol+=st.C.reduce((a,c)=>a+volume(c),0);const zb=Math.min(...st.V.map(q=>q[2]));floor+=st.C.reduce((a,c,ci)=>{const gf=c.F.find(f=>f.v.every(i=>st.V[i][2]<zb+GROUND));return a+(gf?area2(gf.v.map(i=>st.V[i])):0)},0)+st.items.filter(i=>i.type==='floor').reduce((a,it)=>a+area2(floorShape(it).P),0)});
     if(P3(u)[2]<GROUND)foot+=area2(footprint(u));if(!unitOk(u))out++}
   return{n:st.net.length,vol,foot,floor,out}}
 function renderNet(){const box=$('vb-net');if(!box)return;if(st.mode!=='network'){box.innerHTML='';return}const s=netStats(),EX=window.VB_EXAMPLES||[];
-  const opts=[['random','New random cell'],['copy','Copy of the side you click'],['editor','The unit in the editor'],...EX.map((e,i)=>['ex:'+i,'Example: '+e.name]),...saved.map((e,i)=>['saved:'+i,'Saved: '+e.name])];
+  const opts=[['random','New random cell'],...(st.clu.units.length?[['cluster',`The cluster (${st.clu.units.length} pieces)`]]:[]),['copy','Copy of the side you click'],['editor','The unit in the editor'],...EX.map((e,i)=>['ex:'+i,'Example: '+e.name]),...saved.map((e,i)=>['saved:'+i,'Saved: '+e.name])];
   box.innerHTML=`<h3>Add</h3><select id="vb-src" style="width:100%;background:#000;color:#fff;border:1px solid #3a3a3f;padding:6px;font:inherit;font-size:12.5px;margin-bottom:8px">${opts.map(([v,l])=>`<option value="${v}"${v===st.netSrc?' selected':''}>${esc(l)}</option>`).join('')}</select>
     ${slider('vb-gap','Gap',.5,10,.5,st.gap,' m')}
     <div class="vb-seg" id="vb-ntool"><button data-v="add" aria-pressed="${st.netTool==='add'}" data-tt="Add|Click a side of a unit: the new one goes beyond it with the gap between. Click empty ground to put one there.">Add</button><button data-v="remove" aria-pressed="${st.netTool==='remove'}" data-tt="Remove|Click a unit to take it out of the network.">Remove</button></div>
     <p class="vb-hint${netMsg?' warn':''}">${esc(netMsg||(st.netTool==='remove'?'Click a unit to remove it.':st.netSrc==='random'?'Click the plot or a face of a unit: a new cell is fitted there, the gap from everything around it. Off a face, its facing face mirrors that one.':'Click the plot, or a face of a unit to put this one beyond it with the gap between.'))}</p>
     <div class="vb-seg"><button id="vb-flyplot" data-tt="Whole plot|Fly out to see the whole plot.">Whole plot</button><button id="vb-flyunit" data-tt="Last unit|Fly to the unit added last. Double-click any unit to fly to it.">Last unit</button></div>
     <div class="vb-seg"><button id="vb-nundo">Undo</button><button id="vb-nclear">${clearArm?'Clear all?':'Clear network'}</button></div>
+    <h3>Generate</h3>
+    <div class="vb-seg" id="vb-gm">${Object.entries(GEN).map(([k,l])=>`<button data-v="${k}" aria-pressed="${k===st.genMethod}" data-tt="${l}|${esc(GENTIP[k])}">${l}</button>`).join('')}</div>
+    ${slider('vb-gn','Units',1,MAXU,1,st.genN)}${slider('vb-gh','Max height',5,172.5,.5,st.maxH,' m')}${st.genMethod==='spacious'?slider('vb-gs','Spacing',2,30,.5,st.spacing,' m'):''}
+    <label class="vb-chk"><input type="checkbox" id="vb-gc" ${st.genClear?'checked':''}> Clear the network first</label>
+    <div class="vb-seg"><button id="vb-go" class="${gen?'':''}" style="${gen?'':'background:#F2F1EC;color:#000;border-color:#F2F1EC;font-weight:700'}">${gen?'Stop':'Generate'}</button></div>
+    ${gen?`<p class="vb-hint">Generating… ${gen.made} of ${gen.want}</p>`:''}
     <h3>Network</h3><div class="vb-stats"><div><b>${s.n}</b><span>Units</span></div><div><b>${Math.round(s.vol).toLocaleString()}</b><span>m³</span></div><div><b>${Math.round(s.floor).toLocaleString()}</b><span>Floor m²</span></div><div><b>${(s.foot/SITE_AREA*100).toFixed(1)}%</b><span>of plot</span></div></div>
     <div class="vb-layers">${MODEL?Object.entries(CTX).map(([k,c])=>`<label class="vb-chk"><input type="checkbox" data-ctx="${k}" ${st.ctx[k]!==false?'checked':''}> ${c.label}</label>`).join(''):''}</div>
     <p class="vb-kv"><span>Plot</span> ${Math.round(SITE_AREA).toLocaleString()} m² ${MODEL?'(the block to the curb, from Gui\'s site model; units go on open ground, the gap away from existing buildings and the rail)':'(site.gpkg block)'} · units cover ${Math.round(s.foot).toLocaleString()} m² of ground${s.out?` · <span style="color:#FF5A5A">${s.out} unit${s.out>1?'s':''} outside the plot</span>`:''}<br><span>Outlines</span> green inside the plot, red outside</p>`;
@@ -990,6 +1053,9 @@ function renderNet(){const box=$('vb-net');if(!box)return;if(st.mode!=='network'
   $('vb-src').onchange=()=>{st.netSrc=$('vb-src').value;netMsg='';save();renderNet()};
   $('vb-gap').oninput=()=>{st.gap=+$('vb-gap').value;$('vb-gap-v').textContent=st.gap+' m';save()};
   $('vb-ntool').querySelectorAll('button').forEach(b=>b.onclick=()=>{st.netTool=b.dataset.v;netMsg='';netHover=null;draw();renderNet();save()});
+  $('vb-gm').querySelectorAll('button').forEach(b=>b.onclick=()=>{st.genMethod=b.dataset.v;save();renderNet()});
+  for(const[id,k,u]of[['vb-gn','genN',''],['vb-gh','maxH',' m'],['vb-gs','spacing',' m']]){const el=$(id);if(el)el.oninput=()=>{st[k]=+el.value;$(id+'-v').textContent=st[k]+u;save()}}
+  $('vb-gc').onchange=()=>{st.genClear=$('vb-gc').checked;save()};$('vb-go').onclick=runGen;
   $('vb-flyplot').onclick=flyPlot;$('vb-flyunit').onclick=()=>{if(st.net.length)flyTo(st.net[st.net.length-1])};
   $('vb-nundo').onclick=()=>{const u=undo.pop();if(!u)return;Object.assign(st,JSON.parse(u));netMsg='';draw();renderNet();save()};
   $('vb-nclear').onclick=()=>{if(!clearArm){clearArm=true;renderNet();return}clearArm=false;keep();st.net=[];draw();renderNet();save()}}
@@ -999,7 +1065,93 @@ const cams={};
 function setMode(m){if(m===st.mode)return;cams[st.mode]={p:view.camera.position.clone(),t:view.controls.target.clone(),v:st.vmode};st.mode=m;selA=selJ=selI=null;selF=[];hover=netHover=null;
   text();draw();const c=cams[m];if(c&&c.v===st.vmode){view.camera.position.copy(c.p);view.controls.target.copy(c.t);view.controls.update()}
   else if(st.vmode==='persp'&&m==='network'){const b=bounds(),R=Math.max(b.hi[0]-b.lo[0],b.hi[1]-b.lo[1])*K;view.controls.target.set(b.c[0]*K,0,-b.c[1]*K);persp.position.set(b.c[0]*K+R*.55,R*.75,-b.c[1]*K+R*.85);view.controls.update();if(st.net.length)flyTo(st.net[st.net.length-1])}
+  else if(m==='cluster'){if(!st.clu.units.length){makeCluster();text()}draw();setView(st.vmode);const b=bounds();startFly(flyGoal(b.lo,b.hi))}
   else setView(st.vmode);applyStyle();save()}
+
+/* ---------------------------------------------------------------- cluster (user): a dodecahedron filled with Voronoi cells.
+   The dodecahedron stands on a face. n seeds inside it (Even: relaxed so the cells come out a similar size; Random;
+   Layered: seeds in storey layers so floors line up). Each cell is the part of the dodecahedron closer to its seed than
+   to any other, less half the gap on each shared side, so the cells fill it with the gap between them. The whole
+   cluster is sized so the cells hold the target volume on average. With Floors on, each cell gets a reasonable floor
+   (the floor rules); a cell that can't is kept and shown in red */
+const PHI=(1+Math.sqrt(5))/2;
+function dodecaPlanes(){let N=[];for(const a of[1,-1])for(const b of[1,-1])N.push([0,a,b*PHI],[a,b*PHI,0],[b*PHI,0,a]);N=N.map(unit);
+  /* turn it so one face points straight down */
+  const f=N[0],t=[0,0,-1],v=cross(f,t),c=dot(f,t),sx=len(v);let R=[[1,0,0],[0,1,0],[0,0,1]];
+  if(sx>1e-9){const k=mul(v,1/sx),K2=[[0,-k[2],k[1]],[k[2],0,-k[0]],[-k[1],k[0],0]],KK=K2.map(r=>[0,1,2].map(j=>r[0]*K2[0][j]+r[1]*K2[1][j]+r[2]*K2[2][j]));R=R.map((r,i)=>r.map((x,j)=>x+sx*K2[i][j]+(1-c)*KK[i][j]))}
+  return N.map(n=>[0,1,2].map(i=>R[i][0]*n[0]+R[i][1]*n[1]+R[i][2]*n[2]))}
+const DODN=dodecaPlanes();
+function dodecaPolys(r){const B=3*r;let F=[[[-B,-B,-B],[-B,B,-B],[B,B,-B],[B,-B,-B]],[[-B,-B,B],[B,-B,B],[B,B,B],[-B,B,B]],[[-B,-B,-B],[B,-B,-B],[B,-B,B],[-B,-B,B]],[[B,-B,-B],[B,B,-B],[B,B,B],[B,-B,B]],[[B,B,-B],[-B,B,-B],[-B,B,B],[B,B,B]],[[-B,B,-B],[-B,-B,-B],[-B,-B,B],[-B,B,B]]];
+  for(const n of DODN)F=cutFaces(F,n,dot(n,[0,0,r])+r);return F}   /* centred at (0,0,r): the bottom face on the ground */
+const insideDod=(p,r)=>DODN.every(n=>dot(n,sub(p,[0,0,r]))<=r-1e-6);
+function cluCells(seeds,r,gap){const E=dodecaPolys(r);return seeds.map((pi,i)=>{let F=E;seeds.forEach((pj,j)=>{if(j===i||!F.length)return;const n=unit(sub(pj,pi));F=cutFaces(F,n,dot(n,mul(add(pi,pj),.5))-gap/2)});return F})}
+const centroidP=F=>{const all=F.flat();return all.reduce((a,p)=>add(a,mul(p,1/all.length)),[0,0,0])};
+/* the pieces a cluster is built from (user): only saved shapes, the examples and your own, each centred on its footprint
+   and standing at 0, with its volume. Untick a shape in the Cluster tab to leave it out */
+function cluPieces(){const all=[...(window.VB_EXAMPLES||[]).map(e=>({...e,ex:true})),...saved];
+  return all.filter(e=>st.clu.use[e.name]!==false).map(e=>{const u=normUnit(e);delete u.pos;return{name:e.name,u,vol:withUnit({...u,pos:[0,0,0]},()=>st.C.reduce((a,c)=>a+volume(c),0))}}).sort((a,b)=>b.vol-a.vol)}
+/* a piece turned by angle, placed at plan point xy, fits a region (planes n·x <= d) if some height works; returns the
+   lowest such height, so pieces rest on the bottom of their region */
+function fitHeight(V,planes,x,y){let lo=-1e9,hi=1e9;for(const{n,d}of planes)for(const v of V){const a=n[0]*(v[0]+x)+n[1]*(v[1]+y)+n[2]*v[2];
+    if(n[2]>1e-9)hi=Math.min(hi,(d-a)/n[2]);else if(n[2]<-1e-9)lo=Math.max(lo,(d-a)/n[2]);else if(a>d+1e-9)return null;if(lo>hi+1e-9)return null}
+  return lo>-1e8?lo:null}
+/* the cluster: seeds spread in the dodecahedron (Even: relaxed; Random; Layered: in storey layers), each seed's region
+   (closer to it than to any other seed, less half the gap) takes the biggest saved shape that fits inside it at one of
+   8 turns. The dodecahedron is made as small as it can be while all the asked-for pieces fit */
+function makeCluster(){const C=st.clu,n=C.n,rnd=rngOf(C.seed*7919+n),P=cluPieces();C.units=[];C.counts={};if(!P.length){C.r=0;return}
+  const r1=1,seeds=[];const R2=r1*1.3;
+  if(C.seeds==='layered'){const L=Math.max(1,Math.round(Math.cbrt(n)*.9)),per=Array(L).fill(0);for(let k=0;k<n;k++)per[k%L]++;
+    for(let l=0;l<L;l++){const z=(l+.5)*2*r1/L;let k=0;for(let t=0;t<5000&&k<per[l];t++){const q=[(rnd()*2-1)*R2,(rnd()*2-1)*R2,z];if(insideDod(q,r1)){seeds.push(q);k++}}}}
+  else for(let t=0;t<20000&&seeds.length<n;t++){const q=[(rnd()*2-1)*R2,(rnd()*2-1)*R2,rnd()*2*r1];if(insideDod(q,r1))seeds.push(q)}
+  let S=seeds;if(C.seeds!=='random')for(let it=0;it<4;it++){const cells=cluCells(S,r1,0);S=cells.map((F,i)=>{if(!F.length)return S[i];const q=centroidP(F);return C.seeds==='layered'?[q[0],q[1],S[i][2]]:q})}
+  const rots=[...Array(8).keys()].map(k=>{const a=k*Math.PI/4,ca=Math.cos(a),sa=Math.sin(a);return P.map(pc=>pc.u.V.map(q=>[q[0]*ca-q[1]*sa,q[0]*sa+q[1]*ca,q[2]]))});
+  const pack=r=>{const Sr=S.map(q=>mul(q,r)),out=[];const base=DODN.map(nn=>({n:nn,d:dot(nn,[0,0,r])+r}));
+    const order=Sr.map((q,i)=>i).sort((i,j)=>Sr[i][2]-Sr[j][2]);const regions=cluCells(Sr,r,C.gap);
+    for(const i of order){const planes=base.slice();Sr.forEach((pj,j)=>{if(j===i)return;const nn=unit(sub(pj,Sr[i]));planes.push({n:nn,d:dot(nn,mul(add(Sr[i],pj),.5))-C.gap/2})});
+      const F=regions[i];if(!F.length)continue;const cc=centroidP(F),spots=[[cc[0],cc[1]],[Sr[i][0],Sr[i][1]]];let done=false;
+      for(let pi=0;pi<P.length&&!done;pi++)for(let k=0;k<8&&!done;k++)for(const[x,y]of spots){const z=fitHeight(rots[k][pi],planes,x,y);if(z===null)continue;
+        out.push({pi,k,pos:[x,y,z]});done=true;break}}
+    return out};
+  const tot=P.reduce((a,p)=>a+p.vol,0)/P.length;let r0=Math.cbrt(n*tot/.3/7.663)*PHI*PHI/(2*Math.sqrt(3-PHI)),best=null;
+  for(let f=.7;f<=1.9;f+=.1){const r=r0*f,o=pack(r);if(!best||o.length>best.o.length)best={r,o};if(o.length>=n){best={r,o};break}}
+  C.r=best.r;for(const{pi,k,pos}of best.o.slice(0,n)){const pc=P[pi],u={...clone(pc.u),V:rots[k][pi].map(q=>q.map(r4)),pos:pos.map(r4),name:pc.name};
+    const a=k*Math.PI/4,ca=Math.cos(a),sa=Math.sin(a);u.items=(u.items||[]).map(it=>it.p?{...it,p:[r4(it.p[0]*ca-it.p[1]*sa),r4(it.p[0]*sa+it.p[1]*ca),it.p[2]],rot:((it.rot||0)+k*45)%360}:it);
+    C.units.push(u);C.counts[pc.name]=(C.counts[pc.name]||0)+1}}
+const cluMats={env:new THREE.LineBasicMaterial({color:0x77767A,transparent:true,opacity:.45})};for(const m of Object.values(cluMats))m.shared=true;
+/* the cluster drawn like the network: steel in instanced meshes, skins, floors and people, each following the layer boxes */
+function drawCluster(){const C=st.clu;if(!C.units.length)return;const poleM=[],nodeM=[],o3=new THREE.Object3D(),up=new THREE.Vector3(0,1,0);
+  for(const u of C.units)withUnit(u,()=>{if(st.show.poles)for(const e of edges()){const a=T(st.V[e.a]),b=T(st.V[e.b]),d=b.clone().sub(a);o3.position.copy(a).add(b).multiplyScalar(.5);o3.quaternion.setFromUnitVectors(up,d.clone().normalize());o3.scale.set(1,d.length(),1);o3.updateMatrix();poleM.push(o3.matrix.clone())}
+    if(st.show.joints)for(const p of st.V){o3.position.copy(T(p));o3.quaternion.identity();o3.scale.set(1,1,1);o3.updateMatrix();nodeM.push(o3.matrix.clone())}
+    const by={},seen=new Set();st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>{if(!f.skin||!SKINS[f.skin]||f.tw)return;const k=sig(f.v);if(seen.has(k))return;seen.add(k);(by[SKINS[f.skin].kind]=by[SKINS[f.skin].kind]||[]).push([ci,fi])}));
+    const REP={plastic:1,glass:1,cloth:glass.userData.rep};if(st.show.skins)for(const[k,list]of Object.entries(by))g.add(new THREE.Mesh(skinGeo(list,REP[k]),skinMat[k]));
+    drawItems(g)});
+  for(const[geo,list]of[[poleGeo,poleM],[nodeGeo,nodeM]]){if(!list.length)continue;const im=new THREE.InstancedMesh(geo,steel,list.length);list.forEach((m,k)=>im.setMatrixAt(k,m));im.instanceMatrix.needsUpdate=true;g.add(im)}
+  itemMeshes=[];
+  const L=[];for(const P of dodecaPolys(C.r))P.forEach((a,k)=>L.push(T(a),T(P[(k+1)%P.length])));g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(L),cluMats.env))}
+function renderClu(){const box=$('vb-clu');if(!box)return;if(st.mode!=='cluster'){box.innerHTML='';return}const C=st.clu,U=C.units,r=C.r||0,all=[...(window.VB_EXAMPLES||[]),...saved];
+  const vol=U.reduce((a,u)=>a+withUnit(u,()=>st.C.reduce((s2,c)=>s2+volume(c),0)),0),env=r?7.663*Math.pow(r/(PHI*PHI/(2*Math.sqrt(3-PHI))),3):0;
+  box.innerHTML=`<h3>Cluster</h3>${slider('vb-cn','Pieces',5,60,1,C.n)}
+    <div class="vb-seg" id="vb-cs">${[['even','Even','Seeds relaxed, so pieces spread evenly.'],['random','Random','Seeds anywhere: tight spots and open ones.'],['layered','Layered','Seeds in storey layers, so pieces stack in levels.']].map(([v,l,t])=>`<button data-v="${v}" aria-pressed="${v===C.seeds}" data-tt="${l} seeds|${t}">${l}</button>`).join('')}</div>
+    ${slider('vb-cg','Gap',0,4,.25,C.gap,' m')}
+    <div class="vb-seg"><button id="vb-cnew" style="background:#F2F1EC;color:#000;border-color:#F2F1EC;font-weight:700">New cluster</button></div>
+    <div class="vb-stats"><div><b>${U.length}/${C.n}</b><span>Pieces</span></div><div><b>${Math.round(vol).toLocaleString()}</b><span>m³</span></div><div><b>${(2*r).toFixed(1)}</b><span>m high</span></div><div><b>${env?Math.round(vol/env*100):0}%</b><span>filled</span></div></div>
+    ${U.length<C.n?`<p class="vb-hint warn">Only ${U.length} of ${C.n} pieces fit. Tick more shapes, save smaller ones, or lower the gap.</p>`:''}
+    <h3>Pieces: saved shapes</h3><ul class="vb-list">${all.map(e=>{const used=(C.counts||{})[e.name]||0;return`<li><label class="vb-chk" style="margin:0"><input type="checkbox" data-use="${esc(e.name)}" ${C.use[e.name]!==false?'checked':''}> ${esc(e.name)}</label><span style="color:var(--mute);font-size:12px">${e.about?'example':'saved'}</span><b style="color:${used?'#6CFFAE':'#55545a'};font-size:12px">${used?'× '+used:'–'}</b></li>`}).join('')}</ul>
+    <p class="vb-hint">A cluster only uses saved shapes. Save your own in Unit → Saved shapes and they appear here. Add the cluster to the plot from Network → Add → "The cluster".</p>`;
+  const again=()=>{makeCluster();draw();text();save()};
+  $('vb-cn').oninput=()=>{C.n=+$('vb-cn').value;$('vb-cn-v').textContent=C.n};$('vb-cn').onchange=again;
+  $('vb-cg').oninput=()=>{C.gap=+$('vb-cg').value;$('vb-cg-v').textContent=C.gap+' m'};$('vb-cg').onchange=again;
+  $('vb-cs').querySelectorAll('button').forEach(b=>b.onclick=()=>{C.seeds=b.dataset.v;again()});
+  box.querySelectorAll('[data-use]').forEach(el=>el.onchange=()=>{C.use[el.dataset.use]=el.checked;again()});
+  $('vb-cnew').onclick=()=>{C.seed++;again()}}
+/* the cluster on the plot: centred on p, every cell inside the curb, clear of the site and the network */
+function clusterAt(p,z=0){const U=st.clu.units.map(u=>({...clone(u),pos:[u.pos[0]+p[0],u.pos[1]+p[1],u.pos[2]+z]}));
+  const low=U.filter(u=>baseOf(u)<z+.05),sup=z>.05&&low.length?low.reduce((a,u)=>a+roofSupport(levelPts(u.C[0].F.map(f=>f.v.map(i=>[u.V[i][0]+u.pos[0],u.V[i][1]+u.pos[1],u.V[i][2]+u.pos[2]])),z+.02),z),0)/low.length:1;
+  const bad=U.some(u=>!unitOk(u))?'The cluster would go past the curb line.':sup<.6?'The cluster would not stand mostly on this roof.':U.some(u=>clashes(u))?`The cluster would come within the gap of a unit or an existing building.`:'';
+  const V=[],C=[];for(const u of U){const o=V.length;withUnit(u,()=>{V.push(...st.V.map(q=>q.slice()));for(const c of st.C)C.push({F:c.F.map(f=>({v:f.v.map(i=>i+o),skin:null}))})})}
+  return{U,bad,merged:{V,C,items:[],pos:[0,0,0]}}}
+function addCluster(p,z=0){if(!st.clu.units.length)return'Make a cluster first, in the Cluster tab.';if(st.net.length+st.clu.units.length>MAXU)return`That would pass ${MAXU} units.`;
+  const r=clusterAt(p,z);gPrev=null;if(r.bad)return r.bad;keep();for(const u of r.U){delete u.name;st.net.push(u)}flyTo(r.merged);return null}
 
 /* ---------------------------------------------------------------- page */
 if(!st.V.length||!st.C.length)newCell();
