@@ -1607,7 +1607,7 @@ function renderClu(){const box=$('vb-clu');if(!box)return;if(st.mode!=='cluster'
   $('vb-cnew').onclick=()=>{C.seed++;again()};
   $('vb-czone').querySelectorAll('button').forEach(b=>b.onclick=()=>{C.zone=b.dataset.v||'';again()});
   if($('vb-zdraft'))$('vb-zdraft').onclick=e=>{e.preventDefault();st.zones[C.zone].want={...ZONES[C.zone].want};again()};
-  $('vb-csave').onclick=()=>{if(!U.length)return;const name=$('vb-cname').value.trim()||'Cluster '+(savedClu.length+1);savedClu.push({name,time:new Date().toISOString(),clu:clone(C)});storeClu();renderClu()};
+  $('vb-csave').onclick=()=>{if(!U.length)return;const name=$('vb-cname').value.trim()||'Cluster '+(savedClu.length+1);savedClu.push({name,time:new Date().toISOString(),clu:clone(C),sound:SND?SND.record():null});   /* with its sound settings and method, if sound is on */storeClu();renderClu()};
   box.querySelectorAll('[data-cl]').forEach(b=>b.onclick=()=>{const c=savedClu[+b.dataset.cl];if(!c)return;st.clu=clone(c.clu);if(st.clu.route&&!st.clu.route.pieces)delete st.clu.route;draw();text();renderClu();save();autoCentre()});
   box.querySelectorAll('[data-cdel]').forEach(b=>b.onclick=()=>{savedClu.splice(+b.dataset.cdel,1);storeClu();renderClu()});
   if(SND)SND.wire()}

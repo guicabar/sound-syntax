@@ -112,7 +112,7 @@ function attach(A){const{st,THREE}=A,core=SIMCORE();
 #vb-snd .snd-lay{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:#c9c8c2;margin:6px 0}#vb-snd .snd-lay i{display:inline-block;width:9px;height:9px;background:var(--c);margin-right:5px}
 #vb-snd button[data-sx],#vb-snd button[data-mx]{padding:2px 6px;color:#77767A}#vb-snd .snd-mats{font-size:11.5px;color:#8d8c92;margin-top:8px}#vb-snd .snd-mats div{margin:3px 0}#vb-snd .snd-mats b{color:#c9c8c2}`;document.head.appendChild(css)}
   const S=()=>{const s=st.snd||(st.snd={on:false,src:[],mics:[],sound:'all',n:20000,mist:true,map:false,mapH:EAR,speed:.04,vol:.8});
-    for(const[k,v]of Object.entries({spl:85,vSkin:false,vPods:false,vEcho:false,vCont:true,pTitle:'',pDesc:'',pBg:'black',pShape:'16:9',pScale:2,pMist:true}))if(s[k]==null)s[k]=v;return s};
+    for(const[k,v]of Object.entries({pSheet:true,spl:85,vSkin:false,vPods:false,vEcho:false,vCont:true,pTitle:'',pDesc:'',pBg:'black',pShape:'16:9',pScale:2,pMist:true}))if(s[k]==null)s[k]=v;return s};
   let geo=null,G=null,R=null,runId=0,busy=false,sig='',armed=null,mistPts=null,mapPts=null,t0=0,cursor=null,lastT=0,status='';
   const dbRe=lin=>lin>0?10*Math.log10(lin):-Infinity,fmt=v=>isFinite(v)?(v>0?'+':'')+v.toFixed(1)+' dB':'–';
   /* the band weights of what the speaker plays */
@@ -293,7 +293,45 @@ function attach(A){const{st,THREE}=A,core=SIMCORE();
     g.fillStyle=INK;g.font=font(400,fs*.6);g.fillText(`${s.spl+LO} dB`,lx,ly+fs*1.15);g.textAlign='right';g.fillText(`${s.spl+HI} dB`,lx+lw,ly+fs*1.15);g.textAlign='left';
     if(lv){let yy=ly+fs*2;Lc.forEach(l=>{g.fillStyle=l.col;g.fillRect(lx,yy-fs*.4,fs*.5,fs*.5);g.fillStyle=INK;g.fillText(l.name+(l.range?' · '+l.range:''),lx+fs*.8,yy);yy+=fs*.9})}
     const bar=10*sc,bx=em+fs*.6,by=H-em-fs*.9;g.strokeStyle=INK;g.lineWidth=Math.max(1,pr);g.beginPath();g.moveTo(bx,by);g.lineTo(bx+bar,by);g.moveTo(bx,by-fs*.25);g.lineTo(bx,by+fs*.25);g.moveTo(bx+bar,by-fs*.25);g.lineTo(bx+bar,by+fs*.25);g.stroke();
-    g.fillStyle=INK;g.font=font(400,fs*.6);g.fillText('10 m',bx+bar+fs*.4,by+fs*.2);g.restore()}
+    g.fillStyle=INK;g.font=font(400,fs*.6);g.fillText('10 m',bx+bar+fs*.4,by+fs*.2);
+    /* the reference: where the method and the numbers come from (details on the method sheet) */
+    g.textAlign='right';g.globalAlpha=.7;g.font=font(400,fs*.55);g.fillText(`Sound-particle simulation (${R?R.N.toLocaleString():''} particles, ${BANDS.join('/')} Hz) · skin absorption from the Phase 1 surface tests #20–#82 · see the method sheet · ${new Date().toISOString().slice(0,10)}`,W-em-fs*.6,H-em-fs*.6);g.restore()}
+  /* ---------------------------------------------------------------- the method sheet: why the numbers hold, one page */
+  function drawSheet(g,W,H,pr){const s=S(),lt=true,INK='#111114',MU='#55545a',u=W/800,fs=11*u,font=(w,z)=>`${w} ${z}px "Space Grotesk",sans-serif`;let y=0;const x0=48*u,x1=W-48*u,cw=x1-x0;
+    g.fillStyle='#fff';g.fillRect(0,0,W,H);g.strokeStyle=INK;g.lineWidth=Math.max(1,pr);g.strokeRect(24*u,24*u,W-48*u,H-48*u);
+    const wrap=(t,w,f)=>{g.font=f;const out=[];let line='';for(const wd of String(t).split(' ')){const tr=line?line+' '+wd:wd;if(line&&g.measureText(tr).width>w){out.push(line);line=wd}else line=tr}if(line)out.push(line);return out};
+    const para=(t,sz=fs,w=400,col=INK,ind=0)=>{const ls=wrap(t,cw-ind,font(w,sz));g.fillStyle=col;g.font=font(w,sz);ls.forEach(l=>{y+=sz*1.35;g.fillText(l,x0+ind,y)})};
+    const head=t=>{y+=fs*1.6;g.fillStyle=INK;g.font=font(700,fs*1.05);g.fillText(t.toUpperCase(),x0,y);y+=fs*.5;g.globalAlpha=.3;g.fillRect(x0,y,cw,Math.max(1,pr*.7));g.globalAlpha=1};
+    const eq=(e,why)=>{y+=fs*1.5;g.fillStyle=INK;g.font=font(600,fs*1.05);g.fillText(e,x0+12*u,y);para(why,fs*.88,400,MU,12*u)};
+    y=56*u;g.fillStyle=INK;g.font=font(700,fs*1.9);g.fillText('Method sheet · Sound in the cluster',x0,y);
+    const sname=(soundOptionsList().find(x=>x[0]===String(s.sound))||[0,''])[1];
+    para(`${new Date().toLocaleString()} · ${st.clu.units.length} pods · plays: ${sname} · speaker ${s.spl} dB at 1 m · ${s.src.length} speaker${s.src.length===1?'':'s'}, ${s.mics.length} mic${s.mics.length===1?'':'s'} · ${R?R.N.toLocaleString():s.n.toLocaleString()} particles per speaker · 1 s of sound`,fs*.9,400,MU);
+    head('1 · How the sound is modelled');
+    para('Sound-particle (ray) tracing: each speaker sends N particles evenly in every direction at c = 343 m/s, each carrying sound energy in the five tones tested in the experiment (500, 1000, 2000, 3000, 4000 Hz). Particles reflect, pass through or are absorbed at every surface they meet; mics add up the energy that crosses them, by arrival time.',fs*.92);
+    eq('L(r) = L₁ − 20·log₁₀(r)','Spreading in open air (inverse-square law). Checked: the simulation gives −5.9, −13.8, −19.7, −26.2 dB at 2, 5, 10, 20 m against −6.0, −14.0, −20.0, −26.0 dB (within 0.35 dB).');
+    eq('E ← E · e^(−k_f · d),   k_f = A_f · ln10 / 10 000','Air absorption over distance d (m), A_f = 2.8, 5.0, 9.0, 15.6, 29 dB/km for 500–4000 Hz (ISO 9613-1, 20 °C, 50 % relative humidity).');
+    eq('E ← E·(1 − α_f);  passes through with τ_f, reflects with 1 − α_f − τ_f','At each surface: α = absorbed, τ = transmitted. A share s of the reflections is scattered (cosine-weighted) instead of mirror-like: more for folded and curved skins.');
+    eq('α_f = α₀ + (1 − α₀) · (1 − 10^(−ΔL_f / 20))','A skin\'s absorption from the experiment: ΔL_f is its measured reduction against the bare corridor at the far receiver (low = 500–1000 Hz, mid = 2000 Hz, high = 3000–4000 Hz). In the 41.5 cm test corridor the sound meets the façades about twice, so the dB are shared over two reflections (÷20 instead of ÷10). α₀ is the material\'s base value (plastic 0.05, fiberglass cloth 0.15, glass 0.03, planted 0.40).');
+    eq('L_mic = 10·log₁₀( Σ E·ℓ / V  ÷  N / 4π )   [dB re 1 m]','Each mic is a 0.6 m sphere of volume V; ℓ is the length of every particle path inside it. Divided by the same estimate for open air at 1 m, the level is relative to the speaker heard 1 m away; the same particle count makes the two comparable.');
+    eq('T ≈ 3 · t(−20 dB)  (Schroeder backward integration)','How long the sound lingers: the energy still to come, integrated backwards in time; the time it takes to fall 20 dB after the first arrival, ×3 (a T30-style reverberation estimate).');
+    eq('L = L_speaker + L_rel;  Silence < 40 ≤ Filter < 60 ≤ Mask < 80 ≤ Embrace','The sound layers: the same thresholds as the project\'s sound matrix. L_speaker is set in the panel (dB at 1 m).');
+    head('2 · The surfaces in this cluster');
+    y+=fs*.6;const cols=[0,.27,.5,.68,.8,.9],th=['Skin','Test data (low/mid/high dB · runs)','Absorption α (500–4000 Hz)','Passes τ','Scatter s','Source'];
+    g.font=font(700,fs*.8);g.fillStyle=MU;y+=fs*1.2;th.forEach((t,i)=>g.fillText(t,x0+cw*cols[i],y));
+    const rows=(geo?geo.keys.map((k,i)=>[k,geo.mats[i]]):[]).concat([['ground',material('ground',A.SKINS,A.FX)]]);
+    for(const[k,m]of rows){const sk=A.SKINS[k],fx=sk&&sk.fx&&A.FX[sk.fx];y+=fs*1.45;g.font=font(400,fs*.85);g.fillStyle=INK;
+      const cells=[m.label,fx?`${fx.low.toFixed(2)} / ${fx.mid.toFixed(2)} / ${fx.high.toFixed(2)} · ${fx.runs} run${fx.runs>1?'s':''}`:'—',m.a.map(x=>x.toFixed(2)).join(' '),m.t[0].toFixed(2),m.s.toFixed(2),fx?'surface tests':'assumed'];
+      cells.forEach((t,i)=>{g.fillStyle=i===5&&!fx?'#A85524':INK;g.fillText(t,x0+cw*cols[i],y)})}
+    para('Faces without a skin are open steel frames: sound passes through them. Floor slabs reflect (α 0.02–0.04, assumed).',fs*.85,400,MU);
+    para('Test data: Phase 1 surface tests, far receiver vs the bare corridor, clean runs only (tests #20–#82), as stored with the skins in the Voronoi builder. Concave plastic, glass and planted skins had no clean runs or were not tested: their values are assumed and marked.',fs*.85,400,MU);
+    head('3 · Checks and limits');
+    para('• Checked against the inverse-square law in open air (above): within 0.35 dB from 1 to 20 m.',fs*.88);
+    para('• Particle tracing handles reflections, absorption, transmission, echoes and decay. It does not bend sound around corners (diffraction): behind solid pods, low tones (500 Hz) will read quieter than in reality.',fs*.88);
+    para('• The surface tests were run in a 1:17 model; their reductions are applied to the same tone names at full scale. This is an approximation: in the model those tones stand for much lower sounds (500–4000 Hz model ≈ 29–232 Hz real).',fs*.88);
+    para('• Levels have a random spread from the finite number of particles, shrinking with √N: "Fine" (60 000 per speaker) is about 3.5× steadier than "Quick" (5 000). Absolute levels depend on the speaker level you set.',fs*.88);
+    g.font=font(400,fs*.75);g.fillStyle=MU;g.fillText('Sound Syntax · Voronoi builder · Cluster > Sound · cluster-sound.js',x0,H-36*u)}
+  function saveSheet(){const W=1600,H=Math.round(W*1.414),cv=document.createElement('canvas');cv.width=W;cv.height=H;drawSheet(cv.getContext('2d'),W,H,2);
+    cv.toBlob(bl=>{const a=document.createElement('a');a.href=URL.createObjectURL(bl);a.download=`sound-method-sheet-${new Date().toISOString().slice(0,10)}.png`;document.body.appendChild(a);a.click();a.remove()},'image/png')}
   const soundOptionsList=()=>{const city=(window.CITYSOUNDS?CITYSOUNDS.list():[]).filter(x=>SND_HZ[x.id]);return[['all','All tested tones'],...BANDS.map(b=>[String(b),b+' Hz tone']),...city.map(x=>[x.id,x.name])]};
   const plan=(()=>{let box=null;const chipsRow=(lab,key,opts)=>`<span class="sp-g"><small>${lab}</small>${opts.map(([k,l])=>`<button data-sp="${key}|${k}" aria-pressed="${String(S()[key])===String(k)}">${l}</button>`).join('')}</span>`;
     function bar(){const s=S();return`<div class="sp-bar"><button id="sp-close">← Back to the cluster</button>
@@ -302,7 +340,7 @@ function attach(A){const{st,THREE}=A,core=SIMCORE();
       ${chipsRow('Size','pScale',[[1,'1×'],[2,'2×'],[4,'4×']])}
       ${chipsRow('Level as','pMist',[[true,'Mist'],[false,'Fill']])}
       <span class="sp-g"><input id="sp-title" placeholder="Title: Sound in the cluster" value="${esc(s.pTitle||'')}"><textarea id="sp-desc" rows="1" placeholder="Description (Enter for a new line)">${esc(s.pDesc||'')}</textarea></span>
-      <button id="sp-png" class="pri">Save picture (PNG)</button></div><div class="sp-cv"><canvas></canvas></div>${s.map?'':'<p class="sp-note">Tip: turn on Level map in the Sound panel for the coloured levels and contours.</p>'}`}
+      <label class="sp-g"><input type="checkbox" id="sp-sheet" ${s.pSheet?'checked':''} style="width:auto"> with the method sheet</label><button id="sp-png" class="pri">Save picture (PNG)</button><button id="sp-ms">Method sheet only</button></div><div class="sp-cv"><canvas></canvas></div>${s.map?'':'<p class="sp-note">Tip: turn on Level map in the Sound panel for the coloured levels and contours.</p>'}`}
     function box_(){if(box)return box;box=document.createElement('div');box.id='snd-plan-view';box.hidden=true;(document.getElementById('stage')||document.body).appendChild(box);
       const css=document.createElement('style');css.textContent=`#snd-plan-view{position:absolute;inset:64px calc(var(--panelw) + 14px) 16px 20px;z-index:4;background:#000;display:flex;flex-direction:column}#snd-plan-view[hidden]{display:none}
 #snd-plan-view .sp-bar{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:6px 0 8px;font-size:12px}#snd-plan-view .sp-g{display:inline-flex;gap:2px;align-items:center}#snd-plan-view .sp-g small{color:#77767A;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;margin-right:4px}
@@ -314,8 +352,10 @@ function attach(A){const{st,THREE}=A,core=SIMCORE();
     function render(){const b=box_();b.innerHTML=bar();const s=S();
       b.querySelector('#sp-close').onclick=()=>{b.hidden=true};
       b.querySelectorAll('[data-sp]').forEach(x=>x.onclick=()=>{const[k,v]=x.dataset.sp.split('|');s[k]=k==='pScale'?+v:k==='pMist'?v==='true':v;A.save();render()});
+      b.querySelector('#sp-sheet').onchange=e=>{s.pSheet=e.target.checked;A.save()};b.querySelector('#sp-ms').onclick=saveSheet;
       b.querySelector('#sp-title').oninput=e=>{s.pTitle=e.target.value;A.save();redraw()};b.querySelector('#sp-desc').oninput=e=>{s.pDesc=e.target.value;A.save();redraw()};
       b.querySelector('#sp-png').onclick=()=>{const f=fit(),k=s.pScale,cv=document.createElement('canvas');cv.width=Math.round(f.w*k);cv.height=Math.round(f.h*k);drawPlan(cv.getContext('2d'),cv.width,cv.height,k);
+        if(s.pSheet)setTimeout(saveSheet,400);
         cv.toBlob(bl=>{const a=document.createElement('a');a.href=URL.createObjectURL(bl);a.download=`sound-plan-${((s.pTitle||'cluster').trim()||'cluster').replace(/[^\p{L}\p{N}-]+/gu,'-')}-${s.pBg}-${k}x.png`;document.body.appendChild(a);a.click();a.remove()},'image/png')};
       requestAnimationFrame(redraw)}
     addEventListener('resize',()=>redraw());
@@ -345,7 +385,7 @@ function attach(A){const{st,THREE}=A,core=SIMCORE();
     ${R&&s.vPods?(()=>{const L=LAY(),c=[0,0,0,0];podLevels().forEach(p=>c[p.layer]++);return`<div class="snd-lay">${L.map((l,i)=>`<span style="--c:${l.col}"><i></i>${l.name} ${c[i]}</span>`).join('')}</div>`})():''}
     ${s.vEcho?'<p class="vb-hint">Echo paths: white direct, orange one reflection, light blue two, blue more.</p>':''}
     ${s.vSkin?'<p class="vb-hint">Skins: blue gets little sound, orange gets the most (dB per m², relative to the speaker at 1 m).</p>':''}
-    <div class="vb-seg"><button id="snd-plan" ${R?'':'disabled'}>Open the sound plan</button></div>
+    <div class="vb-seg"><button id="snd-plan" ${R?'':'disabled'}>Open the sound plan</button><button id="snd-sheet" ${R?'':'disabled'}>Method sheet</button></div>
     ${status?`<p class="vb-hint" style="color:#FFD45E">${esc(status)}</p>`:''}`;
     if(s.src.length)h+=`<div class="snd-list"><small>Speakers</small>${s.src.map((p,i)=>`<span>● ${p.map(x=>x.toFixed(1)).join(', ')} m <button data-sx="${i}" aria-label="Remove speaker">✕</button></span>`).join('')}</div>`;
     if(s.mics.length){const w=weights();h+='<div class="snd-mics"><small>Mics · dB relative to the speaker 1 m away in open air</small>';
@@ -372,12 +412,14 @@ function attach(A){const{st,THREE}=A,core=SIMCORE();
     $('snd-map').onchange=()=>{s.map=$('snd-map').checked;re()};
     $('snd-spl').oninput=()=>{s.spl=+$('snd-spl').value;$('snd-spl-v').textContent=s.spl+' dB'};$('snd-spl').onchange=()=>{A.save();buildVisuals();refresh();plan.redraw()};
     for(const[id,k]of[['snd-vskin','vSkin'],['snd-vpods','vPods'],['snd-vecho','vEcho'],['snd-vcont','vCont']]){const el=$(id);if(el)el.onchange=()=>{s[k]=el.checked;A.save();A.redraw();refresh();plan.redraw()}}
-    $('snd-plan').onclick=()=>plan.open();
+    $('snd-plan').onclick=()=>plan.open();$('snd-sheet').onclick=saveSheet;
     if($('snd-mh')){$('snd-mh').oninput=()=>{$('snd-mh-v').textContent=$('snd-mh').value+' m'};$('snd-mh').onchange=()=>{s.mapH=+$('snd-mh').value;re()}}
     document.querySelectorAll('[data-sx]').forEach(b=>b.onclick=()=>{s.src.splice(+b.dataset.sx,1);re()});
     document.querySelectorAll('[data-mx]').forEach(b=>b.onclick=()=>{s.mics.splice(+b.dataset.mx,1);stopHear();re()});
     document.querySelectorAll('[data-hear]').forEach(b=>b.onclick=()=>{const i=+b.dataset.hear;if(playing&&playing.m===i){stopHear();refresh()}else hear(i)})}
-  return{onDraw,tick,down,panel,wire:()=>{wire();drawCurves()},stop:()=>{stopHear();plan.close()},isArmed:()=>!!armed,
+  /* the sound settings and method, kept with a saved cluster */
+  const record=()=>{const s=S();return s.on?{sound:s.sound,spl:s.spl,particles:s.n,speakers:s.src,mics:s.mics,mapHeight:s.map?s.mapH:null,method:'sound-particle tracing, 5 tones 500–4000 Hz, air absorption ISO 9613-1',skinData:'Phase 1 surface tests #20–#82, far receiver vs bare, clean runs',saved:new Date().toISOString()}:null};
+  return{record,sheet:saveSheet,onDraw,tick,down,panel,wire:()=>{wire();drawCurves()},stop:()=>{stopHear();plan.close()},isArmed:()=>!!armed,
     pods:()=>R?podLevels():null,echoes:()=>R&&R.echoes?R.echoes.map(l=>l.map(x=>({n:x.n,c:x.c}))):null,
     /* read-only results, for scripted checks */
     results:()=>R?{mics:R.mics.map((p,i)=>({p,bands:micBands(i).map(dbRe),linger:linger(micCurve(i,weights()))})),viz:R.vizOff.length-1}:null}}
