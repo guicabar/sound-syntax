@@ -616,7 +616,7 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
       const oc=off(bw,bh),g2=oc.getContext('2d');g2.putImageData(img,0,0);
       ctx.globalCompositeOperation=lt||CB?'source-over':'lighter';ctx.globalAlpha=1;ctx.drawImage(oc,x0,y0)}
     /* lines: a wide faint glow, then the crisp trace */
-    ctx.globalCompositeOperation=ADD;stroke(ctx,3.2,.12*st.glow);stroke(ctx,1,.85*st.glow);ctx.restore();
+    ctx.globalCompositeOperation=lt?'source-over':ADD;stroke(ctx,3.2,.12*st.glow);stroke(ctx,1,(lt?1.9:.85)*st.glow);   /* on light backgrounds: full-strength colour, no fading */ctx.restore();
     if(gridLabels){ctx.globalCompositeOperation='source-over';gridLabels()}
     /* points of interest, as in DAO's Gather: a dot in corner brackets, its number and what it means, joined by thin lines.
        On the sheet (o.full off) only the numbers */
