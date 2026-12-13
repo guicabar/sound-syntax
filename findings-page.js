@@ -51,7 +51,7 @@ async function load(){try{const d=await db();tests=await new Promise((res,rej)=>
 let tests=[],loaded=false;
 
 const DEF={map:'phase',measure:'above',off:[],geo:[],mat:[],src:[],koff:[],mics:['mid','far'],bgPhase:false,
-  smooth:.85,depth:1.1,glow:.85,width:1.6,haze:0,mist:1,dust:.6,grain:1,drift:false,grid:true,gV:true,gH:true,gVB:false,gDash:false,gStr:1,gW:1,gN:5,gfill:false,ratio:'screen',plan:false,colors:{},theme:'brand',xlab:'text',ringAvg:false,layout:'sheet',ocol:'facade',oz:'facade',ui:'build',chartName:'',chartDirty:false,vmap:'sweep',
+  smooth:.85,depth:1.1,glow:.85,width:1.6,haze:0,mist:1,dust:.6,grain:1,drift:false,grid:true,axTxt:{},axHide:{},axOff:{},gV:true,gH:true,gVB:false,gDash:false,gStr:1,gW:1,gN:5,gfill:false,ratio:'screen',plan:false,colors:{},theme:'brand',xlab:'text',ringAvg:false,layout:'sheet',ocol:'facade',oz:'facade',ui:'build',chartName:'',chartDirty:false,vmap:'sweep',
   chart:{y:'red',rec:'far',x:'facade',by:'none',f:{tone:[],facade:[],material:[],gap:[],angle:[],src:[]},vals:true,view:'flat'},gname:'',gdesc:'',gdirty:false,poiAuto:true,poiMine:true,poiLinks:true,colour:'white',same:false,axes:true,spin:false,cols:3,bg:'black',scale:2,yaw:.45,pitch:-.25,zoom:1};
 let st={...DEF};
 try{const o=JSON.parse(localStorage.getItem(KEY)||'null');if(o){if(o.width===.8&&o.glow===.45){delete o.width;delete o.glow}if(o.depth===.6)delete o.depth;st=Object.assign(st,o)}}catch(e){}   /* the old thin defaults give way to the new ones */
@@ -64,7 +64,7 @@ const saveMarks=()=>{try{localStorage.setItem(MKEY,JSON.stringify(marks))}catch(
 const GKEY='sound-syntax-findings-graphs-v1';let graphs=[];
 try{graphs=JSON.parse(localStorage.getItem(GKEY)||'[]')||[]}catch(e){graphs=[]}
 const saveGraphs=()=>{try{localStorage.setItem(GKEY,JSON.stringify(graphs))}catch(e){}};
-const GFIELDS=['map','measure','koff','mics','bgPhase','smooth','geo','mat','src','off','layout','ocol','oz','colour','depth','glow','width','haze','mist','dust','grain','grid','same','axes','poiAuto','poiMine','poiLinks','yaw','pitch','zoom','cols','bg','spin','drift','plan','vx','theme','xlab','ringAvg','colors','gfill','ratio','gV','gH','gVB','gDash','gStr','gW','gN'];
+const GFIELDS=['map','measure','koff','mics','bgPhase','smooth','geo','mat','src','off','layout','ocol','oz','colour','depth','glow','width','haze','mist','dust','grain','grid','same','axes','poiAuto','poiMine','poiLinks','yaw','pitch','zoom','cols','bg','spin','drift','plan','vx','theme','xlab','ringAvg','colors','gfill','ratio','gV','gH','gVB','gDash','gStr','gW','gN','axTxt','axHide','axOff'];
 const ALL={geo:[],mat:[],src:[],off:[],koff:[]};
 /* starters, drafted: standard ones read like plain charts (flat, front-on, grid, little mist); experimental ones are for pictures */
 const STD={depth:0,yaw:0,pitch:0,zoom:1,glow:1,width:1.6,haze:0,mist:.5,dust:.2,grain:1,grid:true,axes:true,same:true,poiLinks:true,spin:false,drift:false};
@@ -293,7 +293,7 @@ const YHELP={above:'What the receiver heard minus the room with the speaker sile
   red:'Reference level minus this level, same tone and receiver. Positive = quieter than the reference. The reference: for a straight façade, the bare test at 15 cm; for other façades, a bare test at the same spacers, or if there is none, the straight plastic test at the same spacers. Bare tests themselves are left out.',
   drop:'Middle receiver level minus far receiver level, same tone and round: how much the sound faded along the corridor (dB).'};
 /* a chart can carry its look (saved with it, applied when it is opened) */
-const CH_STYLE=['mist','dust','haze','glow','width','grain','grid','axes','bg','xlab','colors','theme','gfill','ratio','gV','gH','gVB','gDash','gStr','gW','gN'];
+const CH_STYLE=['mist','dust','haze','glow','width','grain','grid','axes','bg','xlab','colors','theme','gfill','ratio','gV','gH','gVB','gDash','gStr','gW','gN','axTxt','axHide','axOff'];
 const PRES={mist:0,dust:0,haze:0,glow:1.25,width:2.4,grain:1,grid:true,axes:true,bg:'white'};
 const pres=(name,spec,desc)=>({group:'pres',name,spec:{vals:true,nolabels:true,lookAll:{marker:'dot',size:.8},view:'flat',desc,...spec,f:{src:['tone'],...(spec.f||{})},style:PRES}});   /* buzzer tones only; tick Source to add the sounds */
 const CH_PRES=[
@@ -486,6 +486,9 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
     ADD=lt?'multiply':CB?'source-over':'lighter',INK=lt?'#111114':CB?'#FFFFFF':'#F2F1EC';if(!isClr(o.bg)){ctx.fillStyle=BG;ctx.fillRect(0,0,W,H)}
   /* on a coloured background, a colour too close to it is drawn white so it never disappears */
   const vis=c=>{if(!CB||!c||c[0]!=='#')return c;const q=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),A=q(c),B=q(BG);return Math.hypot(A[0]-B[0],A[1]-B[1],A[2]-B[2])<95?'#FFFFFF':c};
+  const axTitle=(key,txt,x,y,rot)=>{if((st.axHide||{})[key])return;const T=((st.axTxt||{})[key]||'').trim(),s2=T||txt,off=(st.axOff||{})[key]||[0,0];x+=off[0]*fs;y+=off[1]*fs;
+    ctx.save();ctx.globalAlpha=.9;ctx.translate(x,y);if(rot)ctx.rotate(rot);ctx.fillText(s2,0,0);ctx.restore();
+    const w=ctx.measureText(s2).width,h=fs*.85;if(o.out){o.out.fs=fs;(o.out.axes=o.out.axes||[]).push(rot?{key,x:x-h/2,y:y-w/2,w:h,h:w}:{key,x:x-w/2,y:y-h/2,w,h})}};
   const u=Math.min(W,H)/400,fs=Math.max(10*o.pr,11*u),b=t._merged||built(t);
   /* the frame: an even margin all round when the numbers sit inside it (grid, big view and pictures); otherwise room is kept
      on the left and below for the numbers outside it */
@@ -537,8 +540,8 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
           else lab([1.13*Math.cos(a),1.13*Math.sin(a),zb],G.labels[i],.75)}
         const a0=G.ang(0)-Math.PI/G.n;TV.forEach(r=>lab([r/Rn*Math.cos(a0),r/Rn*Math.sin(a0),zb],fmt(r+G.c0),.55));
         if(D>0&&(b.zlab||b.zl))(b.zlab||b.zl).forEach((rd,i)=>{const q=P([0,0,nz(i)]);ctx.globalAlpha=.7;ctx.fillText(b.zlab?rd:'R'+rd,q[0]+fz*(b.zlab?2.6:1.6),q[1])});
-        ctx.font=`600 ${fz}px "Space Grotesk",sans-serif`;lab([0,-1.24,zb],'RADIUS · '+b.ax.y+(G.c0?' (centre '+G.c0+')':''),.9);
-        if(D>0){const q=P([0,0,-zb]);ctx.globalAlpha=.9;ctx.fillText('Z · '+b.ax.z,q[0]+fz*2.2,q[1]-fz*1.2)}ctx.restore()}}
+        ctx.font=`600 ${fz}px "Space Grotesk",sans-serif`;{const q=P([0,-1.24,zb]);axTitle('y','RADIUS · '+b.ax.y+(G.c0?' (centre '+G.c0+')':''),q[0],q[1])}
+        if(D>0){const q=P([0,0,-zb]);axTitle('z','Z · '+b.ax.z,q[0]+fz*2.2,q[1]-fz*1.2)}ctx.restore()}}
     else if(st.grid){const D=st.depth,sw=st.map==='sweep',fmt=v=>Math.abs(v)>=100?Math.round(v)+'':(Math.round(v*10)/10)+'';
       const nice=r=>{const e=Math.pow(10,Math.floor(Math.log10(r))),f=r/e;return(f<1.5?1:f<3.5?2:f<7.5?5:10)*e};
       const tk=(lo,hi,n)=>{const st2=nice((hi-lo)/n),out=[];for(let v=Math.ceil(lo/st2-1e-9)*st2;v<=hi+1e-9;v+=st2)out.push(+v.toFixed(6));return out};
@@ -580,7 +583,10 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
           ctx.save();ctx.globalAlpha=.65;ctx.font=`${fz*(drew?.78:1)}px "Space Grotesk",sans-serif`;sh.forEach((l,j)=>ctx.fillText(l,q[0],q[1]+fz*(drew?4.3+j*.95:1.3)));ctx.restore()});TY.forEach(v=>lab([xb,ny(v),D>0?zf:0],fmt(v),.6,1.6));if(D>0)TZ.forEach(v=>lab([-xb*1.12,yb,nz(v)],LZ(v),.6,.5));
         if(BL.length){ctx.textAlign='left';ctx.globalAlpha=.85;for(const v of BL){const q=P([-1,ny(v),zb]);ctx.fillText(v?`${v/20} layer${v>20?'s':''} quieter (${v} dB)`:'bare (0 dB)',q[0]+fz*.6,q[1]-fz*.7)}ctx.textAlign='center'}
         ctx.font=`600 ${fz}px "Space Grotesk",sans-serif`;
-        lab([0,yb,D>0?zo+(zo-zf)*1.8:0],'X · '+b.ax.x,.9,D>0?.6:xm==='icon'?7.2:xm==='slant'?6.2:3.2);if(D>0)lab([xb,0,zf],'Y · '+b.ax.y,.9,4.2);else{const q=P([-1,0,0]);ctx.save();ctx.globalAlpha=.9;ctx.translate(Math.max(fr.x+fz*1.4,q[0]-fz*4.6),q[1]);ctx.rotate(-Math.PI/2);ctx.fillText('Y · '+b.ax.y,0,0);ctx.restore()}if(D>0&&b.ax.z)lab([-xb*1.42,yb,0],'Z · '+b.ax.z,.9,.6);ctx.restore()}}
+        const lpos=(a,push)=>{const q=P(a);let dx=q[0]-cx0,dy=q[1]-cy0;const d=Math.hypot(dx,dy)||1;return[q[0]+dx/d*fz*push,q[1]+dy/d*fz*push]};
+        {const p=lpos([0,yb,D>0?zo+(zo-zf)*1.8:0],D>0?.6:xm==='icon'?7.2:xm==='slant'?6.2:3.2);axTitle('x','X · '+b.ax.x,p[0],p[1])}
+        if(D>0){const p=lpos([xb,0,zf],4.2);axTitle('y','Y · '+b.ax.y,p[0],p[1])}else{const q=P([-1,0,0]);axTitle('y','Y · '+b.ax.y,Math.max(fr.x+fz*1.4,q[0]-fz*4.6),q[1],-Math.PI/2)}
+        if(D>0&&b.ax.z){const p=lpos([-xb*1.42,yb,0],.6);axTitle('z','Z · '+b.ax.z,p[0],p[1])}ctx.restore()}}
     /* haze: the trace blurred and drifted down-right */
     if(st.haze>0){const oc=off(W,H),g2=oc.getContext('2d');g2.setTransform(1,0,0,1,0,0);g2.globalCompositeOperation='source-over';g2.globalAlpha=1;g2.clearRect(0,0,W,H);
       g2.globalCompositeOperation=lt?'source-over':'lighter';g2.lineCap=g2.lineJoin='round';stroke(g2,5,.09);ctx.globalCompositeOperation=ADD;
@@ -745,6 +751,7 @@ style.textContent=`html.pg-find #frame{display:none}
 .fd-cl{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#c9c8c2;cursor:pointer}.fd-cl input{width:22px;height:22px;padding:0;border:1px solid #3a3a3f;background:none;cursor:pointer}
 .fd-bgc{border-left:10px solid var(--c)!important;padding-left:6px!important}
 .fd-pal{display:inline-flex;gap:2px;margin-left:6px;align-self:center}.fd-pal i{width:12px;height:12px;display:block}
+.fd-axr{display:flex;gap:6px;align-items:center;margin:4px 0}.fd-axr input{flex:1;min-width:0;background:#000;color:#fff;border:1px solid #3a3a3f;padding:4px 6px;font:inherit;font-size:12.5px}
 .fd-vw{display:inline-flex}.fd-vw button[data-vwx]{color:#77767A;padding:5px 4px}
 .sw-b{width:20px;height:20px;padding:0;border:1px solid #3a3a3f!important;background:var(--c)!important}.sw-b[aria-pressed="true"]{outline:2px solid #fff;outline-offset:1px}
 .fd-lookbox .fd-chips{margin:6px 0}.fd-lookbox .fd-form{margin:4px 0}
@@ -766,7 +773,7 @@ document.addEventListener('mouseover',e=>{const el=on&&e.target.closest&&e.targe
   const[a,b]=el.dataset.ft.split('|');ftip.innerHTML=`<b>${a}</b>${b||''}`;ftip.hidden=false;const r=el.getBoundingClientRect();
   ftip.style.left=Math.max(8,Math.min(innerWidth-290,r.left-60))+'px';ftip.style.top=(r.bottom+8+ftip.offsetHeight>innerHeight?r.top-ftip.offsetHeight-8:r.bottom+8)+'px'});
 
-let bigOut={},markDrag=null,noteDrag=null,labelDrag=null,linkDrag=null,armLink=null,selLink=null,armPin=false,hoverPin=null,pinDrag=null,armNote=false,driftT=0,on=false,big=null,drag=null,dirty=true,lastSpin=0;
+let bigOut={},axisDrag=null,markDrag=null,noteDrag=null,labelDrag=null,linkDrag=null,armLink=null,selLink=null,armPin=false,hoverPin=null,pinDrag=null,armNote=false,driftT=0,on=false,big=null,drag=null,dirty=true,lastSpin=0;
 const view=makeView([0,0,10],[0,0,0]);
 const scr=()=>st.bg==='clear'?'black':st.bg==='clearlt'?'white':st.bg;   /* on screen: the picture's background (black or white stands in for transparent) */
 const dpr=()=>Math.min(2,window.devicePixelRatio||1);
@@ -793,6 +800,8 @@ function layout(){if(!on)return;
         const f=Math.max(0,Math.min(1,((xy[0]-a[0])*vx+(xy[1]-a[1])*vy)/(vx*vx+vy*vy||1))),d=Math.hypot(xy[0]-a[0]-f*vx,xy[1]-a[1]-f*vy);
         if(d<bd){bd=d;best=[A[0]+(B[0]-A[0])*f,A[1]+(B[1]-A[1])*f,A[2]+(B[2]-A[2])*f]}}return best};
     bc.onpointerdown=e=>{bc.setPointerCapture(e.pointerId);const xy=at(e);
+      if(!armPin&&!armLink&&!armNote){const ax=(bigOut.axes||[]).find(r=>xy[0]>=r.x-4&&xy[0]<=r.x+r.w+4&&xy[1]>=r.y-4&&xy[1]<=r.y+r.h+4);
+        if(ax){axisDrag={key:ax.key,x0:xy[0],y0:xy[1],o0:((st.axOff||{})[ax.key]||[0,0]).slice(),moved:false};return}}
       if(!armPin&&!armLink&&!armNote){const ll=(bigOut.linkLabels||[]).find(r=>xy[0]>=r.x&&xy[0]<=r.x+r.w&&xy[1]>=r.y&&xy[1]<=r.y+r.h);
         if(ll){linkDrag={i:ll.i,x0:xy[0],y0:xy[1],r:ll,moved:false};return}}
       if(st.ui!=='build'&&!armPin&&!armLink){const ph=(bigOut.pts||[]).find(p=>p.kind==='pin'&&Math.hypot(p.q[0]-xy[0],p.q[1]-xy[1])<14*dpr());if(ph){pinDrag={i:ph.pinIdx,x0:xy[0],y0:xy[1],moved:false};return}}
@@ -802,7 +811,9 @@ function layout(){if(!on)return;
       const hit=(bigOut.pts||[]).find(p=>p.mine&&Math.hypot(p.q[0]-xy[0],p.q[1]-xy[1])<14*dpr());
       if(hit&&!armLink&&!armPin){markDrag={idx:hit.idx,moved:false};selMark=hit.idx;paintBig();return}
       drag={x:e.clientX,y:e.clientY,yaw:st.yaw,pitch:st.pitch,moved:false}};
-    bc.onpointermove=e=>{if(linkDrag){const xy=at(e),L=linkDrag,fsz=bigOut.fs;if(!L.moved&&Math.hypot(xy[0]-L.x0,xy[1]-L.y0)<4*dpr())return;L.moved=true;
+    bc.onpointermove=e=>{if(axisDrag){const xy=at(e),A=axisDrag;if(!A.moved&&Math.hypot(xy[0]-A.x0,xy[1]-A.y0)<4*dpr())return;A.moved=true;
+        st.axOff={...(st.axOff||{}),[A.key]:[A.o0[0]+(xy[0]-A.x0)/bigOut.fs,A.o0[1]+(xy[1]-A.y0)/bigOut.fs]};paintBig();return}
+      if(linkDrag){const xy=at(e),L=linkDrag,fsz=bigOut.fs;if(!L.moved&&Math.hypot(xy[0]-L.x0,xy[1]-L.y0)<4*dpr())return;L.moved=true;
         const l=E().links[L.i],A=L.r.a,C=L.r.c;l.dx=(L.r.mx+xy[0]-L.x0-(A[0]+C[0])/2)/fsz;l.dy=(L.r.my+xy[1]-L.y0-(A[1]+C[1])/2)/fsz;delete l.t;paintBig();return}
       if(pinDrag){const xy0=at(e);if(!pinDrag.moved&&Math.hypot(xy0[0]-pinDrag.x0,xy0[1]-pinDrag.y0)<4*dpr())return;const pt=snapLine(xy0,1e9);if(pt){E().pins[pinDrag.i].at=pt;pinDrag.moved=true;paintBig()}return}
       if(armPin&&!drag){hoverPin=snapLine(at(e),60*dpr());paintBig();return}
@@ -814,6 +825,7 @@ function layout(){if(!on)return;
       if(!drag)return;if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>4)drag.moved=true;if(!drag.moved)return;
       st.yaw=drag.yaw+(e.clientX-drag.x)*.008;st.pitch=Math.max(-1.5,Math.min(1.5,drag.pitch+(e.clientY-drag.y)*.008));paintBig(true)};
     bc.onpointerup=bc.onpointercancel=e=>{
+      if(axisDrag){const A=axisDrag;axisDrag=null;if(A.moved){touched();text()}return}
       if(linkDrag){const L=linkDrag;linkDrag=null;if(L.moved){touched();text()}else{selLink=L.i;setSel(null);paintBig();text()}return}
       if(pinDrag){const P2=pinDrag;pinDrag=null;if(P2.moved){touched();text()}else{st.vsel='pin|'+P2.i;selLink=null;paintBig();text()}return}
       if(labelDrag){const L=labelDrag;labelDrag=null;if(L.moved){touched();text();return}
@@ -861,7 +873,7 @@ const RATIOS={screen:null,'16:9':16/9,'4:3':4/3,'3:2':3/2,'1:1':1,'4:5':4/5};
 function plotBox(bc){const W=bc.clientWidth,H=bc.clientHeight,r=RATIOS[st.ratio];if(!r)return{x:0,y:0,w:W,h:H};const w=Math.min(W,H*r),h=w/r;return{x:(W-w)/2,y:(H-h)/2,w,h}}
 function paintBig(live){const bc=host.querySelector('.fd-bc');if(!bc)return;const cv=bc.querySelector('canvas'),p=dpr(),B=plotBox(bc),w=Math.round(B.w*p),h=Math.round(B.h*p);
   Object.assign(cv.style,{left:B.x+'px',top:B.y+'px',width:B.w+'px',height:B.h+'px'});
-  if(!w||!h)return;if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}bigOut={};draw(cv.getContext('2d'),w,h,curT(),{pr:p,bg:scr(),axes:st.axes,time:driftT,live:!!live,full:true,out:bigOut});
+  if(!w||!h)return;if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}bigOut={axes:[]};draw(cv.getContext('2d'),w,h,curT(),{pr:p,bg:scr(),axes:st.axes,time:driftT,live:!!live,full:true,out:bigOut});
   /* "Add a point": a ring on the nearest line and the value it will get */
   if(armPin&&hoverPin&&bigOut.proj){const g=cv.getContext('2d'),q=bigOut.proj(hoverPin),bp=bigOut.b&&bigOut.b.polar,v=bp?Math.hypot(hoverPin[0],hoverPin[1])+(bp.c0||0):hoverPin[1],dk=scr()==='white';
     g.save();g.strokeStyle=dk?'#000':'#fff';g.lineWidth=2*p;g.beginPath();g.arc(q[0],q[1],9*p,0,7);g.stroke();g.beginPath();g.arc(q[0],q[1],2.5*p,0,7);g.fillStyle=g.strokeStyle;g.fill();
@@ -962,7 +974,13 @@ function gridCtl(){return`<h3>Grid</h3>
   ${sl('g-str','Grid strength',0,3,.05,st.gStr??1,'How visible the grid is: 0 hides it, 1 is the usual light grid.',v=>(+v).toFixed(2))}
   ${sl('g-w','Grid line width',.3,5,.05,st.gW??1,'Thickness of the grid lines.',v=>(+v).toFixed(2))}
   ${sl('g-n','Horizontal lines (about)',2,12,1,st.gN||5,'Roughly how many dB lines across (rounded to tidy values).',v=>v)}`}
-function gridWire(){if(!$('g-v'))return;const up=re=>{if(st.ui==='build')st.chartDirty=true;else st.gdirty=true;save();if(re)text();repaint()};
+function axisCtl(){const row=(k,l)=>`<div class="fd-axr">${tog('axh-'+k,l,!(st.axHide||{})[k],'Show the '+l+' axis title.')}<input data-axt="${k}" maxlength="60" placeholder="Automatic" value="${esc((st.axTxt||{})[k]||'')}" aria-label="${l} axis title">${(st.axOff||{})[k]?`<button data-axr="${k}">Reset position</button>`:''}</div>`;
+  return`<h3>Axis titles</h3><p style="font-size:12px;color:#8d8c92">Drag a title on the plot to move it; type to rename it (empty = automatic). On the rings, Y is the radius.</p>${row('x','X')}${row('y','Y')}${row('z','Z')}`}
+function gridWire(){
+  for(const k of['x','y','z']){const t=$('axh-'+k);if(!t)continue;const up=re=>{if(st.ui==='build')st.chartDirty=true;else st.gdirty=true;save();if(re)text();repaint()};
+    t.onclick=()=>{st.axHide={...(st.axHide||{}),[k]:!(st.axHide||{})[k]};up(1)};
+    const inp=panel.querySelector(`[data-axt="${k}"]`);inp.oninput=()=>{st.axTxt={...(st.axTxt||{}),[k]:inp.value};up(0)};
+    const r=panel.querySelector(`[data-axr="${k}"]`);if(r)r.onclick=()=>{const o2={...(st.axOff||{})};delete o2[k];st.axOff=o2;up(1)}}if(!$('g-v'))return;const up=re=>{if(st.ui==='build')st.chartDirty=true;else st.gdirty=true;save();if(re)text();repaint()};
   for(const[id,k]of[['g-v','gV'],['g-h','gH'],['g-vb','gVB'],['g-dash','gDash']])$(id).onclick=()=>{st[k]=k==='gV'||k==='gH'?st[k]===false:!st[k];up(1)};
   for(const[id,k,f]of[['g-str','gStr',2],['g-w','gW',2],['g-n','gN',0]]){const el=$(id);el.oninput=()=>{st[k]=+el.value;$(id+'-o').textContent=f?(+el.value).toFixed(f):el.value;up(0)}}}
 function themeWire(){gridWire();panel.querySelectorAll('[data-ratio]').forEach(b=>b.onclick=()=>{st.ratio=b.dataset.ratio;if(st.ui==='build')st.chartDirty=true;else st.gdirty=true;save();text();layout()});
@@ -1101,6 +1119,7 @@ function builderPanel(){const c=st.chart,{recs,skip}=buildChart(),sel=(id,val,op
   <div class="fd-sum"><b>This chart</b>${esc(chartSub(c))}.<br>Uses ${recs.length} readings from ${used} test${used===1?'':'s'}.${skip.bare?` ${skip.bare} bare test${skip.bare>1?'s':''} left out (they are the reference).`:''}${Object.keys(skip.refs).length?' Compared with: '+Object.entries(skip.refs).map(([k,n])=>`${k} (${n} test${n>1?'s':''})`).join(', ')+'.':''}${skip.nobare?` ${skip.nobare} test${skip.nobare>1?'s':''} left out: no reference (no bare test at the same spacers, no straight plastic test either).`:''}${skip.ex?` ${skip.ex} test${skip.ex>1?'s':''} left out by you.`:''}${(c.hide||[]).length?` ${c.hide.length} point${c.hide.length>1?'s':''} hidden.`:''}${(c.manual||[]).length?` ${c.manual.length} value${c.manual.length>1?'s':''} added by hand (not averaged in).`:''}</div>
   <div class="fd-save"><button class="pri" id="cb-save">Save</button><button id="cb-saveas">Save as new</button><button id="cb-new">New chart</button><span id="cb-msg" style="font-size:12px;color:#8d8c92"></span></div>
   ${gridCtl()}
+  ${axisCtl()}
   ${camBox()}
   <h3>Picture</h3>
   <div class="fd-chips"><small>Colours</small>${chip('th','brand','Export palette',st.theme!=='site','Blue #19398E, light blue #7A90C4 and orange #D97B42, with accents made from them: tones run blue → orange, middle receiver light blue, far receiver orange.')}${chip('th','site','Site colours',st.theme==='site','The colours used on the rest of the site.')}<span class="fd-pal">${['#0E2463','#19398E','#4A64A9','#7A90C4','#B9C6E3','#F0B48C','#D97B42','#A85524'].map(c=>`<i style="background:${c}"></i>`).join('')}</span></div>
@@ -1193,6 +1212,7 @@ function text0(){if(st.ui==='build'){builderPanel();return}const T=shownTests(),
   <div class="fd-chips" id="fd-col"><small>Colour</small>${chip('col','white','White',st.colour==='white','White lines, like a print.')}${chip('col','tone','By tone',st.colour==='tone','Each tone or sound its own colour.')}${ph||st.map==='decay'?'':chip('col','receiver','By receiver',st.colour==='receiver','Middle teal, far pink.')}${chip('col','facade','By façade',st.colour==='facade','The façade colours used on the surface page.')}</div>
   <div class="row">${tog('fd-plan','Façade plan',st.plan,'A small plan of the corridor in the corner of each plot: the test\'s façade on both walls (as on the surface page), the gap, the speaker and both receivers. In the overlay, a plan beside each legend entry.')}${tog('fd-gfill','Fill the frame',!!st.gfill,'A flat, front-on plot stretches edge to edge, with the numbers on the border (Front under Camera, Depth 0).')}${tog('fd-grid','Grid',st.grid,'Metric grid on the back walls of the plot box, with X, Y and Z numbers along the edges (in the big view and saved pictures; the sheet shows the lines only).')}${tog('fd-same','Same scale',st.same,'Every test drawn on the same axes, so sizes can be compared. Off = each test fills its own frame.')}${tog('fd-axes','Axes and labels',st.axes,'The frame, axis names, numbers and test name. Off = the trace alone, also in saved pictures.')}${tog('fd-spin','Turn slowly',st.spin,'Turns the open test slowly (in the big view only).')}${tog('fd-drift','Drift',st.drift,'The dust keeps blowing off the open test (big view only), like the cover.')}<button id="fd-ang" ${tt('Reset angle','Back to the starting view. Turning the big view also turns the sheet, so saved sheets match it.')}>Reset angle</button></div>
   ${gridCtl()}
+  ${axisCtl()}
   ${camBox()}
   <h3>Picture</h3>
   <div class="fd-chips"><small>Colours</small>${chip('th','brand','Export palette',st.theme!=='site','Blue #19398E, light blue #7A90C4 and orange #D97B42, with accents made from them: tones run blue → orange, middle receiver light blue, far receiver orange.')}${chip('th','site','Site colours',st.theme==='site','The colours used on the rest of the site.')}<span class="fd-pal">${['#0E2463','#19398E','#4A64A9','#7A90C4','#B9C6E3','#F0B48C','#D97B42','#A85524'].map(c=>`<i style="background:${c}"></i>`).join('')}</span></div>
@@ -1265,7 +1285,8 @@ applyTheme();
 PAGES.findings={view,drag:null,
   /* where the labelled points sit on screen (css px, relative to the plot), for scripted checks */
   api:{points:()=>(bigOut.pts||[]).map(p=>({x:p.q[0]/dpr(),y:p.q[1]/dpr(),kind:p.kind||'value',txt:p.txt})),
-    linkLabels:()=>(bigOut.linkLabels||[]).map(r=>({i:r.i,x:(r.x+r.w/2)/dpr(),y:(r.y+r.h/2)/dpr()}))},
+    linkLabels:()=>(bigOut.linkLabels||[]).map(r=>({i:r.i,x:(r.x+r.w/2)/dpr(),y:(r.y+r.h/2)/dpr()})),
+    axes:()=>(bigOut.axes||[]).map(r=>({key:r.key,x:(r.x+r.w/2)/dpr(),y:(r.y+r.h/2)/dpr()}))},
   show(){on=true;if(st.ui==='build')chartView();host.hidden=false;document.documentElement.classList.add('pg-find');text();layout();load()},
   hide(){on=false;host.hidden=true;ftip.hidden=true;document.documentElement.classList.remove('pg-find')},
   trackers(){return[]},
