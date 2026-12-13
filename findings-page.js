@@ -120,7 +120,16 @@ const keyOn=k=>!st.koff.includes(String(k));
 /* the bare reference, as on the surface page: the latest bare test with the same spacers (or gap), played the same way */
 const playedAlike=(a,b)=>kindOf(a)!=='sound'||(Math.abs((a.volume??-1)-(b.volume??-1))<.005&&(a.volumeControl&&a.volumeControl.mode)===(b.volumeControl&&b.volumeControl.mode)
   &&!!(a.levelled&&a.levelled.real_ref_dba)===!!(b.levelled&&b.levelled.real_ref_dba)&&(a.soundCal&&a.soundCal.time)===(b.soundCal&&b.soundCal.time)&&(a.balance||'real')===(b.balance||'real'));
-const bareFor=t=>t&&t.setup.geometry!=='bare'?[...tests].reverse().find(b=>b.setup.geometry==='bare'&&(t.setup.spL!=null&&b.setup.spL!=null?b.setup.spL===t.setup.spL&&b.setup.spR===t.setup.spR:b.setup.gap===t.setup.gap)&&kindOf(b)===kindOf(t)&&playedAlike(t,b))||null:null;
+/* the reference a test's reduction is measured against (the latest that fits, played the same way):
+     straight façade  → the bare test at 15 cm (falling back to a bare test at its own spacers)
+     other façades    → a bare test at the same spacers; if there is none, the straight plastic test at the same spacers */
+const sameSp=(a,b)=>a.setup.spL!=null&&b.setup.spL!=null?a.setup.spL===b.setup.spL&&a.setup.spR===b.setup.spR:a.setup.gap===b.setup.gap;
+const latestOf=f=>[...tests].reverse().find(f)||null;
+function bareFor(t){if(!t||t.setup.geometry==='bare')return null;const ok=b=>b.id!==t.id&&kindOf(b)===kindOf(t)&&playedAlike(t,b),bare=b=>b.setup.geometry==='bare'&&ok(b);
+  if(t.setup.geometry==='straight')return latestOf(b=>bare(b)&&b.setup.gap===150)||latestOf(b=>bare(b)&&sameSp(t,b));
+  return latestOf(b=>bare(b)&&sameSp(t,b))||latestOf(b=>ok(b)&&b.setup.geometry==='straight'&&b.setup.material==='plastic'&&sameSp(t,b))}
+/* what kind of reference that was, in words */
+const refKind=(t,r)=>!r?null:r.setup.geometry==='straight'?'straight plastic at the same spacers':t.setup.geometry==='straight'&&r.setup.gap===150?'bare at 15 cm':'bare at the same spacers';
 
 /* a test's trace in data units: {strands:[[x,y,z,colour]...], rng:{x,y,z}, ax:{...}} or {none:'why'} */
 const cache=new Map();
@@ -144,7 +153,7 @@ function buildPhase(t){const R=t.readings||[];if(!R.length)return{none:'No live 
     markOf:p=>({map:'phase',ms:p[4]}),markTxt:pt=>{const r=R.find(q=>q.ms===pt[4]);return`${keyName(t,r.key)} · drop ${(allDb(r,'mid')-allDb(r,'far')).toFixed(1)} dB`}}}
 /* bare levels per tone and receiver for 'reduction vs bare': {base} or {none:'why'}; base null when measuring above background */
 function baseFor(t){if(st.measure!=='red')return{base:null};if(t.setup.geometry==='bare')return{none:'A bare test is the reference itself'};
-  const b=bareFor(t);if(!b)return{none:'No bare test at this gap to compare with'};const base={};
+  const b=bareFor(t);if(!b)return{none:'No reference: no bare test at these spacers, and no straight plastic test either'};const base={};
   for(const r of b.rows)(base[rk(r)+'/'+r.mic]=base[rk(r)+'/'+r.mic]||[]).push(r.level);
   for(const k in base)base[k]=base[k].reduce((a,v)=>a+v,0)/base[k].length;return{base}}
 /* spectrum rings: angle = tone (the first at the top, clockwise), radius = the level, Z = round; one closed ring per round and
@@ -190,7 +199,7 @@ function buildSweep(t){const ks=keysOf(t).filter(k=>keyOn(k)&&t.rows.some(r=>rk(
   const rows=t.rows.filter(r=>st.mics.includes(r.mic));if(!rows.length)return{none:'Pick a receiver'};
   let base=null;
   if(st.measure==='red'){if(t.setup.geometry==='bare')return{none:'A bare test is the reference itself'};
-    const b=bareFor(t);if(!b)return{none:'No bare test at this gap to compare with'};base={};
+    const b=bareFor(t);if(!b)return{none:'No reference: no bare test at these spacers, and no straight plastic test either'};base={};
     for(const r of b.rows){const q=(base[rk(r)+'/'+r.mic]=base[rk(r)+'/'+r.mic]||[]);q.push(r.level)}
     for(const k in base)base[k]=base[k].reduce((a,v)=>a+v,0)/base[k].length}
   const rounds=[...new Set(rows.map(r=>r.round))].sort((a,b)=>a-b),strands=[];
@@ -276,9 +285,9 @@ const CKEY='sound-syntax-findings-charts-v1';let charts=[];
 try{charts=JSON.parse(localStorage.getItem(CKEY)||'[]')||[]}catch(e){charts=[]}
 const saveCharts=()=>{try{localStorage.setItem(CKEY,JSON.stringify(charts))}catch(e){}};
 const VARS={tone:'Tone',receiver:'Receiver',facade:'Façade',material:'Material',gap:'Gap',angle:'Angle',test:'Test'};
-const YS={above:'Level above background',level:'Level (raw)',red:'Reduction vs bare',drop:'Drop, middle → far'};
+const YS={above:'Level above background',level:'Level (raw)',red:'Reduction vs reference',drop:'Drop, middle → far'};
 const YHELP={above:'What the receiver heard minus the room with the speaker silent (dB).',level:'What the receiver heard, as measured (dB, relative to this rig, not calibrated).',
-  red:'Level of the matching bare test (same spacers, latest) minus this level, same tone and receiver. Positive = quieter than bare pods. Bare tests themselves are left out.',
+  red:'Reference level minus this level, same tone and receiver. Positive = quieter than the reference. The reference: for a straight façade, the bare test at 15 cm; for other façades, a bare test at the same spacers, or if there is none, the straight plastic test at the same spacers. Bare tests themselves are left out.',
   drop:'Middle receiver level minus far receiver level, same tone and round: how much the sound faded along the corridor (dB).'};
 /* a chart can carry its look (saved with it, applied when it is opened) */
 const CH_STYLE=['mist','dust','haze','glow','width','grain','grid','axes','bg','xlab','colors','theme','gfill','ratio','gV','gH','gVB','gDash','gStr','gW','gN'];
@@ -306,10 +315,10 @@ const vCol=(v,x,i)=>v==='receiver'?COL[x]:v==='tone'?keyCol(x):v==='facade'?gcol
 /* every value a filter can take, from the saved tests */
 function chartValues(v){const out=new Set();for(const t of tests)for(const k of(v==='tone'?keysOf(t):[null]))out.add(vOf(t,v,k));return[...out].sort((a,b)=>vSort(v,a,b))}
 /* one record per reading that passes: {tone, facade, material, gap, angle, test, v}; plus what was left out and why */
-function chartRecords(c){const out=[],skip={bare:0,nobare:0,ex:0},f=c.f||CHF(),ok=(v,x)=>!(f[v]&&f[v].length)||f[v].includes(x);
+function chartRecords(c){const out=[],skip={bare:0,nobare:0,ex:0,refs:{}},f=c.f||CHF(),ok=(v,x)=>!(f[v]&&f[v].length)||f[v].includes(x);
   for(const t of tests){if(!['facade','material','gap','angle','src'].every(v=>ok(v,vOf(t,v))))continue;
     if((c.ex||[]).includes(t.id)){skip.ex++;continue}   /* tests you left out */
-    let base=null;if(c.y==='red'){if(t.setup.geometry==='bare'){skip.bare++;continue}const b=bareFor(t);if(!b){skip.nobare++;continue}base={};
+    let base=null;if(c.y==='red'){if(t.setup.geometry==='bare'){skip.bare++;continue}const b=bareFor(t);if(!b){skip.nobare++;continue}const rk2=refKind(t,b);skip.refs[rk2]=(skip.refs[rk2]||0)+1;base={};
       for(const r of b.rows)(base[rk(r)+'/'+r.mic]=base[rk(r)+'/'+r.mic]||[]).push(r.level);for(const k in base)base[k]=base[k].reduce((a,v)=>a+v,0)/base[k].length}
     const R=t.rows.filter(r=>ok('tone',String(rk(r))));
     const both=c.y!=='drop'&&(c.x==='receiver'||c.by==='receiver');   /* the receiver is a variable: keep both */
@@ -317,7 +326,7 @@ function chartRecords(c){const out=[],skip={bare:0,nobare:0,ex:0},f=c.f||CHF(),o
     if(c.y==='drop'){for(const r of R)if(r.mic==='mid'){const q=R.find(x=>x.mic==='far'&&rk(x)===rk(r)&&x.round===r.round);if(q)put(rk(r),r.level-q.level)}}
     else for(const r of R)if(both||r.mic===c.rec){const v=c.y==='above'?r.level-r.noise:c.y==='level'?r.level:(base[rk(r)+'/'+r.mic]!=null?base[rk(r)+'/'+r.mic]-r.level:null);if(v!=null)put(rk(r),v,r.mic)}}
   return{recs:out,skip}}
-function buildChart(){const c=st.chart,{recs,skip}=chartRecords(c);if(!recs.length)return{b:{none:'Nothing matches: loosen the filters'+(c.y==='red'?' (reduction needs a bare test with the same spacers)':'')},recs,skip};
+function buildChart(){const c=st.chart,{recs,skip}=chartRecords(c);if(!recs.length)return{b:{none:'Nothing matches: loosen the filters'+(c.y==='red'?' (reduction needs a reference: a bare test at the same spacers, or a straight plastic one)':'')},recs,skip};
   const xs=[...new Set(recs.map(r=>r[c.x]))].sort((a,b)=>vSort(c.x,a,b)),ser=c.by==='none'?['all']:[...new Set(recs.map(r=>r[c.by]))].sort((a,b)=>vSort(c.by,a,b));
   const X=(x,i)=>c.x==='gap'?+x/10:i,mean=a=>a.reduce((s,v)=>s+v,0)/a.length,strands=[],autos=[],legend=[];
   ser.forEach((sv,si)=>{const col=c.by==='none'?'#F2F1EC':vCol(c.by,sv,si);let cur=null,n=0;
@@ -1084,7 +1093,7 @@ function builderPanel(){const c=st.chart,{recs,skip}=buildChart(),sel=(id,val,op
   ${pointsBox(recs)}
   <h3>Filters · none picked = all</h3>
   ${['tone','facade','material','gap','angle','src'].map(frow).join('')}
-  <div class="fd-sum"><b>This chart</b>${esc(chartSub(c))}.<br>Uses ${recs.length} readings from ${used} test${used===1?'':'s'}.${skip.bare?` ${skip.bare} bare test${skip.bare>1?'s':''} left out (they are the reference).`:''}${skip.nobare?` ${skip.nobare} test${skip.nobare>1?'s':''} left out: no bare test with the same spacers.`:''}${skip.ex?` ${skip.ex} test${skip.ex>1?'s':''} left out by you.`:''}${(c.hide||[]).length?` ${c.hide.length} point${c.hide.length>1?'s':''} hidden.`:''}${(c.manual||[]).length?` ${c.manual.length} value${c.manual.length>1?'s':''} added by hand (not averaged in).`:''}</div>
+  <div class="fd-sum"><b>This chart</b>${esc(chartSub(c))}.<br>Uses ${recs.length} readings from ${used} test${used===1?'':'s'}.${skip.bare?` ${skip.bare} bare test${skip.bare>1?'s':''} left out (they are the reference).`:''}${Object.keys(skip.refs).length?' Compared with: '+Object.entries(skip.refs).map(([k,n])=>`${k} (${n} test${n>1?'s':''})`).join(', ')+'.':''}${skip.nobare?` ${skip.nobare} test${skip.nobare>1?'s':''} left out: no reference (no bare test at the same spacers, no straight plastic test either).`:''}${skip.ex?` ${skip.ex} test${skip.ex>1?'s':''} left out by you.`:''}${(c.hide||[]).length?` ${c.hide.length} point${c.hide.length>1?'s':''} hidden.`:''}${(c.manual||[]).length?` ${c.manual.length} value${c.manual.length>1?'s':''} added by hand (not averaged in).`:''}</div>
   <div class="fd-save"><button class="pri" id="cb-save">Save</button><button id="cb-saveas">Save as new</button><button id="cb-new">New chart</button><span id="cb-msg" style="font-size:12px;color:#8d8c92"></span></div>
   ${gridCtl()}
   ${camBox()}
@@ -1149,7 +1158,7 @@ function text0(){if(st.ui==='build'){builderPanel();return}const T=shownTests(),
   ${isAgg()?'':`<div class="fd-chips"><small>Compare</small>${chip('lay','sheet','Sheet',st.layout==='sheet','One small plot per test, side by side.')}${chip('lay','overlay','Overlay',st.layout==='overlay','All shown tests in one plot, a colour each (by façade, material or test), with a legend. The far receiver is a darker shade.')}</div>
   ${st.layout==='overlay'?`<div class="fd-chips"><small>Overlay colour</small>${chip('oc','facade','By façade',st.ocol==='facade','One colour per façade.')}${chip('oc','material','By material',st.ocol==='material','One colour per material.')}${chip('oc','test','By test',st.ocol==='test','One colour per test.')}</div>${ph?'':`<div class="fd-chips"><small>Z (depth)</small>${chip('oz','facade','Façade',st.oz==='facade','Each façade at its own depth (bare, straight, zigzag, concave, convex, wave), with the mist joining neighbouring layers into one landscape. Valleys = façades that take more sound out.')}${chip('oz','round','Round',st.oz==='round','The rounds of each test in depth (repeats of the same measurement, so they nearly overlap).')}</div>`}`:''}`}
   <p style="font-size:12.5px;color:#8d8c92">${isAgg()?{byfacade:'X façade · Y ',bysetup:'X façade + material, best first · Y ',bygap:'X gap between the pods · Y '}[st.map]+(st.measure==='red'?'reduction vs bare, with the 20 dB steps between matrix layers':'dB above the background')+' · Z tone. White line = mean of all tones'+(st.mics.length>1?', one per receiver (far = grey)':'')+'.':ph?'X middle receiver · Y far receiver · Z time. The trace runs through every tone as the test played it.':st.map==='decay'?'X distance from the speaker · Y '+(st.measure==='red'?'reduction vs bare':'dB above the background')+' · Z round. One line per tone: steeper = bigger drop along the corridor.'+(st.colour==='white'?' Tip: Colour by tone tells the lines apart.':''):st.map==='rings'?'Angle tone · radius '+(st.measure==='red'?'reduction vs bare (centre = 20 dB louder than bare)':'dB above the background (centre = 0)')+' · Z round. Bigger ring = louder.':'X tone · Y '+(st.measure==='red'?'reduction vs bare (positive = quieter)':'dB above the background')+' · Z round.'}</p>
-  ${ph?'':`<div class="row" id="fd-meas">${chip('meas','above','Above background',st.measure==='above','dB the receiver heard above the room with the speaker silent.')}${chip('meas','red','Reduction vs bare',st.measure==='red','Bare level − this level, against the latest bare test with the same spacers. Positive = less sound got through.')}</div>`}
+  ${ph?'':`<div class="row" id="fd-meas">${chip('meas','above','Above background',st.measure==='above','dB the receiver heard above the room with the speaker silent.')}${chip('meas','red','Reduction vs reference',st.measure==='red','Reference level − this level. The reference: the bare test at 15 cm for straight façades; a bare test at the same spacers for the others, or the straight plastic test at the same spacers if there is no bare one. Positive = less sound got through.')}</div>`}
   <h3>Tests · ${T.length} of ${tests.length} shown</h3>
   <div class="fd-chips"><small>Façade</small>${present(GEOMS,t=>t.setup.geometry).map(([k,l])=>chip('geo',k,l,st.geo.includes(k),'Show only these façades. None picked = all.')).join('')}</div>
   <div class="fd-chips"><small>Material</small>${present(MATS,matOf).map(([k,l])=>chip('mat',k,l,st.mat.includes(k),'Show only these materials (bare tests have none). None picked = all.')).join('')||'<span style="font-size:12px;color:#77767A">Only bare tests so far</span>'}</div>
