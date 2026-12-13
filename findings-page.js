@@ -395,7 +395,7 @@ const FAR_MM=415,MID_MM=205,WALL_MM=24;
 function recessMM(g,x){if(x<0||x>FAR_MM)return 0;const t=x/FAR_MM;
   switch(g){case'zigzag':{const p=((x/30)%1+1)%1;return 9*Math.abs(2*p-1)}case'wave':return 4.5+4.5*Math.sin(2*Math.PI*x/40);
     case'convex':return 12*(1-Math.sin(Math.PI*t));case'concave':return 12*Math.sin(Math.PI*t);default:return 0}}
-function drawPlan(ctx,x0,y0,w,h,su,o,col,small){const lt=o.bg==='white',INK=lt?'#111114':'#F2F1EC',half=su.gap/2,span=half+12+WALL_MM,L=FAR_MM+34;
+function drawPlan(ctx,x0,y0,w,h,su,o,col,small){const lt=o.bg==='white'||o.bg==='clearlt',INK=lt?'#111114':'#F2F1EC',half=su.gap/2,span=half+12+WALL_MM,L=FAR_MM+34;
   if(lt&&(col==='#F2F1EC'||col==='#C9C4B8'))col='#55545a';
   const sc=Math.min(w/L,h/(2*span)),X=mm=>x0+(w-L*sc)/2+(mm+30)*sc,Y=mm=>y0+h/2+mm*sc,sy=(x,sd)=>sd*(half+(su.geometry==='bare'?0:recessMM(su.geometry,x)));
   ctx.save();const r=rnd(su.gap*31+su.geometry.length*7+(su.material||'').length),ds=Math.max(1,Math.round(o.pr*.9));
@@ -452,6 +452,8 @@ function drawIcon(ctx,v,k,x,y,s,o,ink,one){if(v==='setup'){v='facade';k=String(k
 /* text broken into lines no wider than maxW (whole words; a single long word stays on its own line) */
 function wrapText(ctx,t,maxW){if(!maxW)return[t];const out=[];let line='';for(const w of String(t).split(' ')){const tr=line?line+' '+w:w;if(line&&ctx.measureText(tr).width>maxW){out.push(line);line=w}else line=tr}if(line)out.push(line);return out}
 /* backgrounds: black, white, or one of the palette's colours (text and icons go white on those) */
+/* transparent pictures: 'clear' expects a dark background behind them (white text, glowing lines), 'clearlt' a light one (ink) */
+const isClr=bg=>bg==='clear'||bg==='clearlt';
 const BGC={black:'#000',white:'#fff',blue:'#19398E',lightblue:'#7A90C4',orange:'#D97B42'};
 
 /* ---------------------------------------------------------------- drawing */
@@ -480,8 +482,8 @@ function spline(P,n){if(P.length<3||n<2)return P;const out=[];
 function subLines(t){if(st.ui==='build'){const c=st.chart;return c.hideSub?0:(((c.desc||'').trim())||'x').split('\n').length}
   const ed=vxFor(t);return(ed.hideSub?0:(((ed.desc||'').trim())||'x').split('\n').length)+(t._desc?Math.ceil(t._desc.length/58):0)}
 function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;ctx.filter='none';
-  ctx.clearRect(0,0,W,H);const lt=o.bg==='white',BG=BGC[o.bg]||'#000',CB=!!BGC[o.bg]&&o.bg!=='black'&&o.bg!=='white',PLATE=BG,
-    ADD=lt?'multiply':CB?'source-over':'lighter',INK=lt?'#111114':CB?'#FFFFFF':'#F2F1EC';if(o.bg!=='clear'){ctx.fillStyle=BG;ctx.fillRect(0,0,W,H)}
+  ctx.clearRect(0,0,W,H);const lt=o.bg==='white'||o.bg==='clearlt',BG=o.bg==='clearlt'?'#fff':BGC[o.bg]||'#000',CB=!!BGC[o.bg]&&o.bg!=='black'&&o.bg!=='white',PLATE=BG,
+    ADD=lt?'multiply':CB?'source-over':'lighter',INK=lt?'#111114':CB?'#FFFFFF':'#F2F1EC';if(!isClr(o.bg)){ctx.fillStyle=BG;ctx.fillRect(0,0,W,H)}
   /* on a coloured background, a colour too close to it is drawn white so it never disappears */
   const vis=c=>{if(!CB||!c||c[0]!=='#')return c;const q=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),A=q(c),B=q(BG);return Math.hypot(A[0]-B[0],A[1]-B[1],A[2]-B[2])<95?'#FFFFFF':c};
   const u=Math.min(W,H)/400,fs=Math.max(10*o.pr,11*u),b=t._merged||built(t);
@@ -625,7 +627,7 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
       o.out.zmid=(rg.z[0]+rg.z[1])/2;const zn=nz(o.out.zmid);o.out.inv=FILL?(sx,sy)=>{const x=(sx-(fx0+fx1)/2)/((fx1-fx0)/2),y=((fy0+fy1)/2-sy)/((fy1-fy0)/2);return[rg.x[0]+(x+1)/2*(rg.x[1]-rg.x[0]),rg.y[0]+(y+1)/2*(rg.y[1]-rg.y[0])]}:(sx,sy)=>{let x=0,y=0;for(let i=0;i<14;i++){const X1=x*XS,z1=-X1*syw+zn*cyw,z2=y*sp+z1*cp,k=3.4/(3.4+z2),tx=(sx-cx)/(k*R),ty=(cy-sy)/(k*R);
         const X2=Math.abs(cyw)>.05?(tx-zn*syw)/cyw:X1;x=X2/XS;const z1b=-X2*syw+zn*cyw;if(Math.abs(cp)>.05)y=(ty+z1b*sp)/cp}
         return[rg.x[0]+(x+1)/2*(rg.x[1]-rg.x[0]),rg.y[0]+(y+1)/2*(rg.y[1]-rg.y[0])]}}
-    if(Q.length){ctx.save();ctx.globalCompositeOperation='source-over';const h=Math.max(5*o.pr,7*u),used=[],halo=o.bg==='clear'?null:PLATE;
+    if(Q.length){ctx.save();ctx.globalCompositeOperation='source-over';const h=Math.max(5*o.pr,7*u),used=[],halo=isClr(o.bg)?null:PLATE;
       if(st.poiLinks&&Q.length>1){ctx.strokeStyle=INK;ctx.globalAlpha=.6;ctx.lineWidth=Math.max(.7,.8*o.pr);ctx.beginPath();Q.forEach((p,i)=>i&&p.grp!=null&&Q[i-1].grp===p.grp?ctx.lineTo(p.q[0],p.q[1]):ctx.moveTo(p.q[0],p.q[1]));   /* only the tone results' own chains, never your points */ctx.stroke()}
       const fsz=fs*(o.full?.66:.64);if('letterSpacing' in ctx)ctx.letterSpacing=(fsz*.16).toFixed(1)+'px';ctx.textAlign='left';
       /* your comparison lines: dashed, with the difference at the middle */
@@ -675,7 +677,7 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
         else{lx=Math.max(fr.x+4,Math.min(x-h,fr.x+fr.w-wMax-6));ly=Math.max(fr.y+fl*1.2,y-h-fl*.6-(L.length-1)*lh);
           while(used.some(r=>lx<r[0]+r[2]&&lx+wMax>r[0]&&ly-fl<r[1]+r[3]&&ly+(L.length-1)*lh>r[1]-fl))ly-=lh}
         used.push([lx,ly,wMax,(L.length-1)*lh]);if(o.out&&p.key)o.out.labels.push({key:p.key,x:lx,y:ly-fl,w:wMax,h:L.length*lh,px:x,py:y,lx,ly});
-        if(p.look&&lk.lplate&&o.bg!=='clear'){ctx.save();ctx.globalAlpha=.85;ctx.fillStyle=PLATE;ctx.fillRect(lx-fl*.4,ly-fl*1.05,wMax+fl*.8,(L.length-1)*lh+fl*1.5);ctx.strokeStyle=lcol;ctx.globalAlpha=.5;ctx.lineWidth=Math.max(.7,.8*o.pr);ctx.strokeRect(lx-fl*.4,ly-fl*1.05,wMax+fl*.8,(L.length-1)*lh+fl*1.5);ctx.restore()}
+        if(p.look&&lk.lplate&&!isClr(o.bg)){ctx.save();ctx.globalAlpha=.85;ctx.fillStyle=PLATE;ctx.fillRect(lx-fl*.4,ly-fl*1.05,wMax+fl*.8,(L.length-1)*lh+fl*1.5);ctx.strokeStyle=lcol;ctx.globalAlpha=.5;ctx.lineWidth=Math.max(.7,.8*o.pr);ctx.strokeRect(lx-fl*.4,ly-fl*1.05,wMax+fl*.8,(L.length-1)*lh+fl*1.5);ctx.restore()}
         L.forEach(([s2,wt],i)=>{ctx.font=`${wt} ${fl}px "Space Grotesk",sans-serif`;const yy=ly+i*lh;
           if(halo){ctx.strokeStyle=halo;ctx.globalAlpha=.8;ctx.lineWidth=fl*.3;ctx.lineJoin='round';ctx.strokeText(s2,lx,yy)}
           ctx.globalAlpha=em==='dim'?.35:sel||em==='strong'?1:(wt===400?.8:.95);ctx.fillStyle=lcol;ctx.fillText(s2,lx,yy)})}
@@ -691,20 +693,20 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
     ctx.fillStyle=lt?'#000':'#fff';ctx.textAlign='left';ctx.font=`700 ${fs*1.15}px "Space Grotesk",sans-serif`;ctx.fillText((st.ui!=='build'&&o.full&&(vxFor(t).title||'').trim())||tag(t),fr.x+fs*.6,fr.y+fs*1.5);
     ctx.font=`${fs*.72}px "Space Grotesk",sans-serif`;ctx.fillStyle=lt?'#55545a':'#c9c8c2';/* the line under the title; a description you wrote may run over several lines */
     const ved=st.ui!=='build'&&o.full?vxFor(t):null;let subN=1;
-    String(ved&&ved.hideSub?'':ved&&(ved.desc||'').trim()?ved.desc:t._sub!=null?t._sub:setupTxt(t.setup)+(kindOf(t)==='sound'?' · speaker':'')).split('\n').forEach((l,i)=>{subN=i+1;const yy=fr.y+fs*2.5+i*fs*.95;if(o.bg!=='clear'){ctx.save();ctx.strokeStyle=PLATE;ctx.globalAlpha=.85;ctx.lineWidth=fs*.32;ctx.lineJoin='round';ctx.strokeText(l,fr.x+fs*.6,yy);ctx.restore()}ctx.fillText(l,fr.x+fs*.6,yy)});
+    String(ved&&ved.hideSub?'':ved&&(ved.desc||'').trim()?ved.desc:t._sub!=null?t._sub:setupTxt(t.setup)+(kindOf(t)==='sound'?' · speaker':'')).split('\n').forEach((l,i)=>{subN=i+1;const yy=fr.y+fs*2.5+i*fs*.95;if(!isClr(o.bg)){ctx.save();ctx.strokeStyle=PLATE;ctx.globalAlpha=.85;ctx.lineWidth=fs*.32;ctx.lineJoin='round';ctx.strokeText(l,fr.x+fs*.6,yy);ctx.restore()}ctx.fillText(l,fr.x+fs*.6,yy)});
     if(t._desc&&o.full){ctx.font=`${fs*.72}px "Space Grotesk",sans-serif`;ctx.fillStyle=lt?'#333':'#d8d7d2';const words=t._desc.split(' '),mw=fr.w*.42;let line='',y=fr.y+fs*3.6+(subN-1)*fs*.95;   /* below however many lines the description has */
-      const put=(l,yy)=>{if(o.bg!=='clear'){ctx.save();ctx.strokeStyle=PLATE;ctx.globalAlpha=.85;ctx.lineWidth=fs*.35;ctx.lineJoin='round';ctx.strokeText(l,fr.x+fs*.6,yy);ctx.restore()}ctx.fillText(l,fr.x+fs*.6,yy)};
+      const put=(l,yy)=>{if(!isClr(o.bg)){ctx.save();ctx.strokeStyle=PLATE;ctx.globalAlpha=.85;ctx.lineWidth=fs*.35;ctx.lineJoin='round';ctx.strokeText(l,fr.x+fs*.6,yy);ctx.restore()}ctx.fillText(l,fr.x+fs*.6,yy)};
       for(const w of words){const tr=line?line+' '+w:w;if(ctx.measureText(tr).width>mw&&line){put(line,y);y+=fs*1.05;line=w}else line=tr}if(line)put(line,y)}
     /* the façade plan in the bottom-right corner, on a plate */
     if(st.plan&&!t._merged&&t.setup){const iw=Math.max(fr.w*.3,110*o.pr),ih=iw*.42,ix=fr.x+fr.w-iw-fs*.6,iy=fr.y+fr.h-ih-(o.full?fs*1.9:fs*.6);
-      if(o.bg!=='clear'){ctx.globalAlpha=.8;ctx.fillStyle=PLATE;ctx.fillRect(ix-fs*.4,iy-fs*.4,iw+fs*.8,ih+(o.full?fs*2.1:fs*.8))}
+      if(!isClr(o.bg)){ctx.globalAlpha=.8;ctx.fillStyle=PLATE;ctx.fillRect(ix-fs*.4,iy-fs*.4,iw+fs*.8,ih+(o.full?fs*2.1:fs*.8))}
       ctx.globalAlpha=.55;ctx.strokeStyle=INK;ctx.lineWidth=Math.max(1,o.pr*.8);const c=fs*.6;ctx.beginPath();
       for(const[a,bb]of[[ix,iy],[ix+iw,iy],[ix+iw,iy+ih],[ix,iy+ih]]){const sx=a===ix?1:-1,sy2=bb===iy?1:-1;ctx.moveTo(a,bb+sy2*c);ctx.lineTo(a,bb);ctx.lineTo(a+sx*c,bb)}ctx.stroke();
       drawPlan(ctx,ix+fs*.3,iy+fs*.2,iw-fs*.6,ih-fs*.4,t.setup,o,gcol(t.setup.geometry),!o.full);
       if(o.full){ctx.globalAlpha=.8;ctx.fillStyle=INK;ctx.font=`${fs*.62}px "Space Grotesk",sans-serif`;ctx.textAlign='left';ctx.fillText('FAÇADE · '+setupTxt(t.setup),ix,iy+ih+fs*1.05)}}
     /* legend in the top-right corner, on a dark (or light) plate so lines under it don't confuse it */
     if(b.legend&&o.full){ctx.font=`${fs*.7}px "Space Grotesk",sans-serif`;const pl=st.plan,pw=pl?fs*6.4:0,lh=pl?fs*2.3:fs*1.15,lw=Math.max(...b.legend.map(([,l])=>ctx.measureText(l).width))+fs*2.4+pw,lx=fr.x+fr.w-lw-fs*.8;let y=fr.y+fs*(pl?1.9:1.4);
-      if(o.bg!=='clear'){ctx.globalAlpha=.75;ctx.fillStyle=PLATE;ctx.fillRect(lx-fs*.5,y-fs*.9,lw+fs*.9,b.legend.length*lh+fs*.5)}
+      if(!isClr(o.bg)){ctx.globalAlpha=.75;ctx.fillStyle=PLATE;ctx.fillRect(lx-fs*.5,y-fs*.9,lw+fs*.9,b.legend.length*lh+fs*.5)}
       for(const[c0,l,su]of b.legend){const c=vis(c0);ctx.globalAlpha=1;ctx.strokeStyle=c;ctx.lineWidth=Math.max(1.5,2*o.pr);ctx.beginPath();ctx.moveTo(lx,y);ctx.lineTo(lx+fs*1.4,y);ctx.stroke();
         if(pl&&su)drawPlan(ctx,lx+fs*1.8,y-fs*1,pw-fs*.6,fs*2,su,o,c,true);
         ctx.fillStyle=lt?'#222':'#e6e5e0';ctx.globalAlpha=1;ctx.textAlign='left';ctx.fillText(l,lx+fs*1.9+pw,y+fs*.25);y+=lh}}}
@@ -766,7 +768,7 @@ document.addEventListener('mouseover',e=>{const el=on&&e.target.closest&&e.targe
 
 let bigOut={},markDrag=null,noteDrag=null,labelDrag=null,linkDrag=null,armLink=null,selLink=null,armPin=false,hoverPin=null,pinDrag=null,armNote=false,driftT=0,on=false,big=null,drag=null,dirty=true,lastSpin=0;
 const view=makeView([0,0,10],[0,0,0]);
-const scr=()=>st.bg==='clear'?'black':st.bg;   /* on screen: the picture's background (black stands in for transparent) */
+const scr=()=>st.bg==='clear'?'black':st.bg==='clearlt'?'white':st.bg;   /* on screen: the picture's background (black or white stands in for transparent) */
 const dpr=()=>Math.min(2,window.devicePixelRatio||1);
 function layout(){if(!on)return;
   if(!loaded){host.innerHTML='<div class="fd-empty">Loading the saved tests…</div>';return}
@@ -886,7 +888,7 @@ function saveSheet(){const T=shownTests();if(!T.length)return;const cols=Math.mi
   /* each cell 400 px × size, kept under the browser's largest canvas (16,000 px a side) */
   const cell=Math.floor(Math.min(400*st.scale,15000/cols,15000/rows)),gap=Math.round(cell*.02),k=cell/400*Math.max(1,st.scale/2);
   const cv=document.createElement('canvas');cv.width=cols*cell+(cols-1)*gap;cv.height=rows*cell+(rows-1)*gap;const g=cv.getContext('2d');
-  if(st.bg!=='clear'){g.fillStyle=BGC[st.bg]||'#000';g.fillRect(0,0,cv.width,cv.height)}
+  if(!isClr(st.bg)){g.fillStyle=BGC[st.bg]||'#000';g.fillRect(0,0,cv.width,cv.height)}
   const one=document.createElement('canvas');one.width=one.height=cell;
   T.forEach((t,i)=>{draw(one.getContext('2d'),cell,cell,t,{pr:k,bg:st.bg,axes:st.axes});g.drawImage(one,(i%cols)*(cell+gap),Math.floor(i/cols)*(cell+gap))});
   download(cv,`findings-sheet-${st.map}-${st.bg}-${st.scale}x-${stamp()}.png`)}
@@ -1103,7 +1105,7 @@ function builderPanel(){const c=st.chart,{recs,skip}=buildChart(),sel=(id,val,op
   <h3>Picture</h3>
   <div class="fd-chips"><small>Colours</small>${chip('th','brand','Export palette',st.theme!=='site','Blue #19398E, light blue #7A90C4 and orange #D97B42, with accents made from them: tones run blue → orange, middle receiver light blue, far receiver orange.')}${chip('th','site','Site colours',st.theme==='site','The colours used on the rest of the site.')}<span class="fd-pal">${['#0E2463','#19398E','#4A64A9','#7A90C4','#B9C6E3','#F0B48C','#D97B42','#A85524'].map(c=>`<i style="background:${c}"></i>`).join('')}</span></div>
   ${colourEditor()}
-  <div class="fd-chips"><small>Background</small>${chip('bg','black','Black',st.bg==='black','')}${chip('bg','white','White',st.bg==='white','')}${chip('bg','clear','Transparent',st.bg==='clear','For laying over other images.')}${[['blue','Blue','#19398E'],['lightblue','Light blue','#7A90C4'],['orange','Orange','#D97B42']].map(([k,l,c])=>`<button data-bg="${k}" aria-pressed="${st.bg===k}" class="fd-bgc" style="--c:${c}" ${tt(l+' background','The palette colour behind the picture; text, grid and icons turn white, and a line too close to it is drawn white.')}>${l}</button>`).join('')}</div>
+  <div class="fd-chips"><small>Background</small>${chip('bg','black','Black',st.bg==='black','')}${chip('bg','white','White',st.bg==='white','')}${chip('bg','clear','Transparent · for dark',st.bg==='clear','No background, made to lay over black or dark images: white text, glowing lines (screen or add blend mode works best).')}${chip('bg','clearlt','Transparent · for light',st.bg==='clearlt','No background, made to lay over white or light images: dark ink text and grid, lines darkened as on white.')}${[['blue','Blue','#19398E'],['lightblue','Light blue','#7A90C4'],['orange','Orange','#D97B42']].map(([k,l,c])=>`<button data-bg="${k}" aria-pressed="${st.bg===k}" class="fd-bgc" style="--c:${c}" ${tt(l+' background','The palette colour behind the picture; text, grid and icons turn white, and a line too close to it is drawn white.')}>${l}</button>`).join('')}</div>
   <div class="fd-chips"><small>Shape</small>${[['screen','As on screen'],['16:9','16:9'],['4:3','4:3'],['3:2','3:2'],['1:1','Square 1:1'],['4:5','Portrait 4:5']].map(([k,l])=>chip('ratio',k,l,st.ratio===k,k==='screen'?'The shape of the space on screen.':'Saved pictures (and the plot on screen) in this shape.')).join('')}</div>
   <div class="fd-chips"><small>Size</small>${[1,2,4].map(k=>chip('sc',k,k+'×',st.scale===k,'')).join('')}</div>
   <div class="fd-save"><button class="pri" id="fd-one">Save picture (PNG)</button></div>
@@ -1195,7 +1197,7 @@ function text0(){if(st.ui==='build'){builderPanel();return}const T=shownTests(),
   <h3>Picture</h3>
   <div class="fd-chips"><small>Colours</small>${chip('th','brand','Export palette',st.theme!=='site','Blue #19398E, light blue #7A90C4 and orange #D97B42, with accents made from them: tones run blue → orange, middle receiver light blue, far receiver orange.')}${chip('th','site','Site colours',st.theme==='site','The colours used on the rest of the site.')}<span class="fd-pal">${['#0E2463','#19398E','#4A64A9','#7A90C4','#B9C6E3','#F0B48C','#D97B42','#A85524'].map(c=>`<i style="background:${c}"></i>`).join('')}</span></div>
   ${colourEditor()}
-  <div class="fd-chips"><small>Background</small>${chip('bg','black','Black',st.bg==='black','Saved on black, like the screen.')}${chip('bg','white','White',st.bg==='white','Dark ink lines and mist on white, for print and light layouts. The screen shows it too.')}${chip('bg','clear','Transparent',st.bg==='clear','Saved with no background: only the lines and smoke, to lay over other images (screen or add blend mode works best).')}${[['blue','Blue','#19398E'],['lightblue','Light blue','#7A90C4'],['orange','Orange','#D97B42']].map(([k,l,c])=>`<button data-bg="${k}" aria-pressed="${st.bg===k}" class="fd-bgc" style="--c:${c}" ${tt(l+' background','The palette colour behind the picture; text, grid and icons turn white, and a line too close to it is drawn white.')}>${l}</button>`).join('')}</div>
+  <div class="fd-chips"><small>Background</small>${chip('bg','black','Black',st.bg==='black','Saved on black, like the screen.')}${chip('bg','white','White',st.bg==='white','Dark ink lines and mist on white, for print and light layouts. The screen shows it too.')}${chip('bg','clear','Transparent · for dark',st.bg==='clear','No background, made to lay over black or dark images: white text, glowing lines (screen or add blend mode works best).')}${chip('bg','clearlt','Transparent · for light',st.bg==='clearlt','No background, made to lay over white or light images: dark ink text and grid, lines darkened as on white.')}${[['blue','Blue','#19398E'],['lightblue','Light blue','#7A90C4'],['orange','Orange','#D97B42']].map(([k,l,c])=>`<button data-bg="${k}" aria-pressed="${st.bg===k}" class="fd-bgc" style="--c:${c}" ${tt(l+' background','The palette colour behind the picture; text, grid and icons turn white, and a line too close to it is drawn white.')}>${l}</button>`).join('')}</div>
   <div class="fd-chips"><small>Shape</small>${[['screen','As on screen'],['16:9','16:9'],['4:3','4:3'],['3:2','3:2'],['1:1','Square 1:1'],['4:5','Portrait 4:5']].map(([k,l])=>chip('ratio',k,l,st.ratio===k,k==='screen'?'The shape of the space on screen.':'Saved pictures (and the plot on screen) in this shape.')).join('')}</div>
   <div class="fd-chips"><small>Size</small>${[1,2,4].map(k=>chip('sc',k,k+'×',st.scale===k,k===1?'Same size as on screen.':k+'× the size on screen, for print. A big sheet is kept under 15,000 px a side.')).join('')}</div>
   <div class="fd-save">${big!=null||st.layout==='overlay'||isAgg()?`<button class="pri" id="fd-one" ${tt('Save this view','A PNG of the open test (or the overlay), at the angle you turned it to.')}>Save this view</button>`:''}<button id="fd-sheet" ${T.length?'':'disabled'} ${tt('Save sheet','A PNG of every shown test side by side, in the columns above.')}>Save sheet · ${T.length}</button></div>
