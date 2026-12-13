@@ -243,9 +243,9 @@ function rangesFor(b){if(!st.same||b.merged)return b.rng;   /* the overlay alrea
   for(const a of['x','y','z'])r[a]=[Math.min(...all.map(x=>x.rng[a][0])),Math.max(...all.map(x=>x.rng[a][1]))];return r}
 
 /* ---------------------------------------------------------------- overlay: the shown tests in one plot, a colour per
-   façade (or material, or test), the far receiver a lighter, whiter shade; drawn as one pseudo test */
+   façade (or material, or test), the middle receiver a lighter, whiter shade; drawn as one pseudo test */
 const MATCOL={plastic:'#35D8D0',foam:'#FFD45E',fabric:'#FF4F8B','':'#C9C4B8'};
-/* the far receiver: the same colour, mixed halfway to white */
+/* the middle receiver: the same colour, mixed halfway to white (the far receiver keeps the full colour) */
 const tint=(h,k)=>'#'+[1,3,5].map(i=>{const v=parseInt(h.slice(i,i+2),16);return Math.round(v+(255-v)*k).toString(16).padStart(2,'0')}).join('');
 const FARMIX=.5;
 const shade=(h,k)=>'#'+[1,3,5].map(i=>Math.round(parseInt(h.slice(i,i+2),16)*k).toString(16).padStart(2,'0')).join('');
@@ -271,8 +271,8 @@ function buildAgg(){const by=AGG[st.map],T=shownTests(),red=st.measure==='red',a
   const ks=keysAll.sort(byHz),zc=(ks.length-1)/2,both=st.mics.length>1,strands=[];
   const kt=k=>T.find(t=>keysOf(t).includes(k))||T[0];
   ks.forEach((k,zi)=>st.mics.forEach(m=>{let cur=null;groups.forEach((g,xi)=>{const a=acc.get(g+'§'+k+'§'+m);if(!a){cur=null;return}if(!cur){cur=[];strands.push(cur)}
-    const c=keyCol(k);cur.push([X(g,xi),mean(a),zi,m==='far'&&both?tint(c,FARMIX):c,{k,mic:m,g}])})}));
-  /* one mean line per receiver (middle grey, far white: lighter = far), never the two mixed */
+    const c=keyCol(k);cur.push([X(g,xi),mean(a),zi,m==='mid'&&both?tint(c,FARMIX):c,{k,mic:m,g}])})}));
+  /* one mean line per receiver (far white, middle a softer grey), never the two mixed */
   const MN={mid:'middle',far:'far'},autos=[];
   for(const m of st.mics){const col=m==='far'||!both?'#F2F1EC':'#A9A8A4',G=groups.filter(g=>[...acc.keys()].some(id=>id.startsWith(g+'§')&&id.endsWith('§'+m)));
     strands.push(G.map(g=>[X(g,groups.indexOf(g)),gmean(g,m),zc,col,{g,mic:m}]));
@@ -280,7 +280,7 @@ function buildAgg(){const by=AGG[st.map],T=shownTests(),red=st.measure==='red',a
   const rng=ranges(strands.flat());rng.x=by==='gap'?[X(groups[0]),X(groups[groups.length-1])]:[0,groups.length-1];rng.z=ks.length>1?[0,ks.length-1]:[-1,1];if(red)rng.y=[Math.min(0,rng.y[0]),Math.max(21,rng.y[1])];rng.y[1]+=(rng.y[1]-rng.y[0])*.35;   /* room above for the title and labels */
   return{merged:true,cat:true,xvar:by,xk:groups,strands,rng,autos,find:()=>null,markTxt:()=>'',xl:groups.map(gname),xt:by==='gap'?groups.map(g=>[X(g),gname(g)]):null,zlab:ks.map(k=>keyName(kt(k),k)),bands:red?[0,20,40,60]:null,
     ax:{x:by==='gap'?'GAP BETWEEN PODS':by==='setup'?'FAÇADE · MATERIAL, '+(red?'BEST FIRST':'QUIETEST FIRST'):'FAÇADE',y:red?'REDUCTION vs BARE dB':'dB ABOVE BG',z:'TONE'},
-    legend:ks.map(k=>[keyCol(k),keyName(kt(k),k)]).concat(st.mics.map(m=>[m==='far'||!both?'#F2F1EC':'#A9A8A4','mean of all tones · '+MN[m]+' receiver'])).concat(both?[['#D8D7D2','lighter = far receiver']]:[])}}
+    legend:ks.map(k=>[keyCol(k),keyName(kt(k),k)]).concat(st.mics.map(m=>[m==='far'||!both?'#F2F1EC':'#A9A8A4','mean of all tones · '+MN[m]+' receiver'])).concat(both?[['#D8D7D2','lighter = middle receiver']]:[])}}
 /* ---------------------------------------------------------------- chart builder: you pick everything, nothing is hidden.
    One measurement (Y), one receiver, one variable across (X), optionally a line per value of a second variable, and filters.
    Each point is the plain average of the readings that match it (every round of every matching test); n is shown with it */
@@ -367,7 +367,7 @@ function overlayT(){if(st.ui==='build'){const{b}=buildChart();return{id:0,_merge
   /* with Z = façade, every test sits at its façade's depth; the layer's mean curve per series (receiver, or tone in Down the corridor) joins the next layer's */
   const lay=new Map();
   parts.forEach(({t,b},i)=>{const[c,l]=ocol(t,i);if(!legend.has(l))legend.set(l,{c,su:st.ocol==='material'?null:t.setup});const zi=byF?layers.findIndex(g=>g[0]===t.setup.geometry):0;
-    for(const S of b.strands){const N=S.map(p=>[p[0],p[1],byF?zi:p[2],p[4]&&p[4].mic==='far'?tint(c,FARMIX):c,p[4]]);N.closed=S.closed;strands.push(N);
+    for(const S of b.strands){const N=S.map(p=>[p[0],p[1],byF?zi:p[2],p[4]&&p[4].mic==='mid'&&st.mics.length>1&&st.map!=='decay'?tint(c,FARMIX):c,p[4]]);N.closed=S.closed;strands.push(N);
       if(byF)for(const p of N){const sk=st.map==='decay'?p[4].k:p[4].mic,ok=st.map==='sweep'?p[0]:st.map==='decay'?p[4].mic:p[4].k;
         const L=lay.get(zi)||new Map();lay.set(zi,L);const S2=L.get(sk)||{col:p[3],closed:S.closed,pts:new Map()};L.set(sk,S2);
         const q=S2.pts.get(ok)||{x:0,y:0,n:0};q.x+=p[0];q.y+=p[1];q.n++;S2.pts.set(ok,q)}}});
@@ -382,7 +382,7 @@ function overlayT(){if(st.ui==='build'){const{b}=buildChart();return{id:0,_merge
           const line=(S,z)=>keys.map(k=>{const q=S.pts.get(k);return[q.x/q.n,q.y/q.n,z,S.col]});surf.push({A:line(a,zi),B:line(c,zi+1),closed:a.closed})}}}
     b={merged:true,strands,rng,ax:f.ax,autos:[],find:()=>null,markTxt:()=>'',polar:f.polar?{...f.polar,n:Math.max(...parts.map(x=>x.b.polar.n)),labels:parts.reduce((a,x)=>x.b.polar.n>a.length?x.b.polar.labels:a,[]),keys:parts.reduce((a,x)=>x.b.polar.n>a.length?x.b.polar.keys:a,[]),ang:i=>Math.PI/2-i/Math.max(...parts.map(x=>x.b.polar.n))*2*Math.PI}:null,
       xl:parts.reduce((a,x)=>x.b.xl&&x.b.xl.length>(a||[]).length?x.b.xl:a,null),xk:parts.reduce((a,x)=>x.b.xk&&x.b.xk.length>(a||[]).length?x.b.xk:a,null),xvar:f.xvar,xt:f.xt||null,zl:parts.reduce((a,x)=>x.b.zl&&x.b.zl.length>(a||[]).length?x.b.zl:a,null),
-      legend:[...legend].map(([l,v])=>[v.c,l,v.su]).concat(both?[['#D8D7D2','lighter = far receiver']]:[]),surf,zlab}
+      legend:[...legend].map(([l,v])=>[v.c,l,v.su]).concat(both?[['#D8D7D2','lighter = middle receiver']]:[]),surf,zlab}
     if(byF)b.ax={...b.ax,z:'FAÇADE'}}
   return{id:0,_merged:b,_title:st.gname||'Overlay',_desc:st.gname?st.gdesc:'',_sub:T.length+' tests · '+{facade:'colour by façade',material:'colour by material',test:'colour by test'}[st.ocol],setup:{geometry:'bare',gap:0},rows:[],readings:[]}}
 const ovMode=()=>big==null&&(st.layout==='overlay'||isAgg()||st.ui==='build');
@@ -1160,7 +1160,7 @@ function text0(){if(st.ui==='build'){builderPanel();return}const T=shownTests(),
   <button id="fd-gsave" ${tt('Save graph','Keeps the current view, tests, tones, receivers, compare mode, look and angle under this name. Same name = replaced.')}>Save graph</button><span id="fd-gmsg"></span></div>
   <div class="row" id="fd-map">${chip('map','phase','Phase portrait',ph,'X = middle receiver dB, Y = far receiver dB, Z = time, from the live readings (about 8 a second). A façade that takes more sound out pulls the loops down and in.')}${chip('map','sweep','Frequency sweep',st.map==='sweep','X = tone (or sound), Y = the measured level, Z = round. One line per round and receiver.')}${chip('map','decay','Down the corridor',st.map==='decay','X = distance from the speaker (middle receiver 20.5 cm, far 41.5 cm), Y = the level, one line per tone. The slope is the drop: a steep line is a tone that fades fast along the corridor.')}${chip('map','rings','Spectrum rings',st.map==='rings','Angle = tone (the first at the top, clockwise), radius = the level, Z = round. One closed ring per round and receiver: a façade that takes out more makes a smaller ring, and the gap between the middle and far rings is the drop.')}</div>
   <div class="fd-chips"><small>Focus · all tests on one chart</small>${chip('map','byfacade','Across façades',st.map==='byfacade','X = façade, Y = reduction vs bare (or level), Z = tone. Averaged over the tests of each façade. With reduction, dashed lines mark the sound matrix\'s 20 dB steps: one step = one layer quieter.')}${chip('map','bysetup','Façade ranking',st.map==='bysetup','Every façade + material, ranked best first (by the mean over the tones and the receivers shown). One line per tone: where a tone\'s line is highest is the best choice against that kind of noise.')}${chip('map','bygap','Across gaps',st.map==='bygap','X = the gap between the pods (spacers), Y = the level, Z = tone. Averaged over the façades shown: pick one under Tests to see it alone.')}</div>
-  ${isAgg()?'':`<div class="fd-chips"><small>Compare</small>${chip('lay','sheet','Sheet',st.layout==='sheet','One small plot per test, side by side.')}${chip('lay','overlay','Overlay',st.layout==='overlay','All shown tests in one plot, a colour each (by façade, material or test), with a legend. The far receiver is a lighter, whiter shade.')}</div>
+  ${isAgg()?'':`<div class="fd-chips"><small>Compare</small>${chip('lay','sheet','Sheet',st.layout==='sheet','One small plot per test, side by side.')}${chip('lay','overlay','Overlay',st.layout==='overlay','All shown tests in one plot, a colour each (by façade, material or test), with a legend. The middle receiver is a lighter, whiter shade.')}</div>
   ${st.layout==='overlay'?`<div class="fd-chips"><small>Overlay colour</small>${chip('oc','facade','By façade',st.ocol==='facade','One colour per façade.')}${chip('oc','material','By material',st.ocol==='material','One colour per material.')}${chip('oc','test','By test',st.ocol==='test','One colour per test.')}</div>${ph?'':`<div class="fd-chips"><small>Z (depth)</small>${chip('oz','facade','Façade',st.oz==='facade','Each façade at its own depth (bare, straight, zigzag, concave, convex, wave), with the mist joining neighbouring layers into one landscape. Valleys = façades that take more sound out.')}${chip('oz','round','Round',st.oz==='round','The rounds of each test in depth (repeats of the same measurement, so they nearly overlap).')}</div>`}`:''}`}
   <p style="font-size:12.5px;color:#8d8c92">${isAgg()?{byfacade:'X façade · Y ',bysetup:'X façade + material, best first · Y ',bygap:'X gap between the pods · Y '}[st.map]+(st.measure==='red'?'reduction vs bare, with the 20 dB steps between matrix layers':'dB above the background')+' · Z tone. White line = mean of all tones'+(st.mics.length>1?', one per receiver (far = white, middle = grey)':'')+'.':ph?'X middle receiver · Y far receiver · Z time. The trace runs through every tone as the test played it.':st.map==='decay'?'X distance from the speaker · Y '+(st.measure==='red'?'reduction vs bare':'dB above the background')+' · Z round. One line per tone: steeper = bigger drop along the corridor.'+(st.colour==='white'?' Tip: Colour by tone tells the lines apart.':''):st.map==='rings'?'Angle tone · radius '+(st.measure==='red'?'reduction vs bare (centre = 20 dB louder than bare)':'dB above the background (centre = 0)')+' · Z round. Bigger ring = louder.':'X tone · Y '+(st.measure==='red'?'reduction vs bare (positive = quieter)':'dB above the background')+' · Z round.'}</p>
   ${ph?'':`<div class="row" id="fd-meas">${chip('meas','above','Above background',st.measure==='above','dB the receiver heard above the room with the speaker silent.')}${chip('meas','red','Reduction vs reference',st.measure==='red','Reference level − this level. The reference: the bare test at 15 cm for straight façades; a bare test at the same spacers for the others, or the straight plastic test at the same spacers if there is no bare one. Positive = less sound got through.')}</div>`}
