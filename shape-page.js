@@ -1549,12 +1549,17 @@ const cluMats={env:new THREE.LineBasicMaterial({color:0x77767A,transparent:true,
 /* the cluster's surfaces for the sound simulation (cluster-sound.js): each unit's skins by skin key (each shared face once)
    and its floor slabs; frame units, like the drawing. Faces without a skin are left out: open frames let sound through */
 function acousticParts(){const out=[];
-  for(const u of st.clu.units)withUnit(u,()=>{wallCache=new Map();const by={},seen=new Set();
-    st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>{if(!f.skin||!SKINS[f.skin]||f.tw)return;const k=sig(f.v);if(seen.has(k))return;seen.add(k);(by[f.skin]=by[f.skin]||[]).push([ci,fi])}));
-    for(const[k,list]of Object.entries(by))out.push({skin:k,geo:skinGeo(list,1)});
+  st.clu.units.forEach((u,ui)=>withUnit(u,()=>{wallCache=new Map();const seen=new Set();   /* one part per skinned face, so sound on the skins can be shown face by face */
+    st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>{if(!f.skin||!SKINS[f.skin]||f.tw)return;const k=sig(f.v);if(seen.has(k))return;seen.add(k);out.push({skin:f.skin,unit:ui,geo:skinGeo([[ci,fi]],1)})}));
     for(const it of st.items){if(it.type!=='floor')continue;const r=floorRing(it,it.z);if(!r)continue;const pos=[];
-      r.R.forEach((p,k)=>{const q=r.R[(k+1)%r.R.length];pos.push(T([r.c[0],r.c[1],it.z]),T([p[0],p[1],it.z]),T([q[0],q[1],it.z]))});out.push({skin:'floor',geo:new THREE.BufferGeometry().setFromPoints(pos)})}});
+      r.R.forEach((p,k)=>{const q=r.R[(k+1)%r.R.length];pos.push(T([r.c[0],r.c[1],it.z]),T([p[0],p[1],it.z]),T([q[0],q[1],it.z]))});out.push({skin:'floor',unit:ui,floor:true,geo:new THREE.BufferGeometry().setFromPoints(pos)})}}));
   wallCache=new Map();return out}
+/* for the sound visuals: every home (cell) of every pod with its middle (m) and a listening radius; each pod's faces as one
+   shell (frame units) to tint; each pod's plan points (m) for its footprint */
+function cluHomes(){const out=[];st.clu.units.forEach((u,ui)=>withUnit(u,()=>st.C.forEach((c,ci)=>{const vs=[...new Set(c.F.flatMap(f=>f.v))].map(i=>st.V[i]);if(!vs.length)return;
+  const m=[0,1,2].map(a=>vs.reduce((s2,v)=>s2+v[a],0)/vs.length),r=Math.max(.6,Math.min(1.6,Math.min(...vs.map(v=>Math.hypot(v[0]-m[0],v[1]-m[1],v[2]-m[2])))*.6));out.push({unit:ui,cell:ci,p:m,r})})));return out}
+function cluShells(){return st.clu.units.map((u,ui)=>withUnit(u,()=>{const all=[];st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>all.push([ci,fi])));return{unit:ui,geo:fan(all)}}))}
+function cluFootprints(){return st.clu.units.map(u=>withUnit(u,()=>st.V.map(v=>[v[0],v[1]])))}
 function drawCluster(){const C=st.clu;if(!C.units.length)return;const poleM=[],nodeM=[],typed={},o3=new THREE.Object3D(),up=new THREE.Vector3(0,1,0);
   for(const u of C.units)withUnit(u,()=>{if(st.show.poles)for(const e of edges()){const a=T(st.V[e.a]),b=T(st.V[e.b]),d=b.clone().sub(a);o3.position.copy(a).add(b).multiplyScalar(.5);o3.quaternion.setFromUnitVectors(up,d.clone().normalize());o3.scale.set(1,d.length(),1);o3.updateMatrix();poleM.push(o3.matrix.clone())}
     const jl=u.type&&PODS[u.type]?(typed[u.type]=typed[u.type]||[]):nodeM;if(st.show.joints)for(const p of st.V){o3.position.copy(T(p));o3.quaternion.identity();o3.scale.set(1,1,1);o3.updateMatrix();jl.push(o3.matrix.clone())}
@@ -1632,10 +1637,10 @@ function addCluster(p,z=0){const SU=srcUnits();if(!SU.length)return'Make a clust
 /* ---------------------------------------------------------------- page */
 if(!st.V.length||!st.C.length)newCell();
 /* sound in the cluster (cluster-sound.js) */
-SND=window.ClusterSound?ClusterSound.attach({st,THREE,K,view,canvas,SKINS,FX,acousticParts,save,redraw:()=>draw()}):null;
+SND=window.ClusterSound?ClusterSound.attach({st,THREE,K,view,canvas,SKINS,FX,acousticParts,cluHomes,cluShells,cluFootprints,save,redraw:()=>draw()}):null;
 PAGES.shape={view,drag,
   /* read-only peek for scripted checks: the state, and metres → frame units */
-  api:{state:()=>st,K:()=>K,sound:()=>SND&&SND.results()},
+  api:{state:()=>st,K:()=>K,sound:()=>SND&&SND.results(),soundPods:()=>SND&&SND.pods(),soundEchoes:()=>SND&&SND.echoes()},
   show(){shown=true;draw();text();setView(st.vmode);applyStyle();if(!st.tutDone&&tutI<0)tut(0)},
   hide(){shown=false;if(SND)SND.stop();tutBox.hidden=true;tutI=-1;ctxGroup.visible=false;selJ=null;ptt.hidden=true;tip.hidden=true;hudB.textContent='';renderer.clippingPlanes=[];view.scene.background=null;document.body.classList.remove('vb-white');dimSvg.innerHTML='';if(dragging){dragging=null;view.controls.enabled=true}},
   trackers(){return[]},
