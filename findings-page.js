@@ -494,13 +494,13 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
     const cyw=Math.cos(cam.yaw),syw=Math.sin(cam.yaw),cp=Math.cos(cam.pitch),sp=Math.sin(cam.pitch),XS=!b.polar&&fr.w>fr.h*1.15?1.35:1;
     /* a flat, front-on chart sits in the space left once the Y numbers and title (left), the title block (top) and the X names (below) have room */
     const FLAT=o.full&&o.axes&&!b.polar&&st.depth===0&&Math.abs(cam.yaw)<.01&&Math.abs(cam.pitch)<.01,
-      TP=FLAT?fs*(2.9+subLines(t)*.95):0,IN=FLAT?{x:fr.x+fs*4.4,y:fr.y+TP,w:fr.w-fs*5.4,h:fr.h-TP-fs*((b.cat||b.xvar)&&st.xlab!=='text'?5.6:2.6)}:fr,cx=IN.x+IN.w/2,cy=IN.y+IN.h/2;
+      TP=FLAT?fs*(2.9+subLines(t)*.95):0,IN=FLAT?{x:fr.x+fs*4.4,y:fr.y+TP,w:fr.w-fs*5.4,h:fr.h-TP-fs*((b.cat||b.xvar)&&(st.xlab==='slant'||st.xlab==='icon')?5.6:2.6)}:fr,cx=IN.x+IN.w/2,cy=IN.y+IN.h/2;
     const raw=(x,y,z)=>{x*=XS;const x1=x*cyw+z*syw,z1=-x*syw+z*cyw,y1=y*cp-z1*sp,z2=y*sp+z1*cp,k=3.4/(3.4+z2);return[x1*k,y1*k]};
     let ex=.1,ey=.1;for(const a of[-1,1])for(const c of[-1,1])for(const d of[-1,1]){const q=raw(a,c,d*st.depth);ex=Math.max(ex,Math.abs(q[0]));ey=Math.max(ey,Math.abs(q[1]))}
-    const R=FLAT?Math.min(IN.w*.5/ex,IN.h*.5/ey)*(cam.zoom||1):(b.polar&&st.xlab==='icon'&&o.full?.82:1)*Math.min(fr.w*(o.full?.45:.46)/ex,fr.h*(o.full?((b.cat||b.xvar)&&st.xlab!=='text'?.36:.43):.46)/ey)*(cam.zoom||1);
+    const R=FLAT?Math.min(IN.w*.5/ex,IN.h*.5/ey)*(cam.zoom||1):(b.polar&&st.xlab==='icon'&&o.full?.82:1)*Math.min(fr.w*(o.full?.45:.46)/ex,fr.h*(o.full?((b.cat||b.xvar)&&(st.xlab==='slant'||st.xlab==='icon')?.36:.43):.46)/ey)*(cam.zoom||1);
     /* "fill the frame": a flat, front-on chart stretched edge to edge, leaving room for the title and the numbers on the border */
     const FILL=st.gfill&&!b.polar&&st.depth===0&&Math.abs(cam.yaw)<.01&&Math.abs(cam.pitch)<.01;
-    const sl=FILL?subLines(t):0,fx0=fr.x+fs*4.2,fx1=fr.x+fr.w-fs*((b.cat||b.xvar)&&st.xlab!=='text'?2.8:1.2),fy0=fr.y+fs*(2.9+sl*.95),fy1=fr.y+fr.h-fs*(b.cat||b.xvar?(st.xlab==='text'?2.6:st.xlab==='slant'?5.4:6):2.6);
+    const sl=FILL?subLines(t):0,fx0=fr.x+fs*4.2,fx1=fr.x+fr.w-fs*((b.cat||b.xvar)&&(st.xlab==='slant'||st.xlab==='icon')?2.8:1.2),fy0=fr.y+fs*(2.9+sl*.95),fy1=fr.y+fr.h-fs*(b.cat||b.xvar?(st.xlab==='text'?2.6:st.xlab==='slant'?5.4:6):2.6);
     const P=FILL?([x,y,z,c])=>[(fx0+fx1)/2+x*(fx1-fx0)/2,(fy0+fy1)/2-y*(fy1-fy0)/2,.7,c]:([x,y,z,c])=>{x*=XS;const x1=x*cyw+z*syw,z1=-x*syw+z*cyw,y1=y*cp-z1*sp,z2=y*sp+z1*cp,k=3.4/(3.4+z2);return[cx+x1*k*R,cy-y1*k*R,Math.max(0,Math.min(1,(1.7-z2)/3.4)),c]};
     const n=b.cat?1:st.map==='phase'?3:14,   /* categories: straight lines, no curve between them */
       L3=b.strands.map(s=>(s.closed?splineC:spline)(s.map(p=>[nx(p[0]),ny(p[1]),nz(p[2]),p[3]]),n)),lines=L3.map(L=>L.map(P));
@@ -528,7 +528,7 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
       if(o.full)gridLabels=()=>{ctx.save();const fz=fs*.62;ctx.font=`${fz}px "Space Grotesk",sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=INK;
         const lab=(a,txt,al)=>{const q=P(a);ctx.globalAlpha=al;ctx.fillText(txt,q[0],q[1])};
         const ic=CB?'#FFFFFF':st.theme==='site'?INK:lt?'#19398E':'#7A90C4';
-        for(let i=0;i<G.n;i++){const a=G.ang(i),k=G.keys?G.keys[i]:null;
+        if(st.xlab!=='none')for(let i=0;i<G.n;i++){const a=G.ang(i),k=G.keys?G.keys[i]:null;
           if(st.xlab==='icon'&&k!=null){const q=P([1.2*Math.cos(a),1.2*Math.sin(a),zb]),drew=drawIcon(ctx,'tone',k,q[0],q[1],fz*3.4,o,ic,ic);
             const ids=String(k).split('+'),sh=drew&&SND_SHORT[ids[0]]?[SND_SHORT[ids[0]],hzTag(k).replace(' · ','')]:[G.labels[i]];
             ctx.save();ctx.globalAlpha=.7;ctx.font=`${fz*.75}px "Space Grotesk",sans-serif`;sh.forEach((l,j)=>ctx.fillText(l,q[0],q[1]+fz*(drew?1.8+j*.9:0)));ctx.restore()}
@@ -570,7 +570,7 @@ function draw(ctx,W,H,t,o){const cam=o.cam||st;ctx.save();ctx.setTransform(1,0,0
         /* x numbers step out past the front edge, z numbers past the side edge, so the shared corner keeps both */
         const zo=D>0?zf*(1+.22/Math.max(D,.2)*.5):0;
         const xm=b.cat||b.xvar?st.xlab||'text':'text';
-        TX.forEach((v,ti)=>{const tx=LX(v);if(xm==='text')return lab([nx(v),yb,zo],tx,.6,D>0?.5:1.3);
+        TX.forEach((v,ti)=>{const tx=LX(v);if(xm==='none')return;if(xm==='text')return lab([nx(v),yb,zo],tx,.6,D>0?.5:1.3);
           const q=P([nx(v),yb,zo]),i=b.xt?b.xt.findIndex(x=>x[0]===v):v,key=b.xk?b.xk[i]:null;
           if(xm==='slant'){ctx.save();ctx.globalAlpha=.75;ctx.translate(q[0],q[1]+fz*1.1);ctx.rotate(-Math.PI/5);ctx.textAlign='right';ctx.textBaseline='middle';ctx.fillText(tx,0,0);ctx.restore();return}
           const ic=CB?'#FFFFFF':st.theme==='site'?INK:lt?'#19398E':'#7A90C4',drew=key!=null&&drawIcon(ctx,b.xvar,key,q[0],q[1]+fz*2.3,fz*4.4,o,ic,ic);   /* icon, with the name small under it */
@@ -1090,7 +1090,7 @@ function builderPanel(){const c=st.chart,{recs,skip}=buildChart(),sel=(id,val,op
    <label>Receiver${sel('cb-rec',c.y==='drop'?'both':(c.x==='receiver'||c.by==='receiver')?'both':c.rec,c.y==='drop'?[['both','Both (middle minus far)']]:(c.x==='receiver'||c.by==='receiver')?[['both','Both (one per line / point)']]:[['far','Far (41.5 cm)'],['mid','Middle (20.5 cm)']],c.y==='drop'||c.x==='receiver'||c.by==='receiver')}</label>
    <label>Across (X)${sel('cb-x',c.x,Object.entries(VARS).filter(([k])=>!(c.y==='drop'&&k==='receiver')))}</label>
    <label>A line per${sel('cb-by',c.by,[['none','Nothing (one line)'],...Object.entries(VARS).filter(([k])=>k!==c.x&&!(c.y==='drop'&&k==='receiver'))])}</label>
-   <div class="fd-chips"><small>X labels</small>${chip('xl','text','Text',st.xlab==='text','Names along the axis.')}${chip('xl','slant','Slanted',st.xlab==='slant','Names tilted so long ones do not run into each other.')}${chip('xl','icon','Icons',st.xlab==='icon','A small drawing per category with the name under it: façade profiles, material swatches, gaps, tone waves, receivers.')}</div>
+   <div class="fd-chips"><small>X labels</small>${chip('xl','text','Text',st.xlab==='text','Names along the axis.')}${chip('xl','slant','Slanted',st.xlab==='slant','Names tilted so long ones do not run into each other.')}${chip('xl','icon','Icons',st.xlab==='icon','A small drawing per category with the name under it: façade profiles, material swatches, gaps, tone waves, receivers.')}${chip('xl','none','Off',st.xlab==='none','No names (and no icons) along the axis or around the ring.')}</div>
    <div class="fd-chips"><small>View</small>${chip('cv','flat','Flat chart',c.view!=='3d','A plain 2D chart, front on.')}${chip('cv','3d','3D',c.view==='3d','Lines set apart in depth, one layer per line; drag to turn.')}${tog('cb-vals','Points',!!c.vals,'Show the points (markers and labels). Off = only the lines.')}${tog('cb-fill','Fill the frame',!!st.gfill,'The grid stretches edge to edge (flat chart only), with the numbers on the border.')}${tog('cb-lbl','Labels',!c.nolabels,'Show the labels above the points. Off = markers only. A single label can still be turned back on in Look of this point.')}</div>
   </div>
   ${pointsBox(recs)}
@@ -1187,7 +1187,7 @@ function text0(){if(st.ui==='build'){builderPanel();return}const T=shownTests(),
   ${sl('fd-hz','Haze',0,1.5,.05,st.haze,'A soft blurred glow behind the trace (the earlier smoke). 0 = off.',v=>(+v).toFixed(2))}
   ${sl('fd-cl','Columns',1,6,1,st.cols,'Tests per row on the sheet (and in the saved sheet).')}
   ${st.map==='rings'?`<div class="row">${tog('fd-ravg','Average the rounds',!!st.ringAvg,'One ring per receiver, the mean over every round, instead of one ring per round.')}</div>`:''}
-  ${isAgg()||st.map==='sweep'||st.map==='decay'||st.map==='rings'?`<div class="fd-chips"><small>${st.map==='rings'?'Ring labels':'X labels'}</small>${chip('xl','text','Text',st.xlab==='text','Names along the axis.')}${chip('xl','slant','Slanted',st.xlab==='slant','Names tilted so long ones do not run into each other.')}${chip('xl','icon','Icons',st.xlab==='icon','A small drawing per category with the name under it: tone waves, receivers, façade profiles, material swatches, gaps.')}</div>`:''}
+  ${isAgg()||st.map==='sweep'||st.map==='decay'||st.map==='rings'?`<div class="fd-chips"><small>${st.map==='rings'?'Ring labels':'X labels'}</small>${chip('xl','text','Text',st.xlab==='text','Names along the axis.')}${chip('xl','slant','Slanted',st.xlab==='slant','Names tilted so long ones do not run into each other.')}${chip('xl','icon','Icons',st.xlab==='icon','A small drawing per category with the name under it: tone waves, receivers, façade profiles, material swatches, gaps.')}${chip('xl','none','Off',st.xlab==='none','No names (and no icons) along the axis or around the ring.')}</div>`:''}
   <div class="fd-chips" id="fd-col"><small>Colour</small>${chip('col','white','White',st.colour==='white','White lines, like a print.')}${chip('col','tone','By tone',st.colour==='tone','Each tone or sound its own colour.')}${ph||st.map==='decay'?'':chip('col','receiver','By receiver',st.colour==='receiver','Middle teal, far pink.')}${chip('col','facade','By façade',st.colour==='facade','The façade colours used on the surface page.')}</div>
   <div class="row">${tog('fd-plan','Façade plan',st.plan,'A small plan of the corridor in the corner of each plot: the test\'s façade on both walls (as on the surface page), the gap, the speaker and both receivers. In the overlay, a plan beside each legend entry.')}${tog('fd-gfill','Fill the frame',!!st.gfill,'A flat, front-on plot stretches edge to edge, with the numbers on the border (Front under Camera, Depth 0).')}${tog('fd-grid','Grid',st.grid,'Metric grid on the back walls of the plot box, with X, Y and Z numbers along the edges (in the big view and saved pictures; the sheet shows the lines only).')}${tog('fd-same','Same scale',st.same,'Every test drawn on the same axes, so sizes can be compared. Off = each test fills its own frame.')}${tog('fd-axes','Axes and labels',st.axes,'The frame, axis names, numbers and test name. Off = the trace alone, also in saved pictures.')}${tog('fd-spin','Turn slowly',st.spin,'Turns the open test slowly (in the big view only).')}${tog('fd-drift','Drift',st.drift,'The dust keeps blowing off the open test (big view only), like the cover.')}<button id="fd-ang" ${tt('Reset angle','Back to the starting view. Turning the big view also turns the sheet, so saved sheets match it.')}>Reset angle</button></div>
   ${gridCtl()}
