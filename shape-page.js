@@ -364,11 +364,11 @@ const slabSel=im({color:0xFF9A4D,emissive:0x552200}),slabWarn=im({color:0xC0392B
 const RAIL=1.1;   /* glass railing height */
 /* a floor: the cell's level cut, minus an opening for a loft. The opening is cut off with a straight edge in a random
    direction (from the floor's seed) and takes the chosen share of the area; the cut edge gets a railing */
-function floorShape(it){const P=section(it.c,it.z);if(P.length<3||!(it.open>0))return{P,edge:null};
+function floorShape(it){const P=section(it.c,it.z);if(P.length<3||!(it.open>0))return{P,edge:null,cut:null};
   const a=rngOf((it.seed||1)*7919)()*Math.PI*2,n=[Math.cos(a),Math.sin(a)],A=area2(P),pr=P.map(p=>p[0]*n[0]+p[1]*n[1]);
   const cut=t=>{const o=[],sd=p=>p[0]*n[0]+p[1]*n[1]-t;for(let k=0;k<P.length;k++){const p=P[k],q=P[(k+1)%P.length],a1=sd(p),b1=sd(q);if(a1<=0)o.push(p);if((a1<=0)!==(b1<=0)){const u=a1/(a1-b1);o.push([p[0]+(q[0]-p[0])*u,p[1]+(q[1]-p[1])*u])}}return o};
   let lo=Math.min(...pr),hi=Math.max(...pr);for(let i=0;i<40;i++){const m=(lo+hi)/2,Q=cut(m);if((Q.length>2?area2(Q):0)<A*(1-it.open))lo=m;else hi=m}
-  const Q=cut(lo),E=Q.filter(p=>Math.abs(p[0]*n[0]+p[1]*n[1]-lo)<1e-6);return{P:Q,edge:E.length>=2?[E[0],E[E.length-1]]:null}}
+  const Q=cut(lo),E=Q.filter(p=>Math.abs(p[0]*n[0]+p[1]*n[1]-lo)<1e-6);return{P:Q,edge:E.length>=2?[E[0],E[E.length-1]]:null,cut:{n,t:lo}}}
 /* clear height under and over a floor in its cell: down to the floor below (or the cell's bottom), up to the floor above
    (or the cell's highest point) */
 function clear(it){if(!st.C[it.c])return{below:0,above:0};const zs=[...new Set(st.C[it.c].F.flatMap(f=>f.v))].map(i=>st.V[i][2]),others=st.items.filter(o=>o!==it&&o.type==='floor'&&o.c===it.c).map(o=>o.z);
@@ -378,25 +378,53 @@ function clear(it){if(!st.C[it.c])return{below:0,above:0};const zs=[...new Set(s
 const cellZ=c=>{if(!st.C[c])return[0,0];const zs=[...new Set(st.C[c].F.flatMap(f=>f.v))].map(i=>st.V[i][2]);return[Math.min(...zs)+.3,Math.max(...zs)-.3]};
 const snapZ=(v,c)=>{const[lo,hi]=cellZ(c);if(!st.snap)return clamp(v,lo,hi);let z=Math.round(v/st.storey)*st.storey;if(z>hi)z-=st.storey;if(z<lo)z+=st.storey;return z<lo||z>hi?clamp(v,lo,hi):z};
 const tight=it=>{const c=clear(it);return c.below<st.minClear||c.above<st.minClear};
-function drawItems(target=g){itemMeshes=[];
+/* the walls a floor meets: every face of the cell as built: its skin (flat, convex, concave or zigzag) where it has one, the
+   frame where it does not. Floors, railings and grass are measured to these by rays, so they reach a convex skin and stop at a
+   concave one. Rebuilt with each drawing */
+const wallHitMat=new THREE.MeshBasicMaterial({side:THREE.DoubleSide}),wRay=new THREE.Raycaster();let wallCache=new Map();
+function wallsOf(c){if(wallCache.has(c))return wallCache.get(c);const C=st.C[c];if(!C)return null;const skinned=[],flat=[];
+  C.F.forEach((f,i)=>{if(f.skin&&SKINS[f.skin]){const tw=f.tw?twinOf(c,i):null;skinned.push(tw||[c,i])}else flat.push(i)});
+  const ms=[];if(skinned.length)ms.push(new THREE.Mesh(skinGeo(skinned,1),wallHitMat));
+  if(flat.length){const pos=[];flat.forEach(i=>{const v=C.F[i].v,c0=centroidOf(v);v.forEach((a,k)=>pos.push(T(c0),T(st.V[a]),T(st.V[v[(k+1)%v.length]])))});ms.push(new THREE.Mesh(new THREE.BufferGeometry().setFromPoints(pos),wallHitMat))}
+  ms.forEach(m=>m.updateMatrixWorld(true));wallCache.set(c,ms);return ms}
+/* metres from p along the level direction d to the first wall of cell c (null if none is hit) */
+function wallDist(c,p,d){const ms=wallsOf(c);if(!ms||!ms.length)return null;wRay.set(new THREE.Vector3(p[0]*K,p[1]*K,p[2]*K),new THREE.Vector3(d[0],d[1],0).normalize());wRay.far=1e5;
+  const h=wRay.intersectObjects(ms,false);return h.length?h[0].distance/K:null}
+/* a floor's outline at height z: rays from its middle to the walls, cut by the opening's straight edge. Same 72 directions
+   at every height, so outlines at two heights pair up point by point */
+const RING=144,GAP=.03;   /* 144 directions; floors stop 3 cm short of the wall so they never show through a skin */
+function floorRing(it,z){const{P,cut}=floorShape(it);if(P.length<3)return null;const cx=P.reduce((a,p)=>a+p[0],0)/P.length,cy=P.reduce((a,p)=>a+p[1],0)/P.length,fr=ccw(section(it.c,z)),R=[];
+  for(let k=0;k<RING;k++){const a=k/RING*Math.PI*2,d=[Math.cos(a),Math.sin(a)];let r=wallDist(it.c,[cx,cy,z],d);
+    if(r==null){const ch=fr.length>=3?chord(fr,[cx,cy],d):null;r=ch?Math.max(0,ch[1]):0}r=Math.max(0,r-GAP);
+    if(cut){const dn=d[0]*cut.n[0]+d[1]*cut.n[1];if(dn>1e-9){const rl=(cut.t-(cx*cut.n[0]+cy*cut.n[1]))/dn;if(rl<r)r=Math.max(0,rl)}}
+    R.push([cx+d[0]*r,cy+d[1]*r])}
+  return{R,c:[cx,cy],cut}}
+/* a slab between two outlines (top at zt, bottom at zb), sides joining them point by point */
+function loftGeo(top,bot,ct,zt,zb){const pos=[],N=top.length;
+  for(let k=0;k<N;k++){const a=top[k],b=top[(k+1)%N],A=bot[k],B=bot[(k+1)%N];
+    pos.push(ct[0],ct[1],zt,a[0],a[1],zt,b[0],b[1],zt, ct[0],ct[1],zb,B[0],B[1],zb,A[0],A[1],zb,
+      a[0],a[1],zt,A[0],A[1],zb,B[0],B[1],zb, a[0],a[1],zt,B[0],B[1],zb,b[0],b[1],zt)}
+  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));geo.computeVertexNormals();return geo}
+function drawItems(target=g){itemMeshes=[];wallCache.forEach(ms=>ms.forEach(m=>m.geometry.dispose()));wallCache=new Map();
   st.items.forEach((it,idx)=>{let g2;if(it.type==='floor'&&!st.show.floors||it.type==='person'&&!st.show.people)return;
     if(it.type==='person'){g2=placed(it.p,it.rot);   /* 1.75 m */
       for(const b of PERSON)g2.add(box(...b.slice(0,3),personMat,...b.slice(3)));
       const hd=new THREE.Mesh(new THREE.IcosahedronGeometry(.11,0),personMat);hd.position.set(0,0,1.62);g2.add(hd)}
     else if(it.type==='tree'){g2=placed(it.p,it.rot);const t=new THREE.Mesh(new THREE.CylinderGeometry(.11,.16,2.4,7),trunkMat);t.rotation.x=Math.PI/2;t.position.z=1.2;g2.add(t);
       TREE.slice(1).forEach(([r,x,y,dz,z],k)=>{const c=new THREE.Mesh(new THREE.IcosahedronGeometry(r,0),k%2?leafMat2:leafMat);c.position.set(x,y,z+dz);g2.add(c)})}
-    else if(it.type==='grass'){const fl=st.items.find(o=>o.type==='floor'&&o.c===it.c&&Math.abs(o.z-it.z)<.01),P0=fl?floorShape(fl).P:section(it.c,it.z+.06),Pt=section(it.c,it.z+.09),P=Pt.length>=3&&P0.length>=3?clipConvex(ccw(P0),ccw(Pt)):P0;if(P.length<3)return;const sh=new THREE.Shape(P.map(q=>new THREE.Vector2(q[0],q[1])));g2=new THREE.Group();g2.scale.setScalar(K);
+    else if(it.type==='grass'){const fl=st.items.find(o=>o.type==='floor'&&o.c===it.c&&Math.abs(o.z-it.z)<.01),pi=fl||{c:it.c,z:it.z+.06,open:0},r0=floorRing(pi,it.z+.02),r1=floorRing(pi,it.z+.1);if(!r0||!r1)return;   /* the narrower of its bottom and top, direction by direction */
+      const P=r0.R.map((p,k)=>{const q=r1.R[k],d0=Math.hypot(p[0]-r0.c[0],p[1]-r0.c[1]),d1=Math.hypot(q[0]-r1.c[0],q[1]-r1.c[1]);return d0<d1?p:q});if(P.length<3)return;const sh=new THREE.Shape(P.map(q=>new THREE.Vector2(q[0],q[1])));g2=new THREE.Group();g2.scale.setScalar(K);
       const m=new THREE.Mesh(new THREE.ExtrudeGeometry(sh,{depth:.08,bevelEnabled:false}),grassMat);m.position.z=it.z+.01;g2.add(m)}
     else if(it.type==='floor'){const{P,edge}=floorShape(it);if(P.length<3)return;
-      /* the walls lean: the slab's underside (SLAB lower) may meet a narrower cell, so the slab is trimmed to fit there too */
-      const Pb=section(it.c,it.z-SLAB),Ps=Pb.length>=3?clipConvex(ccw(P),ccw(Pb)):P;if(Ps.length<3)return;
-      const sh=new THREE.Shape(Ps.map(q=>new THREE.Vector2(q[0],q[1])));
-      g2=new THREE.Group();g2.scale.setScalar(K);const m=new THREE.Mesh(new THREE.ExtrudeGeometry(sh,{depth:SLAB,bevelEnabled:false}),idx===selI?slabSel:tight(it)?slabWarn:slabMat);m.position.z=it.z-SLAB;g2.add(m);
-      if(edge){const[a,b]=edge,L=Math.hypot(b[0]-a[0],b[1]-a[1]),ang=Math.atan2(b[1]-a[1],b[0]-a[0]),mid=[(a[0]+b[0])/2,(a[1]+b[1])/2],d=[(b[0]-a[0])/L,(b[1]-a[1])/L];
+      /* the slab meets the walls as built (skins included) at its top and at its underside, SLAB lower */
+      const rt=floorRing(it,it.z),rb=floorRing(it,it.z-SLAB+.01);if(!rt||!rb)return;
+      g2=new THREE.Group();g2.scale.setScalar(K);const m=new THREE.Mesh(loftGeo(rt.R,rb.R,rt.c,it.z,it.z-SLAB),idx===selI?slabSel:tight(it)?slabWarn:slabMat);g2.add(m);
+      if(edge&&rt.cut){const n=rt.cut.n,mid=[rt.c[0]-n[0]*(rt.c[0]*n[0]+rt.c[1]*n[1]-rt.cut.t),rt.c[1]-n[1]*(rt.c[0]*n[0]+rt.c[1]*n[1]-rt.cut.t)],d=[-n[1],n[0]],ang=Math.atan2(d[1],d[0]),L=1e4;
         /* the railing stays inside the cell: at several heights up to its top, where the cut line is still inside the walls.
            A short cell gets a lower railing; the glass follows the walls (its sides are always inside, the cell being convex) */
         const zt=Math.max(...[...new Set(st.C[it.c].F.flatMap(f=>f.v))].map(i=>st.V[i][2])),H=Math.min(RAIL,zt-it.z-.05),N=6,side=[];
-        if(H>.2){for(let k=0;k<=N;k++){const h=H*k/N,S=section(it.c,it.z+h),c=S.length>=3?chord(S,mid,d):null;if(!c)break;side.push([Math.max(-L/2,c[0]),Math.min(L/2,c[1]),h])}}
+        if(H>.2){for(let k=0;k<=N;k++){const h=H*k/N,z=it.z+h,f1=wallDist(it.c,[mid[0],mid[1],z],d),f0=wallDist(it.c,[mid[0],mid[1],z],[-d[0],-d[1]]);
+          let c=f1!=null&&f0!=null?[-(f0-GAP),f1-GAP]:null;if(!c){const S=section(it.c,z);c=S.length>=3?chord(ccw(S),mid,d):null}if(!c)break;side.push([c[0],c[1],h])}}
         const okS=side.filter(q=>q[1]-q[0]>.1);
         if(okS.length>=2){const r=new THREE.Group();r.position.set(mid[0],mid[1],it.z);r.rotation.z=ang;
           const top=okS[okS.length-1],gl=new THREE.Shape([...okS.map(q=>new THREE.Vector2(q[0],q[2])),...okS.slice().reverse().map(q=>new THREE.Vector2(q[1],q[2]))]);
