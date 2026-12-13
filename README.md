@@ -40,6 +40,7 @@ grid-page.js                "Live grid" page: the 3 x 3 receivers in their real 
 findings-page.js            "Findings" page: saved surface tests as traces, PNG export
 shape-page.js               "Voronoi builder" page: editable 3D Voronoi cells as a steel pole frame with skins
 shape-examples.js           five example units for the Voronoi builder
+cluster-sound.js            Voronoi builder > Cluster > Sound: sound particles traced through the cluster (worker), mist, mics, level map, listening
 site-geometry.js            the site model (from "clean site model.3dm"): block ground, streets, rail, train, existing buildings
 sfx.js                      interface sounds and the Sound button
 recorder.js                 screen recorder

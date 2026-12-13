@@ -46,6 +46,7 @@ const ZIG={period:.6,fold:90};   /* zigzag skins fold every 0.3 m; 90° between 
 const zigDepth=a=>ZIG.period/2/Math.tan((a==null?ZIG.fold:a)*Math.PI/360);
 
 /* ---------------------------------------------------------------- state: joints V, cells C = [{F:[{v:[joint ids], skin}]}] */
+let SND=null;   /* sound in the cluster, attached at the end (cluster-sound.js) */
 const KEY='sound-syntax-voronoi-v2',SKEY='sound-syntax-voronoi-saved-v1',CKEY='sound-syntax-voronoi-clusters-v1',NKEY='sound-syntax-voronoi-networks-v1';
 /* zones (user): each makes its own random clusters from a recipe, pods per type. Defaults are drafts from the user's rules
    (a neighbourhood is Core, Quiet and Collective, with a core for every 6 homes); Commercial is a guess to be corrected */
@@ -516,7 +517,7 @@ function applySel(off){const k=skinKey(st.shape,st.mat);
   draw();renderStats();save()}
 addEventListener('keydown',e=>{if(!shown||e.key!=='Escape')return;if(st.tool==='skin'&&selF.length){selF=[];draw();renderOpts();hint()}if(st.tool==='add'&&selI!=null){selI=null;draw();renderOpts();hint()}});
 
-const cluDrag={down(){return false},move(){},up(){}};
+const cluDrag={down(e){return SND?SND.down(e):false},move(){},up(){}};   /* placing a speaker or mic (cluster-sound.js) */
 const drag={down:e=>(st.mode==='network'?netDrag:st.mode==='cluster'?cluDrag:unitDrag).down(e),move:e=>(st.mode==='network'?netDrag:st.mode==='cluster'?cluDrag:unitDrag).move(e),up:e=>(st.mode==='network'?netDrag:st.mode==='cluster'?cluDrag:unitDrag).up(e)};
 
 /* ---------------------------------------------------------------- panel */
@@ -1545,6 +1546,15 @@ function drawRibbon(target,P,w){const W=(w||1.5)/2,deck=[],rails=[],top=[],idx=[
   target.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(top),routeMats.top))}
 const cluMats={env:new THREE.LineBasicMaterial({color:0x77767A,transparent:true,opacity:.45})};for(const m of Object.values(cluMats))m.shared=true;
 /* the cluster drawn like the network: steel in instanced meshes, skins, floors and people, each following the layer boxes */
+/* the cluster's surfaces for the sound simulation (cluster-sound.js): each unit's skins by skin key (each shared face once)
+   and its floor slabs; frame units, like the drawing. Faces without a skin are left out: open frames let sound through */
+function acousticParts(){const out=[];
+  for(const u of st.clu.units)withUnit(u,()=>{wallCache=new Map();const by={},seen=new Set();
+    st.C.forEach((c,ci)=>c.F.forEach((f,fi)=>{if(!f.skin||!SKINS[f.skin]||f.tw)return;const k=sig(f.v);if(seen.has(k))return;seen.add(k);(by[f.skin]=by[f.skin]||[]).push([ci,fi])}));
+    for(const[k,list]of Object.entries(by))out.push({skin:k,geo:skinGeo(list,1)});
+    for(const it of st.items){if(it.type!=='floor')continue;const r=floorRing(it,it.z);if(!r)continue;const pos=[];
+      r.R.forEach((p,k)=>{const q=r.R[(k+1)%r.R.length];pos.push(T([r.c[0],r.c[1],it.z]),T([p[0],p[1],it.z]),T([q[0],q[1],it.z]))});out.push({skin:'floor',geo:new THREE.BufferGeometry().setFromPoints(pos)})}});
+  wallCache=new Map();return out}
 function drawCluster(){const C=st.clu;if(!C.units.length)return;const poleM=[],nodeM=[],typed={},o3=new THREE.Object3D(),up=new THREE.Vector3(0,1,0);
   for(const u of C.units)withUnit(u,()=>{if(st.show.poles)for(const e of edges()){const a=T(st.V[e.a]),b=T(st.V[e.b]),d=b.clone().sub(a);o3.position.copy(a).add(b).multiplyScalar(.5);o3.quaternion.setFromUnitVectors(up,d.clone().normalize());o3.scale.set(1,d.length(),1);o3.updateMatrix();poleM.push(o3.matrix.clone())}
     const jl=u.type&&PODS[u.type]?(typed[u.type]=typed[u.type]||[]):nodeM;if(st.show.joints)for(const p of st.V){o3.position.copy(T(p));o3.quaternion.identity();o3.scale.set(1,1,1);o3.updateMatrix();jl.push(o3.matrix.clone())}
@@ -1553,7 +1563,8 @@ function drawCluster(){const C=st.clu;if(!C.units.length)return;const poleM=[],n
     drawItems(g);tintUnit(u.type,g)});
   for(const[geo,list,mat]of[[poleGeo,poleM,steel],[nodeGeo,nodeM,steel],...Object.entries(typed).map(([t,l])=>[nodeGeo,l,podJoint(t)])]){if(!list.length)continue;const im=new THREE.InstancedMesh(geo,mat,list.length);list.forEach((m,k)=>im.setMatrixAt(k,m));im.instanceMatrix.needsUpdate=true;g.add(im)}
   itemMeshes=[];if(st.show.paths!==false)drawRoute(g)
-  const L=[];for(const P of dodecaPolys(C.r))P.forEach((a,k)=>L.push(T(a),T(P[(k+1)%P.length])));g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(L),cluMats.env))}
+  const L=[];for(const P of dodecaPolys(C.r))P.forEach((a,k)=>L.push(T(a),T(P[(k+1)%P.length])));g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(L),cluMats.env));
+  if(SND)SND.onDraw(g)}
 function renderClu(){const box=$('vb-clu');if(!box)return;if(st.mode!=='cluster'){box.innerHTML='';return}const C=st.clu,U=C.units,r=C.r||0,all=[...(window.VB_EXAMPLES||[]),...saved];
   const vol=U.reduce((a,u)=>a+withUnit(u,()=>st.C.reduce((s2,c)=>s2+volume(c),0)),0),env=r?7.663*Math.pow(r/(PHI*PHI/(2*Math.sqrt(3-PHI))),3):0;
   const W2=cluWant(),tc=C.typeCounts||{};
@@ -1575,6 +1586,7 @@ function renderClu(){const box=$('vb-clu');if(!box)return;if(st.mode!=='cluster'
     <h3>Pieces: saved shapes</h3><div class="vb-gr">${all.map((e,i)=>{const ex=i<(window.VB_EXAMPLES||[]).length,k=libKey(e,ex),u=thumbs.get(k),t=podOf(e),on=(C.use||{})[e.name]!==false,used=(C.counts||{})[e.name]||0;if(!u&&!thumbQ.some(j=>j.key===k))thumbQ.push({key:k,shape:e});
       return`<div class="vb-card vb-pc${on?'':' off'}" data-use="${esc(e.name)}" role="checkbox" aria-checked="${on}" tabindex="0" data-tt="${esc(e.name)} · ${PODS[t].label}|${on?'Used in the cluster: click to leave it out.':'Left out: click to use it.'}" style="--c:${PODS[t].col}">
         <img data-k="${esc(k)}" alt="${esc(e.name)}" ${u?`src="${u}"`:''}><span class="tick">${on?'✓':''}</span><span class="cnt" style="color:${used?'#6CFFAE':'#77767A'}">${used?'× '+used:'–'}</span><div class="cap">${podDot(t)}<span>${esc(e.name)}</span></div></div>`}).join('')}</div>
+    ${SND?SND.panel():''}
     <p class="vb-hint">A cluster only uses saved shapes. Save your own in Unit → Saved shapes and they appear here. Add the cluster to the plot from Network → Add → "The cluster".</p>`;
   const again=()=>{makeCluster();draw();text();save();autoCentre()};
   box.querySelectorAll('[data-w]').forEach(bt=>bt.onclick=()=>{const t=bt.dataset.w,W3=cluWant(),tot=Object.values(W3).reduce((a,b)=>a+b,0)+(+bt.dataset.d);if(tot>60&&+bt.dataset.d>0)return;W3[t]=clamp((W3[t]||0)+(+bt.dataset.d),0,40);again()});
@@ -1592,7 +1604,8 @@ function renderClu(){const box=$('vb-clu');if(!box)return;if(st.mode!=='cluster'
   if($('vb-zdraft'))$('vb-zdraft').onclick=e=>{e.preventDefault();st.zones[C.zone].want={...ZONES[C.zone].want};again()};
   $('vb-csave').onclick=()=>{if(!U.length)return;const name=$('vb-cname').value.trim()||'Cluster '+(savedClu.length+1);savedClu.push({name,time:new Date().toISOString(),clu:clone(C)});storeClu();renderClu()};
   box.querySelectorAll('[data-cl]').forEach(b=>b.onclick=()=>{const c=savedClu[+b.dataset.cl];if(!c)return;st.clu=clone(c.clu);if(st.clu.route&&!st.clu.route.pieces)delete st.clu.route;draw();text();renderClu();save();autoCentre()});
-  box.querySelectorAll('[data-cdel]').forEach(b=>b.onclick=()=>{savedClu.splice(+b.dataset.cdel,1);storeClu();renderClu()})}
+  box.querySelectorAll('[data-cdel]').forEach(b=>b.onclick=()=>{savedClu.splice(+b.dataset.cdel,1);storeClu();renderClu()});
+  if(SND)SND.wire()}
 /* the cluster on the plot: centred on p, every cell inside the curb, clear of the site and the network */
 /* the cluster the network places: the one in the Cluster tab, or a saved one (Add list 'clu:i') */
 const cluSrc=()=>cluSrc()||/^clu:/.test(st.netSrc||'');
@@ -1618,12 +1631,14 @@ function addCluster(p,z=0){const SU=srcUnits();if(!SU.length)return'Make a clust
 
 /* ---------------------------------------------------------------- page */
 if(!st.V.length||!st.C.length)newCell();
+/* sound in the cluster (cluster-sound.js) */
+SND=window.ClusterSound?ClusterSound.attach({st,THREE,K,view,canvas,SKINS,FX,acousticParts,save,redraw:()=>draw()}):null;
 PAGES.shape={view,drag,
   /* read-only peek for scripted checks: the state, and metres → frame units */
-  api:{state:()=>st,K:()=>K},
+  api:{state:()=>st,K:()=>K,sound:()=>SND&&SND.results()},
   show(){shown=true;draw();text();setView(st.vmode);applyStyle();if(!st.tutDone&&tutI<0)tut(0)},
-  hide(){shown=false;tutBox.hidden=true;tutI=-1;ctxGroup.visible=false;selJ=null;ptt.hidden=true;tip.hidden=true;hudB.textContent='';renderer.clippingPlanes=[];view.scene.background=null;document.body.classList.remove('vb-white');dimSvg.innerHTML='';if(dragging){dragging=null;view.controls.enabled=true}},
+  hide(){shown=false;if(SND)SND.stop();tutBox.hidden=true;tutI=-1;ctxGroup.visible=false;selJ=null;ptt.hidden=true;tip.hidden=true;hudB.textContent='';renderer.clippingPlanes=[];view.scene.background=null;document.body.classList.remove('vb-white');dimSvg.innerHTML='';if(dragging){dragging=null;view.controls.enabled=true}},
   trackers(){return[]},
-  tick(){stepFly();fitOrtho();if(st.mode==='unit')drawDims();else dimSvg.innerHTML=''}};
+  tick(t){stepFly();fitOrtho();if(st.mode==='unit')drawDims();else dimSvg.innerHTML='';if(SND&&st.mode==='cluster')SND.tick(t)}};
 resize();
 })();
