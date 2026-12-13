@@ -342,13 +342,25 @@ function section(c,z){const C=st.C[c];if(!C)return[];const pts=[],seen=new Set()
   for(const p of pts){while(lo.length>1&&cr(lo[lo.length-2],lo[lo.length-1],p)<=0)lo.pop();lo.push(p)}
   for(const p of pts.slice().reverse()){while(hi.length>1&&cr(hi[hi.length-2],hi[hi.length-1],p)<=0)hi.pop();hi.push(p)}
   return lo.slice(0,-1).concat(hi.slice(0,-1))}
+/* the inside of a convex outline P (counter-clockwise, as section() makes it) along the line a + t·d: [t0, t1], or null */
+function chord(P,a,d){let t0=-Infinity,t1=Infinity;
+  for(let k=0;k<P.length;k++){const p=P[k],q=P[(k+1)%P.length],ex=q[0]-p[0],ey=q[1]-p[1],c0=ex*(a[1]-p[1])-ey*(a[0]-p[0]),c1=ex*d[1]-ey*d[0];
+    if(Math.abs(c1)<1e-12){if(c0<-1e-9)return null;continue}const t=-c0/c1;if(c1>0)t0=Math.max(t0,t);else t1=Math.min(t1,t)}
+  return t0<t1?[t0,t1]:null}
+/* a convex outline S cut to fit inside the convex outline C (both counter-clockwise) */
+function clipConvex(S,C){let out=S;
+  for(let k=0;k<C.length&&out.length;k++){const p=C[k],q=C[(k+1)%C.length],sd=x=>(q[0]-p[0])*(x[1]-p[1])-(q[1]-p[1])*(x[0]-p[0]),inp=out;out=[];
+    for(let i=0;i<inp.length;i++){const A=inp[i],B=inp[(i+1)%inp.length],da=sd(A),db=sd(B);if(da>=-1e-9)out.push(A);
+      if((da>=-1e-9)!==(db>=-1e-9)){const u=da/(da-db);out.push([A[0]+(B[0]-A[0])*u,A[1]+(B[1]-A[1])*u])}}}
+  return out}
+const ccw=P=>{let a=0;P.forEach((p,k)=>{const q=P[(k+1)%P.length];a+=p[0]*q[1]-q[0]*p[1]});return a<0?P.slice().reverse():P};
 const area2=P=>{let a=0;P.forEach((p,k)=>{const q=P[(k+1)%P.length];a+=p[0]*q[1]-q[0]*p[1]});return Math.abs(a/2)};
 const box=(w,d,h,m,x,y,z)=>{const b=new THREE.Mesh(new THREE.BoxGeometry(w,d,h),m);b.position.set(x,y,z);return b};
 /* a group in metres, placed and turned in the frame's space */
 const placed=(p,rot)=>{const g2=new THREE.Group();g2.position.copy(T(p));g2.scale.setScalar(K);if(rot)g2.rotation.z=rot*Math.PI/180;return g2};
 let itemMeshes=[],selI=null;   /* selI: floor picked with Shift + click in Add */
 const slabSel=im({color:0xFF9A4D,emissive:0x552200}),slabWarn=im({color:0xC0392B,emissive:0x330000}),
-  railGlass=im({color:0xA9D8FF,transparent:true,opacity:.3,roughness:.05,depthWrite:false}),railSteel=im({color:0xB7BDC4,roughness:.38,metalness:.55});
+  railGlass=im({color:0xA9D8FF,transparent:true,opacity:.3,roughness:.05,depthWrite:false}),railGlassDS=im({color:0xA9D8FF,transparent:true,opacity:.3,roughness:.05,depthWrite:false,side:THREE.DoubleSide}),railSteel=im({color:0xB7BDC4,roughness:.38,metalness:.55});
 const RAIL=1.1;   /* glass railing height */
 /* a floor: the cell's level cut, minus an opening for a loft. The opening is cut off with a straight edge in a random
    direction (from the floor's seed) and takes the chosen share of the area; the cut edge gets a railing */
@@ -373,12 +385,26 @@ function drawItems(target=g){itemMeshes=[];
       const hd=new THREE.Mesh(new THREE.IcosahedronGeometry(.11,0),personMat);hd.position.set(0,0,1.62);g2.add(hd)}
     else if(it.type==='tree'){g2=placed(it.p,it.rot);const t=new THREE.Mesh(new THREE.CylinderGeometry(.11,.16,2.4,7),trunkMat);t.rotation.x=Math.PI/2;t.position.z=1.2;g2.add(t);
       TREE.slice(1).forEach(([r,x,y,dz,z],k)=>{const c=new THREE.Mesh(new THREE.IcosahedronGeometry(r,0),k%2?leafMat2:leafMat);c.position.set(x,y,z+dz);g2.add(c)})}
-    else if(it.type==='grass'){const fl=st.items.find(o=>o.type==='floor'&&o.c===it.c&&Math.abs(o.z-it.z)<.01),P=fl?floorShape(fl).P:section(it.c,it.z+.06);if(P.length<3)return;const sh=new THREE.Shape(P.map(q=>new THREE.Vector2(q[0],q[1])));g2=new THREE.Group();g2.scale.setScalar(K);
+    else if(it.type==='grass'){const fl=st.items.find(o=>o.type==='floor'&&o.c===it.c&&Math.abs(o.z-it.z)<.01),P0=fl?floorShape(fl).P:section(it.c,it.z+.06),Pt=section(it.c,it.z+.09),P=Pt.length>=3&&P0.length>=3?clipConvex(ccw(P0),ccw(Pt)):P0;if(P.length<3)return;const sh=new THREE.Shape(P.map(q=>new THREE.Vector2(q[0],q[1])));g2=new THREE.Group();g2.scale.setScalar(K);
       const m=new THREE.Mesh(new THREE.ExtrudeGeometry(sh,{depth:.08,bevelEnabled:false}),grassMat);m.position.z=it.z+.01;g2.add(m)}
-    else if(it.type==='floor'){const{P,edge}=floorShape(it);if(P.length<3)return;const sh=new THREE.Shape(P.map(q=>new THREE.Vector2(q[0],q[1])));
+    else if(it.type==='floor'){const{P,edge}=floorShape(it);if(P.length<3)return;
+      /* the walls lean: the slab's underside (SLAB lower) may meet a narrower cell, so the slab is trimmed to fit there too */
+      const Pb=section(it.c,it.z-SLAB),Ps=Pb.length>=3?clipConvex(ccw(P),ccw(Pb)):P;if(Ps.length<3)return;
+      const sh=new THREE.Shape(Ps.map(q=>new THREE.Vector2(q[0],q[1])));
       g2=new THREE.Group();g2.scale.setScalar(K);const m=new THREE.Mesh(new THREE.ExtrudeGeometry(sh,{depth:SLAB,bevelEnabled:false}),idx===selI?slabSel:tight(it)?slabWarn:slabMat);m.position.z=it.z-SLAB;g2.add(m);
-      if(edge){const[a,b]=edge,L=Math.hypot(b[0]-a[0],b[1]-a[1]),ang=Math.atan2(b[1]-a[1],b[0]-a[0]),r=new THREE.Group();r.position.set((a[0]+b[0])/2,(a[1]+b[1])/2,it.z);r.rotation.z=ang;
-        r.add(box(L,.02,RAIL-.05,railGlass,0,0,(RAIL-.05)/2),box(L,.05,.05,railSteel,0,0,RAIL));const posts=Math.max(2,Math.ceil(L/1.5)+1);for(let k=0;k<posts;k++)r.add(box(.04,.04,RAIL,railSteel,-L/2+L*k/(posts-1),0,RAIL/2));g2.add(r)}}
+      if(edge){const[a,b]=edge,L=Math.hypot(b[0]-a[0],b[1]-a[1]),ang=Math.atan2(b[1]-a[1],b[0]-a[0]),mid=[(a[0]+b[0])/2,(a[1]+b[1])/2],d=[(b[0]-a[0])/L,(b[1]-a[1])/L];
+        /* the railing stays inside the cell: at several heights up to its top, where the cut line is still inside the walls.
+           A short cell gets a lower railing; the glass follows the walls (its sides are always inside, the cell being convex) */
+        const zt=Math.max(...[...new Set(st.C[it.c].F.flatMap(f=>f.v))].map(i=>st.V[i][2])),H=Math.min(RAIL,zt-it.z-.05),N=6,side=[];
+        if(H>.2){for(let k=0;k<=N;k++){const h=H*k/N,S=section(it.c,it.z+h),c=S.length>=3?chord(S,mid,d):null;if(!c)break;side.push([Math.max(-L/2,c[0]),Math.min(L/2,c[1]),h])}}
+        const okS=side.filter(q=>q[1]-q[0]>.1);
+        if(okS.length>=2){const r=new THREE.Group();r.position.set(mid[0],mid[1],it.z);r.rotation.z=ang;
+          const top=okS[okS.length-1],gl=new THREE.Shape([...okS.map(q=>new THREE.Vector2(q[0],q[2])),...okS.slice().reverse().map(q=>new THREE.Vector2(q[1],q[2]))]);
+          const gm=new THREE.Mesh(new THREE.ShapeGeometry(gl),railGlassDS);gm.rotation.x=Math.PI/2;r.add(gm);
+          const tl=top[1]-top[0]-.1;if(tl>.05)r.add(box(tl,.05,.05,railSteel,(top[0]+top[1])/2,0,top[2]-.03));   /* ends kept clear of slanted walls */
+          /* posts only where they fit from the floor to the handrail */
+          const p0=Math.max(...okS.map(q=>q[0]))+.03,p1=Math.min(...okS.map(q=>q[1]))-.03,posts=Math.max(2,Math.ceil((p1-p0)/1.5)+1);
+          if(p1>p0)for(let k=0;k<posts;k++)r.add(box(.04,.04,top[2],railSteel,p0+(p1-p0)*k/(posts-1),0,top[2]/2));g2.add(r)}}}
     if(!g2)return;g2.traverse(o=>{if(o.isMesh){o.userData.item=idx;itemMeshes.push(o)}});target.add(g2)})}
 /* heights you can stand on in a cell: the ground and its floors */
 function placeItem(e){const t=st.add;
@@ -1565,6 +1591,8 @@ function addCluster(p,z=0){const SU=srcUnits();if(!SU.length)return'Make a clust
 /* ---------------------------------------------------------------- page */
 if(!st.V.length||!st.C.length)newCell();
 PAGES.shape={view,drag,
+  /* read-only peek for scripted checks: the state, and metres → frame units */
+  api:{state:()=>st,K:()=>K},
   show(){shown=true;draw();text();setView(st.vmode);applyStyle();if(!st.tutDone&&tutI<0)tut(0)},
   hide(){shown=false;tutBox.hidden=true;tutI=-1;ctxGroup.visible=false;selJ=null;ptt.hidden=true;tip.hidden=true;hudB.textContent='';renderer.clippingPlanes=[];view.scene.background=null;document.body.classList.remove('vb-white');dimSvg.innerHTML='';if(dragging){dragging=null;view.controls.enabled=true}},
   trackers(){return[]},
