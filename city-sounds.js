@@ -156,7 +156,11 @@ async function add(file){const rec={id:'u'+Date.now().toString(36),name:file.nam
   await rq((await db()).transaction('files','readwrite').objectStore('files').put(rec));custom.push({...rec,kind:'custom'});emit();return rec.id}
 async function remove(id){stop(id);await rq((await db()).transaction('files','readwrite').objectStore('files').delete(id));custom=custom.filter(s=>s.id!==id);emit()}
 
-const API={HEADROOM,get system(){return system},get cal(){return cal},setCal,baseGain,fileGain,soloGain,mixGain,SOLO_MARGIN,list,measure,levelOf,realOf,gainDb,TARGET,REAL_REF,play,stop,isPlaying:id=>playing.has(id),get playing(){return[...playing.keys()]},volume,setVolume,add,remove,on(f){listeners.add(f);return()=>listeners.delete(f)},ready:load()};
+/* for other modules that route a sound somewhere else (the Voronoi builder's cluster sound): the shared audio context, a
+   generated sound started into any node (returns a stop function), and a recorded sound's file */
+function generate(id,out){audio();if(!GEN[id])return null;const timers=GEN[id](out)||[];return()=>{timers.forEach(x=>{clearInterval(x);clearTimeout(x)});try{out.disconnect()}catch(e){}}}
+function fileOf(id){const s=find(id);return s?(s.src||(s.blob?URL.createObjectURL(s.blob):null)):null}
+const API={HEADROOM,context:()=>{audio();return ctx},generate,fileOf,get system(){return system},get cal(){return cal},setCal,baseGain,fileGain,soloGain,mixGain,SOLO_MARGIN,list,measure,levelOf,realOf,gainDb,TARGET,REAL_REF,play,stop,isPlaying:id=>playing.has(id),get playing(){return[...playing.keys()]},volume,setVolume,add,remove,on(f){listeners.add(f);return()=>listeners.delete(f)},ready:load()};
 window.CITYSOUNDS=API;
 sysWatch();setInterval(sysWatch,2000);
 })();

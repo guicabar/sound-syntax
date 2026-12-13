@@ -175,12 +175,19 @@ function attach(A){const{st,THREE}=A,core=SIMCORE();
     if(!pt)return true;const s=S();(armed==='src'?s.src:s.mics).push(pt.map(x=>+x.toFixed(2)));armed=null;A.save();R=null;A.redraw();setTimeout(run,0);refresh();return true}
   /* ---------------------------------------------------------------- hearing it: the tested sound through a mic's response */
   let ac=null,playing=null;
-  function hear(m){stopHear();if(!R)return;ac=ac||new (window.AudioContext||window.webkitAudioContext)();const s=S(),sr=ac.sampleRate,len=Math.round(TMAX*sr),spb=Math.round(BIN*sr),V=4/3*Math.PI*MIC_R**3,ref=R.N/(4*Math.PI);
+  async function hear(m){stopHear();if(!R)return;const CS=window.CITYSOUNDS;
+    /* the city-sound engine's own audio context, so its generated sounds can be wired straight in */
+    ac=CS&&CS.context?CS.context():(ac||new (window.AudioContext||window.webkitAudioContext)());if(ac.state==='suspended')ac.resume();const s=S(),sr=ac.sampleRate,len=Math.round(TMAX*sr),spb=Math.round(BIN*sr),V=4/3*Math.PI*MIC_R**3,ref=R.N/(4*Math.PI);
     const master=ac.createGain();master.gain.value=s.vol;master.connect(ac.destination);const nodes=[];
     let src;const snd=s.sound,w=weights();
     if(BANDS.includes(+snd)||snd==='all'){const mix=ac.createGain();mix.gain.value=.25;(snd==='all'?BANDS:[+snd]).forEach(f=>{const os=ac.createOscillator();os.frequency.value=f;os.connect(mix);os.start();nodes.push(os)});src=mix}
-    else{const cs=window.CITYSOUNDS&&CITYSOUNDS.list().find(x=>x.id===snd);if(!cs||!cs.src){status='This sound is generated, so it cannot be played through the room; pick a tone or a recorded sound.';refresh();return}
-      const el=new Audio(cs.src);el.loop=true;el.crossOrigin='anonymous';src=ac.createMediaElementSource(el);el.play();nodes.push({stop:()=>el.pause()})}
+    else{const info=CS&&CS.list().find(x=>x.id===snd);if(!info){status='That sound is not available.';refresh();return}
+      const g0=ac.createGain();let lv=0;try{lv=CS.gainDb(snd)||0}catch(e){}g0.gain.value=Math.pow(10,lv/20);src=g0;   /* at the level the engine plays it */
+      if(info.kind==='generated'){const stopG=CS.generate(snd,g0);if(stopG)nodes.push({stop:stopG})}
+      else{const url=CS.fileOf(snd);status='Loading the sound…';refresh();
+        try{const buf=await fetch(url).then(r=>r.arrayBuffer()).then(b=>ac.decodeAudioData(b)),bs=ac.createBufferSource();bs.buffer=buf;bs.loop=true;bs.connect(g0);bs.start();nodes.push(bs)}
+        catch(e){status='Could not load that sound file.';refresh();return}
+        status=''}}
     for(let b=0;b<NB;b++){if(!w[b])continue;const ir=ac.createBuffer(1,len,sr),d=ir.getChannelData(0),o=(m*NB+b)*NBIN;
       for(let k=0;k<NBIN;k++){const amp=Math.sqrt(R.hist[o+k]/V/ref/spb);if(!amp)continue;for(let j=0;j<spb&&k*spb+j<len;j++){const u1=Math.random()||1e-9,u2=Math.random();d[k*spb+j]=amp*Math.sqrt(-2*Math.log(u1))*Math.cos(6.2832*u2)}}
       const bp=ac.createBiquadFilter();bp.type='bandpass';bp.frequency.value=BANDS[b];bp.Q.value=1.4;const cv=ac.createConvolver();cv.normalize=false;cv.buffer=ir;
